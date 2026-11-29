@@ -49,5 +49,7 @@ The [private context retention proposal](M4_A6_CONTEXT_RECEIPT_RETENTION.md)
 extends unapplied SQL 0017 with exact canonical manifest bytes, digest and
 structural linkage. Reviewed permitted raw-body storage, retrieval and
 historical verification are still required. Prior aggregate digests cannot reconstruct the original bytes or
-per-source tokens. No changes to OIDC workflow allowlist or production
+per-source tokens. The separate [KDK scope receipt verifier](M4_A6_KDK_SCOPE_MANIFEST.md)
+recomputes the incomplete manifest and checks its live detached runner
+signature without any clearance authority. No changes to OIDC workflow allowlist or production
 database, no new fetching code, no actual settlement/scoring. A6–A8 OPEN.
