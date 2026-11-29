@@ -58,7 +58,10 @@ claims; cross-role replay is refused by the cryptographic audience check
 in the future protected caller. The caller must verify both receipts
 under the same protected run/attempt and commit lineage, retaining raw
 receipt issuance first, then context issuance within five minutes, not
-before any committed observations or after DB server time. SQL checks
+before any committed observations or after DB server time. The official
+receipt must also be issued within five minutes of every official witness
+observation; KDK scope issuance must be within five minutes of inspection.
+SQL checks
 the structural time relationships, not the trusted original verification
 instant. Historical anchoring and source rights remain separate gates.
 

@@ -271,6 +271,11 @@ declare
   v_context jsonb; v_reports jsonb; v_bytes bytea; v_observed timestamptz;
   v_trial uuid;
   v_receipt jsonb;
+  v_mutated_bytes bytea;
+  v_kdk_receipt_command constant text := $q$select pg_temp.a6_observe(
+    'rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
+    null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,
+    null,null,null,%L::bytea,null,%L::jsonb)$q$;
   candidate_state constant text := 'PRIVATE_RESULT_CANDIDATE_UNATTESTED';
   blocked_state constant text := 'PRIVATE_RESULT_BLOCKED';
   consistent_error constant text := 'M4 candidate lacks consistent official/KDK evidence';
@@ -529,6 +534,25 @@ begin
       o.context_receipt_token_sha256<>o.source_token_sha256 and not o.result_attested) then
     raise exception 'Exact context manifest bytes not retained';
   end if;
+  -- A new row or claimed issuance time cannot replay the detached JWT.
+  perform pg_temp.a6_reject(format(
+    $q$select pg_temp.a6_observe('rpl_protocol','rpl','999999',
+      'on_field_full_time_claim','played',2,1,array['zenit','rubin','zenit'],
+      'context-protocol-replay',989876599,null,null,null,'context-protocol',
+      %L::bytea,null,null,null,%L::jsonb)$q$,
+    v_bytes,jsonb_set(v_receipt,'{issuedAt}',to_jsonb(clock_timestamp()-interval '100 milliseconds'))),
+    '23505');
+  v_mutated_bytes := convert_to(jsonb_set(v_context,'{providerClaims,0,observedAt}',
+    to_jsonb(clock_timestamp()+interval '1 minute'))::text,'UTF8');
+  perform pg_temp.a6_reject(format(
+    $q$select pg_temp.a6_observe('rpl_protocol','rpl','999999',
+      'on_field_full_time_claim','played',2,1,array['zenit','rubin','zenit'],
+      'context-protocol-future',989876598,null,null,null,'context-protocol',
+      %L::bytea,null,null,null,%L::jsonb)$q$,
+    v_mutated_bytes,pg_temp.a6_detached_receipt(
+      'ff-m4-2026-27-official-witness-context-v1-sha256-'||encode(sha256(v_mutated_bytes),'hex'),
+      'future',clock_timestamp()-interval '100 milliseconds')),
+    'M4 detached context receipt observation mismatch');
   k := pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-reviewed',
     'kdk_reviewed_no_adverse_claim','unknown',null,null,null,'k-context-final',989876539,
     'https://www.rfs.ru/news/999999999',repeat('a',64));
@@ -635,32 +659,28 @@ begin
     'kdk',v_observed);
   -- Each detached receipt must be complete, distinct and bound to its own manifest.
   perform pg_temp.a6_reject(format(
-    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
-      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,v_receipt-'jwk'),'23514');
+    v_kdk_receipt_command,v_observed,null,v_receipt),'23514');
   perform pg_temp.a6_reject(format(
-    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
-      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,
+    v_kdk_receipt_command,v_observed,v_bytes,v_receipt-'jwk'),'23514');
+  perform pg_temp.a6_reject(format(
+    v_kdk_receipt_command,v_observed,v_bytes,
     jsonb_set(v_receipt,'{audience}',to_jsonb(
       'ff-m4-2026-27-official-witness-context-v1-sha256-'||encode(sha256(v_bytes),'hex')))),
     '23514');
   perform pg_temp.a6_reject(format(
-    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
-      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,
+    v_kdk_receipt_command,v_observed,v_bytes,
     jsonb_set(v_receipt,'{digest}',to_jsonb(repeat('f',64)))),'23514');
   perform pg_temp.a6_reject(format(
-    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
-      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,
+    v_kdk_receipt_command,v_observed,v_bytes,
     v_receipt||jsonb_build_object('jwt',repeat('synthetic-token-',32)||'kdk-v1',
       'digest',encode(sha256(convert_to(repeat('synthetic-token-',32)||'kdk-v1','UTF8')),'hex'))),
     '23514');
   perform pg_temp.a6_reject(format(
-    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
-      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,
+    v_kdk_receipt_command,v_observed,v_bytes,
     jsonb_set(v_receipt,'{issuedAt}',to_jsonb(v_observed-interval '1 second'))),
     'M4 detached context receipt clock mismatch');
   perform pg_temp.a6_reject(format(
-    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
-      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,
+    v_kdk_receipt_command,v_observed,v_bytes,
     jsonb_set(v_receipt,'{issuedAt}',to_jsonb(clock_timestamp()+interval '1 minute'))),
     'M4 detached context receipt clock mismatch');
   k := pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',

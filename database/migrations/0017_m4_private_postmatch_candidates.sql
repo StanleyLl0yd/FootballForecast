@@ -327,12 +327,14 @@ begin
        or v_observed<new.source_issued_at-interval '5 minutes' then
       raise exception 'M4 context manifest witness mismatch';
     end if;
-    if new.context_receipt_issued_at is not null and exists (
-       select 1 from jsonb_array_elements(
+    if new.context_receipt_issued_at is not null and (
+       exists (select 1 from jsonb_array_elements(
          (v_context->'providerClaims')||(v_context->'witnessClaims')) as claim
        where claim->>'observedAt' is null
          or date_trunc('second',(claim->>'observedAt')::timestamptz)>new.context_receipt_issued_at
-         or (claim->>'observedAt')::timestamptz<new.kickoff_at+interval '90 minutes') then
+         or (claim->>'observedAt')::timestamptz<new.kickoff_at+interval '90 minutes')
+       or exists (select 1 from jsonb_array_elements(v_context->'witnessClaims') as claim
+       where new.context_receipt_issued_at>(claim->>'observedAt')::timestamptz+interval '5 minutes')) then
       raise exception 'M4 detached context receipt observation mismatch';
     end if;
   end if;
@@ -387,6 +389,11 @@ begin
          or v_inspected<new.source_issued_at-interval '5 minutes'
          or jsonb_typeof(v_kdk_manifest->'documents') is distinct from 'array' then
         raise exception 'M4 KDK scope manifest identity or clock mismatch';
+      end if;
+      if new.context_receipt_issued_at is not null and (
+         new.context_receipt_issued_at<date_trunc('second',v_inspected)
+         or new.context_receipt_issued_at>v_inspected+interval '5 minutes') then
+        raise exception 'M4 detached KDK receipt inspection mismatch';
       end if;
       if jsonb_array_length(v_kdk_manifest->'documents') not between 1 and 16
          or (select count(distinct value->>'locator') from
