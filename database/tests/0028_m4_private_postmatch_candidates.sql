@@ -134,7 +134,8 @@ create function pg_temp.a6_observe(
   p_decision text default null,p_decision_digest text default null,
   p_issued timestamptz default null,p_body_tag text default null,
   p_context bytea default null,p_context_digest text default null,
-  p_kdk_manifest bytea default null,p_kdk_digest text default null
+  p_kdk_manifest bytea default null,p_kdk_digest text default null,
+  p_receipt jsonb default null
 ) returns uuid language plpgsql as $test$
 declare
   v_id uuid;
@@ -148,7 +149,9 @@ begin
     home_club_key,away_club_key,status,result_kind,home_goals,away_goals,
     counted_goal_clubs,kdk_scope_from,kdk_scope_through,kdk_scope_sha256,
     kdk_decision_ref,kdk_decision_sha256,observation_revision,recorded_at,
-    source_context_manifest,source_context_manifest_sha256,kdk_scope_manifest
+    source_context_manifest,source_context_manifest_sha256,kdk_scope_manifest,
+    context_receipt_audience,context_receipt_jwt,context_receipt_token_sha256,
+    context_receipt_jwk,context_receipt_issued_at
   )
   select c.id,p_issuer,p_publisher,p_ref,
     case when p_issuer='rfs_kdk' then 'https://www.rfs.ru/archive?tags=16'
@@ -164,7 +167,9 @@ begin
     case when p_issuer='rfs_kdk' then coalesce(p_kdk_digest,
       encode(sha256(p_kdk_manifest),'hex'),encode(sha256(convert_to('scope:'||p_tag,'UTF8')),'hex')) end,
     p_decision,p_decision_digest,999,'2010-01-01'::timestamptz,
-    p_context,coalesce(p_context_digest,encode(sha256(p_context),'hex')),p_kdk_manifest
+    p_context,coalesce(p_context_digest,encode(sha256(p_context),'hex')),p_kdk_manifest,
+    p_receipt->>'audience',p_receipt->>'jwt',p_receipt->>'digest',
+    p_receipt->'jwk',(p_receipt->>'issuedAt')::timestamptz
   from ff_private.ff_m4_future_captures c
   where c.fixture_key=concat('rpl-','synthetic-a6-result-1') returning id into v_id;
   return v_id;
@@ -233,6 +238,14 @@ create function pg_temp.a6_context_report(
     'goals','[["zenit",1,0],["rubin",1,1],["zenit",2,1]]'::jsonb);
 $test$;
 
+create function pg_temp.a6_detached_receipt(p_audience text,p_tag text,p_issued timestamptz)
+returns jsonb language sql as $test$
+  select jsonb_build_object('audience',p_audience,'jwt',t.token,
+    'digest',encode(sha256(convert_to(t.token,'UTF8')),'hex'),
+    'jwk',jsonb_build_object('kid','synthetic-context','kty','RSA'),'issuedAt',p_issued)
+  from (select repeat('synthetic-context-',32)||p_tag as token) t;
+$test$;
+
 -- A test must fail if the command succeeds, or if it fails for an unrelated
 -- reason. Constant synthetic SQL only; never callable from production roles.
 create function pg_temp.a6_reject(p_command text,p_expected text)
@@ -257,6 +270,7 @@ declare
   protocol uuid; v_abstain uuid; v_cap uuid; v_entry uuid;
   v_context jsonb; v_reports jsonb; v_bytes bytea; v_observed timestamptz;
   v_trial uuid;
+  v_receipt jsonb;
   candidate_state constant text := 'PRIVATE_RESULT_CANDIDATE_UNATTESTED';
   blocked_state constant text := 'PRIVATE_RESULT_BLOCKED';
   consistent_error constant text := 'M4 candidate lacks consistent official/KDK evidence';
@@ -497,12 +511,22 @@ begin
   perform pg_temp.a6_reject(format(
     'select pg_temp.a6_candidate(3,%L,%L,%L,%L,null,%L)',s2,new_p,m,protocol,k),
     'M4 context manifest provider mismatch');
+  v_receipt := pg_temp.a6_detached_receipt(
+    'ff-m4-2026-27-official-witness-context-v1-sha256-'||encode(sha256(v_bytes),'hex'),
+    'official',clock_timestamp()-interval '100 milliseconds');
   protocol := pg_temp.a6_observe('rpl_protocol','rpl','999999',
     'on_field_full_time_claim','played',2,1,array['zenit','rubin','zenit'],
-    'context-protocol-corrected',989876538,null,null,null,'context-protocol',v_bytes);
+    'context-protocol-corrected',989876538,null,null,null,'context-protocol',v_bytes,
+    null,null,null,v_receipt);
   if not exists (select 1 from ff_private.ff_m4_result_observations o
     where o.id=protocol and o.source_context_manifest=v_bytes and
-      o.source_context_manifest_sha256=encode(sha256(v_bytes),'hex') and not o.result_attested) then
+      o.source_context_manifest_sha256=encode(sha256(v_bytes),'hex') and
+      o.context_receipt_jwt=v_receipt->>'jwt' and
+      o.context_receipt_token_sha256=v_receipt->>'digest' and
+      o.context_receipt_audience=v_receipt->>'audience' and
+      o.context_receipt_jwk=v_receipt->'jwk' and
+      o.context_receipt_issued_at=(v_receipt->>'issuedAt')::timestamptz and
+      o.context_receipt_token_sha256<>o.source_token_sha256 and not o.result_attested) then
     raise exception 'Exact context manifest bytes not retained';
   end if;
   k := pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-reviewed',
@@ -606,11 +630,48 @@ begin
     $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_reviewed_no_adverse_claim','unknown',
       null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea)$q$,
     v_observed,v_bytes),'M4 KDK scope manifest clearance or downgrade refused');
+  v_receipt := pg_temp.a6_detached_receipt(
+    'ff-m4-2026-27-kdk-scope-v1-sha256-'||encode(sha256(v_bytes),'hex'),
+    'kdk',v_observed);
+  -- Each detached receipt must be complete, distinct and bound to its own manifest.
+  perform pg_temp.a6_reject(format(
+    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
+      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,v_receipt-'jwk'),'23514');
+  perform pg_temp.a6_reject(format(
+    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
+      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,
+    jsonb_set(v_receipt,'{audience}',to_jsonb(
+      'ff-m4-2026-27-official-witness-context-v1-sha256-'||encode(sha256(v_bytes),'hex')))),
+    '23514');
+  perform pg_temp.a6_reject(format(
+    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
+      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,
+    jsonb_set(v_receipt,'{digest}',to_jsonb(repeat('f',64)))),'23514');
+  perform pg_temp.a6_reject(format(
+    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
+      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,
+    v_receipt||jsonb_build_object('jwt',repeat('synthetic-token-',32)||'kdk-v1',
+      'digest',encode(sha256(convert_to(repeat('synthetic-token-',32)||'kdk-v1','UTF8')),'hex'))),
+    '23514');
+  perform pg_temp.a6_reject(format(
+    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
+      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,
+    jsonb_set(v_receipt,'{issuedAt}',to_jsonb(v_observed-interval '1 second'))),
+    'M4 detached context receipt clock mismatch');
+  perform pg_temp.a6_reject(format(
+    $q$select pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
+      null,null,null,'kdk-v1',989876540,null,null,%L::timestamptz,null,null,null,%L::bytea,null,%L::jsonb)$q$,v_observed,v_bytes,
+    jsonb_set(v_receipt,'{issuedAt}',to_jsonb(clock_timestamp()+interval '1 minute'))),
+    'M4 detached context receipt clock mismatch');
   k := pg_temp.a6_observe('rfs_kdk','rfs','scope-synthetic-v1','kdk_ambiguous','unknown',
-    null,null,null,'kdk-v1',989876540,null,null,v_observed,null,null,null,v_bytes);
+    null,null,null,'kdk-v1',989876540,null,null,v_observed,null,null,null,v_bytes,
+    null,v_receipt);
   if not exists (select 1 from ff_private.ff_m4_result_observations o
     where o.id=k and o.kdk_scope_manifest=v_bytes
-      and o.kdk_scope_sha256=encode(sha256(v_bytes),'hex') and not o.result_attested) then
+      and o.kdk_scope_sha256=encode(sha256(v_bytes),'hex')
+      and o.context_receipt_jwt=v_receipt->>'jwt'
+      and o.context_receipt_token_sha256=v_receipt->>'digest'
+      and o.context_receipt_audience=v_receipt->>'audience' and not o.result_attested) then
     raise exception 'Exact KDK scope manifest bytes not retained';
   end if;
   perform pg_temp.a6_reject($q$select pg_temp.a6_observe(

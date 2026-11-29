@@ -44,3 +44,25 @@ KDK scope manifests, issued decisions, source-specific parsing, protected
 worker isolation and separate owner approval for live migration/write remain
 mandatory. Disposable PG17 tests use fake JWTs and synthetic JSON, testing
 structural consistency only. A6–A8 OPEN.
+
+## Separate detached context receipt storage (unapplied)
+
+The observation may retain a second, optional all-or-none receipt tuple:
+expected audience, exact JWT, JWT SHA-256, public signing JWK and issuance
+time. The original raw-body receipt remains mandatory and unchanged.
+The expected audience must be the official-context or KDK-scope v1 prefix
+plus the corresponding exact manifest digest. The detached token must be
+distinct from the raw token in that row and its digest unique among
+detached receipts. SQL does not decode, authenticate or compare signed
+claims; cross-role replay is refused by the cryptographic audience check
+in the future protected caller. The caller must verify both receipts
+under the same protected run/attempt and commit lineage, retaining raw
+receipt issuance first, then context issuance within five minutes, not
+before any committed observations or after DB server time. SQL checks
+the structural time relationships, not the trusted original verification
+instant. Historical anchoring and source rights remain separate gates.
+
+Rows without the detached tuple remain structural UNATTESTED candidates,
+never an operational fallback. No additional authorization or access
+path is introduced. A future worker must require the detached tuple and
+independently verify both signatures; a stored JWK is not a trust root.
