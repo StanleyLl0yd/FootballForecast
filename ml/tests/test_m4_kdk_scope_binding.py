@@ -4,7 +4,10 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from json import loads
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
 
 from football_forecast.data.contracts import DataError
 from football_forecast.evaluation.m4_club_report_review import (
@@ -15,8 +18,19 @@ from football_forecast.evaluation.m4_kdk_scope_binding import (
     AUDIENCE_PREFIX,
     KdkDocumentClaim,
     prepare_kdk_scope_binding,
+    verify_kdk_scope_receipt,
 )
 from football_forecast.evaluation.m4_result_admission import FrozenFixtureIdentity
+from football_forecast.research.m4_github_time_attestation import (
+    ACTOR,
+    ACTOR_ID,
+    CLUB_REPORT_WORKFLOW,
+    ENVIRONMENT,
+    ISSUER,
+    POSTMATCH_WORKFLOW,
+    REPO,
+    REPO_ID,
+)
 
 NOW = datetime(2026, 11, 27, 12, tzinfo=UTC)
 SCOPE = NOW - timedelta(seconds=30)
@@ -126,3 +140,135 @@ def test_invalid_document_metadata_or_bytes_fail_closed(docs, bodies):
 def test_invalid_scope_and_identity_fail_closed(changes):
     with pytest.raises(DataError):
         bind(**changes)
+
+
+@pytest.fixture(scope="module")
+def receipt_key():
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = loads(RSAAlgorithm.to_jwk(key.public_key()))
+    jwk.update(kid="synthetic-kdk-scope", alg="RS256", use="sig")
+    return key, jwk
+
+
+def signed_scope(receipt_key, *, age=0, disposition=None):
+    key, jwk = receipt_key
+    now = datetime.now(UTC).replace(microsecond=0) - timedelta(seconds=age)
+    docs = (
+        replace(ARCHIVE, observed_at=now - timedelta(seconds=2)),
+        replace(NOTICE, observed_at=now - timedelta(seconds=1)),
+    )
+    bodies = (BODY, AGENDA)
+    if disposition is not None:
+        docs += (replace(ORDER, observed_at=now, disposition=disposition),)
+        bodies += (DECISION,)
+    args = dict(
+        fixture=FIXTURE, scope_from=FIXTURE.kickoff_at,
+        scope_through=now - timedelta(seconds=3),
+        latest_evidence_at=now - timedelta(minutes=2),
+        inspected_at=now, documents=docs, bodies=bodies,
+    )
+    binding = prepare_kdk_scope_binding(**args)
+    env = {
+        "GITHUB_REPOSITORY": REPO, "GITHUB_REF": "refs/heads/main",
+        "GITHUB_ACTOR": ACTOR, "GITHUB_EVENT_NAME": "issue_comment",
+        "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "988876512",
+        "GITHUB_RUN_ATTEMPT": "1",
+    }
+
+    def sign(**changes):
+        stamp = int(now.timestamp())
+        claims = {
+            "iss": ISSUER, "aud": binding.audience,
+            "sub": f"repo:{REPO}:environment:{ENVIRONMENT}",
+            "iat": stamp, "nbf": stamp, "exp": stamp + 300,
+            "jti": "synthetic-kdk-scope-" + binding.manifest_sha256[-20:],
+            "repository": REPO, "repository_id": REPO_ID,
+            "actor": ACTOR, "actor_id": ACTOR_ID,
+            "ref": "refs/heads/main", "sha": env["GITHUB_SHA"],
+            "run_id": env["GITHUB_RUN_ID"],
+            "run_attempt": env["GITHUB_RUN_ATTEMPT"],
+            "environment": ENVIRONMENT, "workflow_ref": CLUB_REPORT_WORKFLOW,
+            "event_name": env["GITHUB_EVENT_NAME"],
+        }
+        return jwt.encode(
+            claims | changes, key, algorithm="RS256",
+            headers={"kid": jwk["kid"]},
+        )
+
+    return args | dict(
+        token=sign(), trusted_github_jwks=(jwk,), github_env=env,
+        verified_at=now,
+    ), binding, sign
+
+
+@pytest.mark.parametrize("disposition", [None, "NO_ADVERSE_CLAIM", "ADVERSE", "AMBIGUOUS"])
+def test_signed_scope_is_only_runner_commitment(receipt_key, disposition):
+    args, binding, _ = signed_scope(receipt_key, disposition=disposition)
+    receipt = verify_kdk_scope_receipt(**args)
+    assert receipt.manifest_sha256 == binding.manifest_sha256
+    assert receipt.classification == binding.classification
+    assert receipt.token_sha256 == sha256(args["token"].encode("ascii")).hexdigest()
+    assert receipt.issued_at == args["verified_at"]
+    assert receipt.github_digest_time_attested
+    assert not receipt.scope_complete
+    for flag in (
+        "publisher_authenticated", "kdk_clearance_attested", "played_final_attested",
+        "settlement_authorized", "scoring_authorized", "model_approved",
+        "publication_authorized", "holdout_2025_26_read",
+    ):
+        assert getattr(receipt, flag) is False
+    assert args["token"] not in repr(receipt)
+    assert receipt.signing_jwk_json not in repr(receipt)
+
+
+@pytest.mark.parametrize("changes", [
+    {"aud": "ff-m4-2026-27-rfs-kdk-sha256-" + "a" * 64},
+    {"aud": "ff-m4-2026-27-official-witness-context-v1-sha256-" + "a" * 64},
+    {"workflow_ref": POSTMATCH_WORKFLOW},
+    {"run_id": "99999999"},
+    {"run_attempt": "2"},
+    {"sha": "b" * 40},
+    {"environment": "production"},
+    {"iss": "https://example.invalid"},
+])
+def test_signed_scope_rejects_other_audience_and_identity(receipt_key, changes):
+    args, _, sign = signed_scope(receipt_key)
+    with pytest.raises(DataError):
+        verify_kdk_scope_receipt(**(args | {"token": sign(**changes)}))
+
+
+def test_signed_scope_rejects_body_and_claim_substitution(receipt_key):
+    args, _, _ = signed_scope(receipt_key, disposition="NO_ADVERSE_CLAIM")
+    docs = args["documents"]
+    mutations = (
+        {"bodies": (BODY + b"!", AGENDA, DECISION)},
+        {"documents": (*docs[:2], replace(docs[2], disposition="ADVERSE"))},
+        {"fixture": replace(FIXTURE, source_match_id="synthetic:other")},
+        {"scope_from": FIXTURE.kickoff_at - timedelta(days=1)},
+        {"latest_evidence_at": args["latest_evidence_at"] - timedelta(seconds=1)},
+        {"documents": docs[:2], "bodies": (BODY, AGENDA)},
+        {"trusted_github_jwks": args["trusted_github_jwks"] * 2},
+        {"trusted_github_jwks": ({**args["trusted_github_jwks"][0], "kid": "wrong"},)},
+        {"github_env": {**args["github_env"], "GITHUB_RUN_ATTEMPT": "2"}},
+    )
+    for change in mutations:
+        with pytest.raises(DataError):
+            verify_kdk_scope_receipt(**(args | change))
+
+
+def test_signed_scope_rejects_preinspection_and_stale_receipts(receipt_key):
+    args, _, sign = signed_scope(receipt_key)
+    stamp = int(args["inspected_at"].timestamp())
+    with pytest.raises(DataError):
+        verify_kdk_scope_receipt(**(args | {"token": sign(iat=stamp - 1, nbf=stamp - 1)}))
+    for delay in (-1, 301):
+        with pytest.raises(DataError):
+            verify_kdk_scope_receipt(**(args | {
+                "verified_at": args["inspected_at"] + timedelta(seconds=delay),
+            }))
+
+
+def test_expired_scope_receipt_cannot_be_revived_by_old_caller_clock(receipt_key):
+    args, _, _ = signed_scope(receipt_key, age=601)
+    with pytest.raises(DataError):
+        verify_kdk_scope_receipt(**args)

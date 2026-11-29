@@ -18,6 +18,10 @@ from football_forecast.evaluation.m4_club_report_review import (
     _guard_fixture,
 )
 from football_forecast.evaluation.m4_result_admission import FrozenFixtureIdentity
+from football_forecast.research.m4_github_time_attestation import (
+    CLUB_REPORT_WORKFLOW,
+    verify_github_time_jwt,
+)
 
 AUDIENCE_PREFIX = "ff-m4-2026-27-kdk-scope-v1-sha256-"
 MAX_BODY_BYTES = 8_000_000
@@ -212,3 +216,75 @@ def prepare_kdk_scope_binding(
         _deny()
     digest = sha256(manifest).hexdigest()
     return KdkScopeBinding(manifest, digest, AUDIENCE_PREFIX + digest, state)
+
+
+@dataclass(frozen=True, slots=True)
+class VerifiedKdkScopeReceipt:
+    """Live runner commitment to incomplete scope, never KDK clearance."""
+
+    manifest_sha256: str
+    token_sha256: str
+    classification: str
+    issued_at: datetime
+    signing_jwk_json: str = field(repr=False)
+    scope_complete: bool = field(default=False, init=False)
+    github_digest_time_attested: bool = field(default=True, init=False)
+    publisher_authenticated: bool = field(default=False, init=False)
+    kdk_clearance_attested: bool = field(default=False, init=False)
+    played_final_attested: bool = field(default=False, init=False)
+    settlement_authorized: bool = field(default=False, init=False)
+    scoring_authorized: bool = field(default=False, init=False)
+    model_approved: bool = field(default=False, init=False)
+    publication_authorized: bool = field(default=False, init=False)
+    holdout_2025_26_read: bool = field(default=False, init=False)
+
+
+def verify_kdk_scope_receipt(
+    fixture: FrozenFixtureIdentity,
+    scope_from: datetime,
+    scope_through: datetime,
+    latest_evidence_at: datetime,
+    inspected_at: datetime,
+    documents: tuple[KdkDocumentClaim, ...],
+    bodies: tuple[bytes, ...],
+    token: str,
+    trusted_github_jwks: tuple[dict, ...],
+    github_env: dict[str, str],
+    verified_at: datetime,
+) -> VerifiedKdkScopeReceipt:
+    """Recompute canonical scope, verify its live RS256 runner receipt.
+
+    The pinned existing club workflow currently issues only raw-body receipts.
+    Those tokens are deliberately incompatible. No new issuance, fetching,
+    parser, persistence, historical verification or permission is introduced.
+    The caller must independently authenticate the fixed issuer JWKS and
+    source claims. No replay ledger or publisher truth is established.
+    """
+    if (
+        not _utc(inspected_at)
+        or not _utc(verified_at)
+        or not inspected_at <= verified_at <= inspected_at + timedelta(minutes=5)
+        or type(token) is not str
+        or not token.isascii()
+        or type(trusted_github_jwks) is not tuple
+        or type(github_env) is not dict
+    ):
+        _deny()
+    binding = prepare_kdk_scope_binding(
+        fixture, scope_from, scope_through, latest_evidence_at,
+        inspected_at, documents, bodies,
+    )
+    issued, jwk = verify_github_time_jwt(
+        token, binding.audience, trusted_github_jwks, github_env,
+        inspected_at, verified_at, workflow_ref=CLUB_REPORT_WORKFLOW,
+    )
+    issued_at = datetime.fromisoformat(issued.replace("Z", "+00:00"))
+    if not inspected_at.replace(microsecond=0) <= issued_at <= verified_at:
+        _deny()
+    return VerifiedKdkScopeReceipt(
+        manifest_sha256=binding.manifest_sha256,
+        token_sha256=sha256(token.encode("ascii")).hexdigest(),
+        classification=binding.classification,
+        issued_at=issued_at,
+        signing_jwk_json=jwk,
+    )

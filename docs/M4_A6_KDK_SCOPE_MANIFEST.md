@@ -5,7 +5,7 @@ JWT issuance, historical verification or worker. The pure
 `prepare_kdk_scope_binding` function commits exact input body digests,
 current-round A5 directed identity, review scope, latest evidence time,
 document metadata and an explicitly incomplete classification in canonical
-ASCII JSON. Its proposed audience is distinct from official witness or
+ASCII JSON. Its audience is distinct from official witness or
 provider receipts. A bound digest does not authenticate the source or
 establish completeness. No raw body or JWT is returned.
 
@@ -33,3 +33,18 @@ for any live write remain mandatory. All authority flags remain false.
 Synthetic tests exercise digest and locator substitution, deterministic
 ordering, directed identity, bounded clocks, missing agenda, and refusal
 to clear known cases even with claimed issued decisions. A6–A8 OPEN.
+
+## Live detached runner receipt verification
+
+The pure `verify_kdk_scope_receipt` function recomputes the entire canonical
+manifest from the supplied claims and exact bodies, then validates its distinct
+audience using the existing RS256 verifier and pinned club workflow identity.
+It distinguishes inspection time from verification time and refuses receipts
+issued before inspection or after verification, stale inspection, expired JWTs,
+wrong keys, substituted context and replay under a different run/attempt.
+The existing workflow issues raw-body receipts, not this audience. No change to
+workflow permissions, token issuance, trusted key retrieval or storage.
+A successful verification attests only the runner's digest commitment;
+classification remains incomplete and all clearance and authority flags false.
+It does not authenticate publisher content or replace independent parsing,
+historical archive verification or durable replay protection.
