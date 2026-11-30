@@ -274,7 +274,7 @@ def _receipt_signer():
     return key, jwk
 
 
-def _signed_context_case(signer, *, protocol=False):
+def _signed_context_case(signer, *, protocol=False, provider_bodies=None):
     import jwt
 
     from football_forecast.research.m4_github_time_attestation import (
@@ -291,6 +291,14 @@ def _signed_context_case(signer, *, protocol=False):
     now = datetime.now(UTC).replace(microsecond=0)
     f, a, b, w, bodies = _binding_case(protocol=protocol)
     w = tuple(replace(report, observed_at=now - timedelta(seconds=2)) for report in w)
+    if provider_bodies is not None:
+        from hashlib import sha256
+
+        a, b = (
+            replace(claim, source_response_sha256=sha256(body).hexdigest(),
+                    observed_at=now - timedelta(seconds=4))
+            for claim, body in zip((a, b), provider_bodies, strict=True)
+        )
     case = (f, a, b, w, bodies)
     env = {
         "GITHUB_REPOSITORY": REPO, "GITHUB_REF": "refs/heads/main",
@@ -542,3 +550,206 @@ def test_archive_batch_does_not_claim_to_validate_signed_audience(_receipt_signe
                replace(context[1], token=context[0].token))
     pairs = _archive_batch(case, raw, swapped, now)
     assert all(not row.historical_receipt_verified for pair in pairs for row in pair)
+
+
+@pytest.fixture
+def historical_bundle(_receipt_signer):
+    from json import dumps
+    from uuid import UUID
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from football_forecast.evaluation.m4_historical_bundle_candidate import (
+        UntrustedAnchoredReceiptInput,
+    )
+    from football_forecast.evaluation.m4_historical_receipt_candidate import (
+        UntrustedArchiveAnchor,
+        UntrustedArchiveAuthority,
+        proposed_archiver_statement,
+        proposed_timestamp_statement,
+    )
+    from football_forecast.evaluation.m4_issuer_archive_material import (
+        prepare_untrusted_issuer_archive,
+    )
+    from football_forecast.evaluation.m4_official_archive_batch import (
+        UntrustedArchiveReceiptInput,
+    )
+    from football_forecast.evaluation.m4_receipt_archive_record import (
+        UntrustedReceiptArchiveIdentity,
+        prepare_untrusted_receipt_archive_record,
+    )
+    from football_forecast.evaluation.m4_result_oidc import (
+        CORROBORATION_AUDIENCE,
+        PRIMARY_AUDIENCE,
+    )
+    from football_forecast.research.m4_github_time_attestation import (
+        ISSUER,
+        JWKS,
+        POSTMATCH_WORKFLOW,
+    )
+
+    provider_bodies = (b"synthetic openfoot", b"synthetic matchtv" * 40)
+    case, tokens, keys, _, now, bindings, sign = _signed_context_case(
+        _receipt_signer, provider_bodies=provider_bodies,
+    )
+    f, a, b, witnesses, bodies = case
+    material = prepare_untrusted_issuer_archive(
+        dumps({"issuer": ISSUER, "jwks_uri": JWKS,
+               "id_token_signing_alg_values_supported": ["RS256"]}).encode(),
+        dumps({"keys": list(keys)}).encode(), keys[0]["kid"], now,
+    )
+    signer, clock = Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    start, stop = now - timedelta(days=1), now + timedelta(days=1)
+    archiver = UntrustedArchiveAuthority(
+        "synthetic-archiver", signer.public_key().public_bytes_raw(), start, stop,
+    )
+    authority = UntrustedArchiveAuthority(
+        "synthetic-clock", clock.public_key().public_bytes_raw(), start, stop,
+    )
+
+    def make(identity, kind, token, body, manifest, observed):
+        receipt = UntrustedArchiveReceiptInput(identity, token, material, now, now)
+        record = prepare_untrusted_receipt_archive_record(
+            identity, kind, token, body, manifest, material, observed, now, now,
+        )
+        statement = proposed_archiver_statement(
+            record.record_sha256, archiver.authority_id, archiver.public_key,
+        )
+        signature = signer.sign(statement)
+        stamp = clock.sign(proposed_timestamp_statement(
+            statement, signature, authority.authority_id, authority.public_key, now,
+        ))
+        return UntrustedAnchoredReceiptInput(
+            receipt, record, UntrustedArchiveAnchor(signature, stamp, now),
+        )
+
+    def identity(archive_id, obs_id, run_id):
+        return UntrustedReceiptArchiveIdentity(
+            UUID(int=archive_id), UUID(int=1), UUID(int=obs_id), f.fixture_key,
+            1, "a" * 40, run_id, 1, "issue_comment",
+        )
+
+    providers = tuple(
+        make(
+            identity(30 + i, 4 + i, 988876511), kind,
+            sign(prefix + claim.source_response_sha256,
+                 workflow_ref=POSTMATCH_WORKFLOW, run_id="988876511"),
+            body, None, claim.observed_at,
+        )
+        for i, (kind, prefix, claim, body) in enumerate(zip(
+            ("openfoot_raw", "matchtv_raw"), (PRIMARY_AUDIENCE, CORROBORATION_AUDIENCE),
+            (a, b), provider_bodies, strict=True,
+        ))
+    )
+    raw = tuple(
+        make(
+            identity(10 + i, 2 + i, 988876512), "club_raw",
+            sign("ff-m4-2026-27-club-report-sha256-" + binding.body_sha256),
+            body, None, witness.observed_at,
+        )
+        for i, (witness, body, binding) in enumerate(zip(
+            witnesses, bodies, bindings, strict=True,
+        ))
+    )
+    context = tuple(
+        make(
+            identity(20 + i, 2 + i, 988876512), "official_context",
+            token, body, binding.manifest_bytes, witness.observed_at,
+        )
+        for i, (witness, body, binding, token) in enumerate(zip(
+            witnesses, bodies, bindings, tokens, strict=True,
+        ))
+    )
+    args = dict(
+        provider_bodies=provider_bodies, provider_receipts=providers,
+        raw_receipts=raw, context_receipts=context, archiver=archiver,
+        timestamp_authority=authority,
+    )
+    return case, now, args, make, bindings
+
+
+def _check_bundle(case, now, args):
+    from football_forecast.evaluation.m4_historical_bundle_candidate import (
+        check_untrusted_historical_bundle_candidate,
+    )
+
+    return check_untrusted_historical_bundle_candidate(*case, now, **args)
+
+
+def test_historical_bundle_checks_all_six_without_authority(historical_bundle):
+    case, now, args, _, _ = historical_bundle
+    result = _check_bundle(case, now, args)
+    assert result.fixture_key == case[0].fixture_key
+    assert result.provider_record_sha256 == tuple(
+        item.record.record_sha256 for item in args["provider_receipts"]
+    )
+    assert result.witness_record_sha256 == tuple(
+        (raw.record.record_sha256, context.record.record_sha256)
+        for raw, context in zip(args["raw_receipts"], args["context_receipts"], strict=True)
+    )
+    _assert_no_authority(result)
+    assert not result.issuer_authenticated
+    assert not result.original_verification_attested
+    assert not result.archive_anchored
+    assert not result.historical_receipt_verified
+    for role in ("provider_receipts", "raw_receipts", "context_receipts"):
+        assert args[role][0].receipt.token not in repr(result)
+    f, a, b, witnesses, bodies = case
+    reordered = _check_bundle((f, a, b, witnesses[::-1], bodies[::-1]), now, args | {
+        "raw_receipts": args["raw_receipts"][::-1],
+        "context_receipts": args["context_receipts"][::-1],
+    })
+    assert reordered.witness_record_sha256 == result.witness_record_sha256[::-1]
+
+
+@pytest.mark.parametrize("role", ["provider_receipts", "raw_receipts", "context_receipts"])
+def test_historical_bundle_requires_every_record_and_anchor(historical_bundle, role):
+    case, now, args, _, _ = historical_bundle
+    first, second = args[role]
+    for invalid in (
+        (), (first,), (first, first), (second, first),
+        (replace(first, anchor=second.anchor), second),
+        (replace(first, record=second.record), second),
+    ):
+        with pytest.raises(DataError):
+            _check_bundle(case, now, args | {role: invalid})
+
+
+def test_historical_bundle_rejects_reanchored_wrong_audience(historical_bundle):
+    case, now, args, make, bindings = historical_bundle
+    first, second = args["context_receipts"]
+    # New valid synthetic signatures over swapped JWTs are not sufficient.
+    swapped = tuple(
+        make(
+            item.receipt.identity, "official_context", other.receipt.token,
+            body, binding.manifest_bytes, witness.observed_at,
+        )
+        for item, other, body, binding, witness in zip(
+            (first, second), (second, first), case[4], bindings, case[3], strict=True,
+        )
+    )
+    with pytest.raises(DataError):
+        _check_bundle(case, now, args | {"context_receipts": swapped})
+
+
+def test_historical_bundle_rejects_provider_replay_and_substitution(historical_bundle):
+    from uuid import UUID
+
+    case, now, args, make, _ = historical_bundle
+    first, second = args["provider_receipts"]
+    body = args["provider_bodies"][0]
+    for changed in (
+        {"capture_id": UUID(int=99)},
+        {"observation_id": args["raw_receipts"][0].receipt.identity.observation_id},
+        {"archive_record_id": args["context_receipts"][0].receipt.identity.archive_record_id},
+    ):
+        replayed = make(
+            replace(first.receipt.identity, **changed), "openfoot_raw",
+            first.receipt.token, body, None, case[1].observed_at,
+        )
+        with pytest.raises(DataError):
+            _check_bundle(case, now, args | {"provider_receipts": (replayed, second)})
+    with pytest.raises(DataError):
+        _check_bundle(case, now, args | {
+            "provider_bodies": (body + b"x", args["provider_bodies"][1]),
+        })
