@@ -283,3 +283,233 @@ def test_current_consistency_refuses_changed_record_and_future_clock(live_signer
 def test_current_consistency_refuses_structural_only_token(case):
     with pytest.raises(DataError):
         _check_live(case)
+
+
+@pytest.fixture(scope="module")
+def archive_signers():
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    return tuple(Ed25519PrivateKey.generate() for _ in range(3))
+
+
+def _anchor_case(values, archive_signers, *, delay=2):
+    from football_forecast.evaluation.m4_historical_receipt_candidate import (
+        UntrustedArchiveAnchor,
+        UntrustedArchiveAuthority,
+        proposed_archiver_statement,
+        proposed_timestamp_statement,
+    )
+
+    record = prepare_untrusted_receipt_archive_record(**values)
+    signer, timestamp, _ = archive_signers
+    verified = values["claimed_verified_at"]
+    anchored = verified + timedelta(seconds=delay)
+    start, stop = verified - timedelta(days=1), verified + timedelta(days=1)
+    archiver = UntrustedArchiveAuthority(
+        "synthetic-archiver", signer.public_key().public_bytes_raw(), start, stop,
+    )
+    authority = UntrustedArchiveAuthority(
+        "synthetic-timestamp", timestamp.public_key().public_bytes_raw(), start, stop,
+    )
+    statement = proposed_archiver_statement(
+        record.record_sha256, archiver.authority_id, archiver.public_key,
+    )
+    signature = signer.sign(statement)
+    stamp = timestamp.sign(
+        proposed_timestamp_statement(
+            statement, signature, authority.authority_id, authority.public_key, anchored,
+        ),
+    )
+    return record, dict(anchor=UntrustedArchiveAnchor(signature, stamp, anchored),
+                        archiver=archiver, timestamp_authority=authority)
+
+
+def _check_historical(values, record, config):
+    from football_forecast.evaluation.m4_historical_receipt_candidate import (
+        check_untrusted_historical_receipt_candidate,
+    )
+
+    return check_untrusted_historical_receipt_candidate(record, **values, **config)
+
+
+def test_proposed_historical_check_expired_now_not_live_or_trusted(live_signers, archive_signers):
+    values = _live_case(live_signers, age=600, lifetime=120)
+    record, config = _anchor_case(values, archive_signers)
+    with pytest.raises(DataError):
+        _check_live(values, record)
+    result = _check_historical(values, record, config)
+    assert type(result) is not type(record)
+    assert result.record_sha256 == record.record_sha256
+    for flag in ("issuer_authenticated", "original_verification_attested", "archive_anchored",
+                 "historical_receipt_verified", "kdk_clearance_attested", "settlement_authorized",
+                 "scoring_authorized", "model_approved", "publication_authorized",
+                 "holdout_2025_26_read"):
+        assert getattr(result, flag) is False
+    assert values["token"] not in repr(result)
+
+
+@pytest.mark.parametrize("options", [
+    {"age": 600, "lifetime": 3},
+    {"age": 600, "lifetime": 2},
+    {"age": 600, "lifetime": 1},
+    {"age": 600, "wrong_key": True},
+    {"age": 600, "issued_offset": 1},
+    {"age": 600, "claims_update": {"aud": "ff-m4-2026-27-wrong"}},
+    {"age": 600, "claims_update": {"iss": "https://invalid.example"}},
+    {"age": 600, "claims_update": {"run_id": "12346"}},
+    {"age": 600, "claims_update": {"run_attempt": "2"}},
+    {"age": 600, "claims_update": {"workflow_ref": POSTMATCH_WORKFLOW}},
+    {"age": 600, "claims_update": {"sha": "b" * 40}},
+    {"age": 600, "claims_update": {"iat": True}},
+    {"age": 600, "claims_update": {"sub": "synthetic-wrong-subject"}},
+])
+def test_proposed_historical_refuses_bad_signed_claims(live_signers, archive_signers, options):
+    values = _live_case(live_signers, **options)
+    record, config = _anchor_case(values, archive_signers)
+    with pytest.raises(DataError):
+        _check_historical(values, record, config)
+
+
+@pytest.mark.parametrize("delay", [-1, 31, 600])
+def test_proposed_historical_refuses_early_or_late_anchor(live_signers, archive_signers, delay):
+    values = _live_case(live_signers, age=600, lifetime=900)
+    record, config = _anchor_case(values, archive_signers, delay=delay)
+    with pytest.raises(DataError):
+        _check_historical(values, record, config)
+
+
+def test_proposed_historical_refuses_substituted_keys_and_signatures(live_signers, archive_signers):
+    values = _live_case(live_signers, age=600)
+    record, config = _anchor_case(values, archive_signers)
+    anchor, archiver, authority = (
+        config["anchor"], config["archiver"], config["timestamp_authority"],
+    )
+    other_key = archive_signers[2].public_key().public_bytes_raw()
+    for patch in (
+        {"anchor": replace(anchor, archiver_signature=b"x" * 64)},
+        {"anchor": replace(anchor, timestamp_signature=b"x" * 64)},
+        {"anchor": replace(anchor, anchored_at=anchor.anchored_at + timedelta(seconds=1))},
+        {"archiver": replace(archiver, public_key=other_key)},
+        {"timestamp_authority": replace(authority, public_key=other_key)},
+        {"timestamp_authority": replace(authority, public_key=archiver.public_key)},
+        {"timestamp_authority": replace(authority, authority_id=archiver.authority_id)},
+        {"archiver": replace(archiver, compromised=True)},
+        {"timestamp_authority": replace(authority, compromised=True)},
+        {"archiver": replace(archiver, valid_until=anchor.anchored_at)},
+        {"timestamp_authority": replace(authority, valid_from=anchor.anchored_at
+                                       + timedelta(seconds=1))},
+    ):
+        with pytest.raises(DataError):
+            _check_historical(values, record, config | patch)
+    for change in (
+        {"body": BODY + b"x"},
+        {"manifest": MANIFEST + b" "},
+        {"identity": replace(IDENTITY, capture_id=UUID(int=9))},
+        {"claimed_verified_at": values["claimed_verified_at"] + timedelta(seconds=1)},
+    ):
+        changed = values | change
+        with pytest.raises(DataError):
+            _check_historical(changed, prepare_untrusted_receipt_archive_record(**changed), config)
+
+
+def test_proposed_historical_rejects_expired_at_original_and_late_freshness(
+    live_signers, archive_signers,
+):
+    for lifetime, original_age in ((10, 20), (900, 299)):
+        values = _live_case(live_signers, age=600, lifetime=lifetime)
+        values["claimed_verified_at"] = values["claimed_issued_at"] + timedelta(
+            seconds=original_age,
+        )
+        record, config = _anchor_case(values, archive_signers)
+        with pytest.raises(DataError):
+            _check_historical(values, record, config)
+
+
+def test_proposed_historical_rejects_future_anchor(live_signers, archive_signers):
+    values = _live_case(live_signers, age=2)
+    record, config = _anchor_case(values, archive_signers, delay=20)
+    with pytest.raises(DataError):
+        _check_historical(values, record, config)
+
+
+def test_proposed_historical_retired_key_must_match_anchored_jwks(live_signers, archive_signers):
+    values = _live_case(live_signers, age=600)
+    record, config = _anchor_case(values, archive_signers)
+    assert _check_historical(values, record, config).record_sha256 == record.record_sha256
+    material = values["issuer_material"]
+    rotated_key = RSAAlgorithm.to_jwk(
+        live_signers[1].public_key(), as_dict=True,
+    ) | {"kid": "synthetic"}
+    rotated = prepare_untrusted_issuer_archive(
+        material.discovery_bytes, dumps({"keys": [rotated_key]}).encode(),
+        material.selected_kid, material.claimed_retrieved_at,
+    )
+    changed = values | {"issuer_material": rotated}
+    new_record, new_config = _anchor_case(changed, archive_signers)
+    with pytest.raises(DataError):
+        _check_historical(changed, new_record, config)
+    with pytest.raises(DataError):
+        _check_historical(changed, new_record, new_config)
+
+
+def test_proposed_historical_refuses_duplicate_signed_claim(live_signers, archive_signers):
+    from jwt.utils import base64url_decode
+
+    values = _live_case(live_signers, age=600)
+    payload = base64url_decode(values["token"].split(".")[1].encode("ascii"))
+    payload = payload[:-1] + b',"aud":"duplicate"}'
+    token = jwt.api_jws.encode(
+        payload, live_signers[0], algorithm="RS256", headers={"kid": "synthetic"},
+    )
+    changed = values | {"token": token}
+    record, config = _anchor_case(changed, archive_signers)
+    with pytest.raises(DataError):
+        _check_historical(changed, record, config)
+
+
+@pytest.mark.parametrize("y", [
+    bytes(32),
+    b"\x01" + bytes(31),
+    bytes.fromhex("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"),
+    bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"),
+    (2**255 - 20).to_bytes(32, "little"),
+    (2**255 - 19).to_bytes(32, "little"),
+    (2**255 - 18).to_bytes(32, "little"),
+    (2**255 - 1).to_bytes(32, "little"),
+])
+@pytest.mark.parametrize("sign_bit", [0, 128])
+def test_proposed_historical_refuses_small_order_and_noncanonical_keys(
+    live_signers, archive_signers, y, sign_bit,
+):
+    from football_forecast.evaluation.m4_historical_receipt_candidate import (
+        proposed_archiver_statement,
+        proposed_timestamp_statement,
+    )
+
+    key = y[:31] + bytes([y[31] | sign_bit])
+    values = _live_case(live_signers, age=600)
+    record, config = _anchor_case(values, archive_signers)
+    anchor = config["anchor"]
+    for role in ("archiver", "timestamp_authority"):
+        with pytest.raises(DataError):
+            _check_historical(values, record, config | {
+                role: replace(config[role], public_key=key),
+            })
+    with pytest.raises(DataError):
+        proposed_archiver_statement(record.record_sha256, "synthetic-archiver", key)
+    with pytest.raises(DataError):
+        proposed_timestamp_statement(
+            b"{}", anchor.archiver_signature, "synthetic-timestamp", key, anchor.anchored_at,
+        )
+
+
+def test_proposed_historical_refuses_identity_key_signature(live_signers, archive_signers):
+    # A backend may accept this message-independent signature under the
+    # identity point. Refuse the key even if the cryptographic backend accepts it.
+    values = _live_case(live_signers, age=600)
+    record, config = _anchor_case(values, archive_signers)
+    identity = b"\x01" + bytes(31)
+    config["timestamp_authority"] = replace(config["timestamp_authority"], public_key=identity)
+    config["anchor"] = replace(config["anchor"], timestamp_signature=identity + bytes(32))
+    with pytest.raises(DataError):
+        _check_historical(values, record, config)
