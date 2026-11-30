@@ -226,3 +226,20 @@ durable replay protection or clearance. It intentionally does not handle
 protocol or KDK receipts. All trust, settlement, scoring, publication, model
 and holdout flags remain false. No live reads, writes, migration or workflow
 changes. A6–A8 remain OPEN.
+
+## Retained provider body semantic consistency
+
+The complete six-receipt candidate now requires the caller-supplied
+`A5PostmatchAnchor` to equal the fixture and supply the original provider club
+IDs. Both retained raw bodies must be parsed again through the existing
+source-specific postmatch parsers at their original declared observation
+instants. The full rebuilt claims (including digest, issuer, directed fixture,
+score, time and status/result kind) must exactly equal the supplied claims.
+OpenFoot's missing played metadata and MatchTV's calendar score retain UNKNOWN;
+a correctly signed digest cannot upgrade their semantics or substitute a
+wrong score, technical result or provider ID. Synthetic tests cover internally
+signed contradictory raw bytes and matching unknown/explicit-played cases.
+The A5 anchor is still caller-supplied, not an authenticated ledger read.
+Official witness parsing, actual archive/TSA trust, lineage, KDK and protected
+worker are separately required. No operational authority, live writes or
+holdout access; A6–A8 remain OPEN.
