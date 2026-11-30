@@ -465,3 +465,51 @@ def test_proposed_historical_refuses_duplicate_signed_claim(live_signers, archiv
     record, config = _anchor_case(changed, archive_signers)
     with pytest.raises(DataError):
         _check_historical(changed, record, config)
+
+
+@pytest.mark.parametrize("y", [
+    bytes(32),
+    b"\x01" + bytes(31),
+    bytes.fromhex("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"),
+    bytes.fromhex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"),
+    (2**255 - 20).to_bytes(32, "little"),
+    (2**255 - 19).to_bytes(32, "little"),
+    (2**255 - 18).to_bytes(32, "little"),
+    (2**255 - 1).to_bytes(32, "little"),
+])
+@pytest.mark.parametrize("sign_bit", [0, 128])
+def test_proposed_historical_refuses_small_order_and_noncanonical_keys(
+    live_signers, archive_signers, y, sign_bit,
+):
+    from football_forecast.evaluation.m4_historical_receipt_candidate import (
+        proposed_archiver_statement,
+        proposed_timestamp_statement,
+    )
+
+    key = y[:31] + bytes([y[31] | sign_bit])
+    values = _live_case(live_signers, age=600)
+    record, config = _anchor_case(values, archive_signers)
+    anchor = config["anchor"]
+    for role in ("archiver", "timestamp_authority"):
+        with pytest.raises(DataError):
+            _check_historical(values, record, config | {
+                role: replace(config[role], public_key=key),
+            })
+    with pytest.raises(DataError):
+        proposed_archiver_statement(record.record_sha256, "synthetic-archiver", key)
+    with pytest.raises(DataError):
+        proposed_timestamp_statement(
+            b"{}", anchor.archiver_signature, "synthetic-timestamp", key, anchor.anchored_at,
+        )
+
+
+def test_proposed_historical_refuses_identity_key_signature(live_signers, archive_signers):
+    # A backend may accept this message-independent signature under the
+    # identity point. Refuse the key even if the cryptographic backend accepts it.
+    values = _live_case(live_signers, age=600)
+    record, config = _anchor_case(values, archive_signers)
+    identity = b"\x01" + bytes(31)
+    config["timestamp_authority"] = replace(config["timestamp_authority"], public_key=identity)
+    config["anchor"] = replace(config["anchor"], timestamp_signature=identity + bytes(32))
+    with pytest.raises(DataError):
+        _check_historical(values, record, config)

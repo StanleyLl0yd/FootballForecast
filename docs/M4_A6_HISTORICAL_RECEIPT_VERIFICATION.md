@@ -198,3 +198,9 @@ A production profile needs independent trust provisioning, protection and
 review of actual service/clock/authentication behavior, actual archival
 record linkage, source rights and independently parsed publisher semantics.
 No fetching, live migration/write or admission changes. A6–A8 remain OPEN.
+
+The proposed profile additionally refuses non-canonical Ed25519 public-key
+encodings and all small-order points (including sign-bit variants) before
+signature verification. This is a narrow input guard, not proof of correct
+key generation, prime-subgroup membership or operational authority. Actual
+trust provisioning must independently establish key provenance and validity.

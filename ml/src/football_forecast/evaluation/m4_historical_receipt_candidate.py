@@ -36,6 +36,27 @@ _PROFILE = "ff-m4-a6-proposed-historical-oidc-v1"
 _AUTHORITY_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 _SHA = re.compile(r"[a-f0-9]{64}")
 _MAX_ANCHOR_DELAY = timedelta(seconds=30)
+# RFC 8032 compressed y-coordinate; reject every small-order encoding,
+# including either sign bit, before handing public keys to the backend.
+# The two order-eight y encodings match libsodium's ref10 small-order list.
+_ED25519_FIELD = 2**255 - 19
+_ED25519_SMALL_ORDER_Y = frozenset({
+    0, 1, _ED25519_FIELD - 1,
+    int.from_bytes(bytes.fromhex(
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"
+    ), "little"),
+    int.from_bytes(bytes.fromhex(
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"
+    ), "little"),
+})
+
+
+def _valid_public_key_encoding(key) -> bool:
+    if type(key) is not bytes or len(key) != 32:
+        return False
+    y = int.from_bytes(key, "little") & (2**255 - 1)
+    return y < _ED25519_FIELD and y not in _ED25519_SMALL_ORDER_Y
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,8 +106,7 @@ def _valid_authority(authority) -> None:
         type(authority) is not UntrustedArchiveAuthority
         or type(authority.authority_id) is not str
         or not _AUTHORITY_ID.fullmatch(authority.authority_id)
-        or type(authority.public_key) is not bytes
-        or len(authority.public_key) != 32
+        or not _valid_public_key_encoding(authority.public_key)
         or not _utc(authority.valid_from)
         or not _utc(authority.valid_until)
         or not authority.valid_from < authority.valid_until
@@ -106,7 +126,7 @@ def proposed_archiver_statement(
     if (
         type(record_sha256) is not str or not _SHA.fullmatch(record_sha256)
         or type(authority_id) is not str or not _AUTHORITY_ID.fullmatch(authority_id)
-        or type(public_key) is not bytes or len(public_key) != 32
+        or not _valid_public_key_encoding(public_key)
     ):
         _deny()
     return _canonical({
@@ -128,7 +148,7 @@ def proposed_timestamp_statement(
         type(archiver_statement) is not bytes or not 2 <= len(archiver_statement) <= 4096
         or type(archiver_signature) is not bytes or len(archiver_signature) != 64
         or type(authority_id) is not str or not _AUTHORITY_ID.fullmatch(authority_id)
-        or type(public_key) is not bytes or len(public_key) != 32
+        or not _valid_public_key_encoding(public_key)
         or not _utc(anchored_at)
     ):
         _deny()
