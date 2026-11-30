@@ -274,7 +274,9 @@ def _receipt_signer():
     return key, jwk
 
 
-def _signed_context_case(signer, *, protocol=False, provider_bodies=None):
+def _signed_context_case(
+    signer, *, protocol=False, provider_bodies=None, primary_played=False,
+):
     import jwt
 
     from football_forecast.research.m4_github_time_attestation import (
@@ -299,6 +301,8 @@ def _signed_context_case(signer, *, protocol=False, provider_bodies=None):
                     observed_at=now - timedelta(seconds=4))
             for claim, body in zip((a, b), provider_bodies, strict=True)
         )
+    if primary_played:
+        a = replace(a, status="finished", result_kind="played")
     case = (f, a, b, w, bodies)
     env = {
         "GITHUB_REPOSITORY": REPO, "GITHUB_REF": "refs/heads/main",
@@ -552,8 +556,65 @@ def test_archive_batch_does_not_claim_to_validate_signed_audience(_receipt_signe
     assert all(not row.historical_receipt_verified for pair in pairs for row in pair)
 
 
+def _retained_provider_bodies(variant):
+    """Entirely synthetic current-season fixture and calendar bodies."""
+    from json import dumps
+
+    from football_forecast.evaluation.m4_postmatch_sources import A5PostmatchAnchor
+    from football_forecast.research.m4_future_rpl_independent import (
+        MATCHTV_DAYS,
+        MATCHTV_NAMES,
+    )
+
+    fixture = _case()[0]
+    anchor = A5PostmatchAnchor(fixture, "synthetic:akron", "synthetic:fakel")
+    row = {
+        "id": fixture.source_match_id,
+        "competitionId": "comp_premier_league_rus",
+        "season": fixture.season,
+        "kickoffAt": fixture.kickoff_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "status": "finished",
+        "homeTeam": {"id": anchor.home_provider_id, "name": "Акрон"},
+        "awayTeam": {"id": anchor.away_provider_id, "name": "Факел"},
+        "score": {"home": 1, "away": 2},
+    }
+    if variant in ("played", "unclaimed_played"):
+        row["resultKind"] = "played"
+    elif variant == "wrong_openfoot_score":
+        row["score"] = {"home": 2, "away": 1}
+    elif variant == "technical":
+        row["technical"] = True
+    elif variant == "wrong_provider_id":
+        row["homeTeam"]["id"] = "synthetic:wrong"
+
+    primary = dumps({
+        "data": [row],
+        "meta": {"count": 1, "access": {"authenticated": True}},
+    }).encode()
+    if variant == "invalid_json":
+        primary = b"not-json"
+
+    rows = ["<h3>Тур 15</h3>"]
+    for marker, day in MATCHTV_DAYS:
+        rows.append("<h4>" + marker + "</h4>")
+        for kickoff, (home, away) in DIRECTED.items():
+            if not kickoff.startswith(day):
+                continue
+            h, a = (1, 2) if (home, away) == ("akron", "fakel") else (0, 0)
+            if variant == "wrong_matchtv_score" and home == "akron":
+                h = 2
+            rows.append(
+                f"<a>{MATCHTV_NAMES[home]} {h} {MATCHTV_NAMES[away]} {a}</a>"
+            )
+    calendar = (
+        "<html><body>" + "".join(rows) + "<h3>Тур 16</h3>" +
+        "x" * 2048 + "</body></html>"
+    ).encode()
+    return anchor, (primary, calendar)
+
+
 @pytest.fixture
-def historical_bundle(_receipt_signer):
+def historical_bundle(_receipt_signer, request):
     from json import dumps
     from uuid import UUID
 
@@ -588,9 +649,11 @@ def historical_bundle(_receipt_signer):
         POSTMATCH_WORKFLOW,
     )
 
-    provider_bodies = (b"synthetic openfoot", b"synthetic matchtv" * 40)
+    variant = getattr(request, "param", None)
+    anchor, provider_bodies = _retained_provider_bodies(variant)
     case, tokens, keys, _, now, bindings, sign = _signed_context_case(
         _receipt_signer, provider_bodies=provider_bodies,
+        primary_played=(variant == "played"),
     )
     f, a, b, witnesses, bodies = case
     material = prepare_untrusted_issuer_archive(
@@ -661,7 +724,7 @@ def historical_bundle(_receipt_signer):
         ))
     )
     args = dict(
-        provider_bodies=provider_bodies, provider_receipts=providers,
+        a5_anchor=anchor, provider_bodies=provider_bodies, provider_receipts=providers,
         raw_receipts=raw, context_receipts=context, archiver=archiver,
         timestamp_authority=authority,
     )
@@ -753,3 +816,40 @@ def test_historical_bundle_rejects_provider_replay_and_substitution(historical_b
         _check_bundle(case, now, args | {
             "provider_bodies": (body + b"x", args["provider_bodies"][1]),
         })
+
+
+@pytest.mark.parametrize("historical_bundle", ["played"], indirect=True)
+def test_historical_bundle_retains_explicit_openfoot_played_claim(historical_bundle):
+    case, now, args, _, _ = historical_bundle
+    assert case[1].result_kind == "played"
+    assert case[2].result_kind == "unknown"
+    _assert_no_authority(_check_bundle(case, now, args))
+
+
+@pytest.mark.parametrize("historical_bundle", [
+    "unclaimed_played", "wrong_openfoot_score", "technical",
+    "wrong_provider_id", "invalid_json", "wrong_matchtv_score",
+], indirect=True)
+def test_historical_bundle_refuses_semantic_mismatch_even_when_signed(historical_bundle):
+    # All six receipts and manifests are created for these exact body digests.
+    # Matching cryptographic records must not hide contradictory provider text.
+    case, now, args, _, _ = historical_bundle
+    with pytest.raises(DataError):
+        _check_bundle(case, now, args)
+
+
+def test_historical_bundle_refuses_wrong_a5_anchor_or_upgraded_claim(historical_bundle):
+    case, now, args, _, _ = historical_bundle
+    f, a, b, witnesses, bodies = case
+    for anchor in (
+        replace(args["a5_anchor"], fixture=replace(f, source_match_id="synthetic:other")),
+        replace(args["a5_anchor"], home_provider_id="synthetic:other"),
+        None,
+    ):
+        with pytest.raises(DataError):
+            _check_bundle(case, now, args | {"a5_anchor": anchor})
+    with pytest.raises(DataError):
+        _check_bundle(
+            (f, a, replace(b, status="finished", result_kind="played"), witnesses, bodies),
+            now, args,
+        )
