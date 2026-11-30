@@ -98,3 +98,26 @@ This is not authenticated retrieval, verification of a JWT or an archival
 anchor; the timestamp and issuer bytes remain caller claims. No network,
 persistence, trust root, historical verifier or admission path is added.
 All authority flags remain false. Synthetic tests only.
+
+## Untrusted canonical per-receipt record
+
+`prepare_untrusted_receipt_archive_record` prepares a deterministic versioned
+record of exact token/body/optional manifest digests, derived expected
+audience, claimed capture/observation/archive UUIDs and revision, protected
+workflow/run/attempt/code identity, issuer document hashes, selected key
+fingerprint and claimed UTC clocks. Only existing OpenFoot, MatchTV and
+club raw-body, official-context and KDK-scope audiences are represented.
+It re-derives issuer document/key digests and checks the unverified JWT
+header's selected key ID, not its signature or claims. The raw token, body
+and manifest are not embedded in the canonical record; their separate
+permitted retention would still be required for revalidation.
+
+The version identifies this **untrusted preparation format**, not a trusted
+archiver identity or approved verifier policy. In particular, the fields
+named `claimedVerifiedAt` and `claimedIssuerRetrievedAt` are not trusted
+clocks. No independent anchor, verified record type, source parser, live
+verification changes, new workflow, persistence or authority are provided.
+A future separately reviewed archive must include its actual authenticated
+identity and policy, anchor the complete record contemporaneously, and
+verify all linkage against the original trusted execution. KDK v1 never
+provides clearance. All tests are synthetic.
