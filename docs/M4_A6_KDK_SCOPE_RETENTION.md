@@ -18,8 +18,9 @@ SQL validates metadata structure only, not canonical serialization, issuer
 keys, signed audience, publisher identity, actual document contents,
 coverage, case linkage, source rights or legal effect. A future protected
 worker must separately validate all of these, and cannot treat V1 as
-clearance. The existing source JWT column remains a raw-body receipt
-proposal; a separately reviewed context-bound receipt storage contract is
-required before a protected worker can admit these manifests. No new
+clearance. The existing source JWT remains a raw-body receipt. The separate optional
+[detached receipt tuple](M4_A6_CONTEXT_RECEIPT_RETENTION.md) can retain a
+claimed KDK context JWT without reinterpreting the raw receipt. It does not
+establish cryptographic verification or clearance. No new
 authorization flags, API or query access. All relevant A6–A8 gates remain
 open. Synthetic PG17 tests are required; no real result data.

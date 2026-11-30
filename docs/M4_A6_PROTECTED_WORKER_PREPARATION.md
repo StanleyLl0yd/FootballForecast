@@ -53,3 +53,10 @@ per-source tokens. The separate [KDK scope receipt verifier](M4_A6_KDK_SCOPE_MAN
 recomputes the incomplete manifest and checks its live detached runner
 signature without any clearance authority. No changes to OIDC workflow allowlist or production
 database, no new fetching code, no actual settlement/scoring. A6–A8 OPEN.
+
+The [detached context receipt storage proposal](M4_A6_CONTEXT_RECEIPT_RETENTION.md)
+keeps raw and context JWTs distinct under the same claimed run/attempt,
+with exact manifest audience, hash and structural time linkage. It remains
+unapplied and does not establish original verification time or source truth.
+The worker must independently verify both actual signatures and all source
+and archival gates before any separately authorized live operation.

@@ -31,6 +31,13 @@ create table ff_private.ff_m4_result_observations (
     source_token_sha256 =
       encode(sha256(convert_to(source_oidc_jwt,'UTF8')),'hex')),
   source_issued_at timestamptz not null,
+  -- Separate detached runner receipt for exact context/scope bytes.
+  -- The raw-body receipt above is never silently reinterpreted as context.
+  context_receipt_audience text,
+  context_receipt_jwt text,
+  context_receipt_token_sha256 text unique,
+  context_receipt_jwk jsonb,
+  context_receipt_issued_at timestamptz,
   github_run_id bigint not null check (github_run_id > 0),
   github_run_attempt integer not null check (github_run_attempt > 0),
   code_sha text not null check (code_sha ~ '^[a-f0-9]{40}$'),
@@ -67,6 +74,22 @@ create table ff_private.ff_m4_result_observations (
     octet_length(source_context_manifest) between 2 and 32768 and
     source_context_manifest_sha256 ~ '^[a-f0-9]{64}$' and
     source_context_manifest_sha256=encode(sha256(source_context_manifest),'hex'))),
+  constraint ff_m4_context_receipt_shape check (
+    num_nonnulls(context_receipt_audience,context_receipt_jwt,
+      context_receipt_token_sha256,context_receipt_jwk,context_receipt_issued_at)=0
+    or (
+      num_nonnulls(context_receipt_audience,context_receipt_jwt,
+        context_receipt_token_sha256,context_receipt_jwk,context_receipt_issued_at)=5
+      and length(context_receipt_jwt) between 400 and 10000
+      and jsonb_typeof(context_receipt_jwk)='object'
+      and context_receipt_token_sha256=encode(sha256(convert_to(context_receipt_jwt,'UTF8')),'hex')
+      and context_receipt_token_sha256<>source_token_sha256
+      and context_receipt_audience is not distinct from case
+        when source_context_manifest is not null then
+          'ff-m4-2026-27-official-witness-context-v1-sha256-'||source_context_manifest_sha256
+        when kdk_scope_manifest is not null then
+          'ff-m4-2026-27-kdk-scope-v1-sha256-'||kdk_scope_sha256 end
+    )),
   check ((kdk_decision_ref is null) = (kdk_decision_sha256 is null)),
   check (kdk_scope_manifest is null or (
     source_issuer='rfs_kdk' and status in ('kdk_pending','kdk_ambiguous','kdk_adverse') and
@@ -217,6 +240,12 @@ begin
      or new.source_issued_at <= v_proof.committed_at then
     raise exception 'M4 result observation lacks fresh A5-linked postgame proof';
   end if;
+  if new.context_receipt_issued_at is not null and (
+     new.context_receipt_issued_at<new.source_issued_at
+     or new.context_receipt_issued_at>new.source_issued_at+interval '5 minutes'
+     or new.context_receipt_issued_at>v_now) then
+    raise exception 'M4 detached context receipt clock mismatch';
+  end if;
   -- A delayed older runner receipt cannot supersede a newer publisher
   -- observation, even if it is still within the permitted insertion window.
   if exists (select 1 from ff_private.ff_m4_result_observations o
@@ -298,6 +327,16 @@ begin
        or v_observed<new.source_issued_at-interval '5 minutes' then
       raise exception 'M4 context manifest witness mismatch';
     end if;
+    if new.context_receipt_issued_at is not null and (
+       exists (select 1 from jsonb_array_elements(
+         (v_context->'providerClaims')||(v_context->'witnessClaims')) as claim
+       where claim->>'observedAt' is null
+         or date_trunc('second',(claim->>'observedAt')::timestamptz)>new.context_receipt_issued_at
+         or (claim->>'observedAt')::timestamptz<new.kickoff_at+interval '90 minutes')
+       or exists (select 1 from jsonb_array_elements(v_context->'witnessClaims') as claim
+       where new.context_receipt_issued_at>(claim->>'observedAt')::timestamptz+interval '5 minutes')) then
+      raise exception 'M4 detached context receipt observation mismatch';
+    end if;
   end if;
   if new.source_issuer='rfs_kdk' then
     if new.source_locator is null or not (
@@ -350,6 +389,11 @@ begin
          or v_inspected<new.source_issued_at-interval '5 minutes'
          or jsonb_typeof(v_kdk_manifest->'documents') is distinct from 'array' then
         raise exception 'M4 KDK scope manifest identity or clock mismatch';
+      end if;
+      if new.context_receipt_issued_at is not null and (
+         new.context_receipt_issued_at<date_trunc('second',v_inspected)
+         or new.context_receipt_issued_at>v_inspected+interval '5 minutes') then
+        raise exception 'M4 detached KDK receipt inspection mismatch';
       end if;
       if jsonb_array_length(v_kdk_manifest->'documents') not between 1 and 16
          or (select count(distinct value->>'locator') from
