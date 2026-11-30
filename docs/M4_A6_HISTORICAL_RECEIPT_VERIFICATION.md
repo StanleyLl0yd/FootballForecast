@@ -204,3 +204,25 @@ encodings and all small-order points (including sign-bit variants) before
 signature verification. This is a narrow input guard, not proof of correct
 key generation, prime-subgroup membership or operational authority. Actual
 trust provisioning must independently establish key provenance and validity.
+
+
+## Complete six-receipt candidate consistency
+
+`check_untrusted_historical_bundle_candidate` checks both provider raw receipts
+(OpenFoot and MatchTV) plus the two opposing clubs' raw and detached context
+receipts against their exact bodies and rebuilt manifests. The six records
+must be supplied, not silently regenerated in place of retained records.
+Every record must pass the candidate signature/profile check under the same
+unapproved authority pair. Provider bodies must match their declared hashes,
+the provider pair must share its execution, the club pair must share its own
+execution, and all six must share the claimed capture while preserving distinct
+archive IDs, observation IDs by role and token bytes. Reanchored swapped
+signed audiences and reused cross-role identities are refused. Witness order
+may change only if all corresponding inputs move together.
+
+This is still a synthetic consistency check, not original publisher parsing,
+a trusted A5 database lookup, authenticated issuer retrieval, a real TSA,
+durable replay protection or clearance. It intentionally does not handle
+protocol or KDK receipts. All trust, settlement, scoring, publication, model
+and holdout flags remain false. No live reads, writes, migration or workflow
+changes. A6–A8 remain OPEN.
