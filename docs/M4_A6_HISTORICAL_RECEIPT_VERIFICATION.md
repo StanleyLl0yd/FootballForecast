@@ -85,3 +85,16 @@ Test historical/live type and admission separation, rollback and
 append-only enforcement, and absence of token/body/JWK logs. An archived
 result must not change any existing authority flag. Run all repository CI
 gates. No live migration or real write without separate owner approval.
+
+## Offline issuer archive material preparation
+
+`prepare_untrusted_issuer_archive` accepts supplied exact discovery and JWKS
+bytes, a selected key ID and a claimed UTC retrieval time. It bounds and
+parses both documents, refuses duplicate JSON fields/key IDs, non-public key
+material and unsuitable selected RSA keys, checks fixed issuer metadata, and
+retains original bytes/digests plus the hex SHA-256 of RFC 7638 canonical RSA
+thumbprint input. Rotation and serialization changes remain distinguishable.
+This is not authenticated retrieval, verification of a JWT or an archival
+anchor; the timestamp and issuer bytes remain caller claims. No network,
+persistence, trust root, historical verifier or admission path is added.
+All authority flags remain false. Synthetic tests only.
