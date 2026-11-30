@@ -42,3 +42,16 @@ full interval validity before any receipt verification. No OpenSSL
 dependency is selected here. All authority flags remain false; no KDK v1
 clearance, live migration/write, settlement, scoring, publication or
 holdout access. A6–A8 remain OPEN.
+
+## Independent synthetic interoperability vector
+
+The test-only base64 fixture is a real DER response generated locally by
+OpenSSL 3.5.5 from the deterministic synthetic archive assertion used in
+the tests. It includes a throwaway self-signed certificate with critical
+timestamping EKU, SHA-256 ESSCertIDv2, explicit accuracy, and no TSA name.
+No private key or production evidence is retained. OpenSSL verified the
+original response using only that test certificate, rejected a changed
+signature byte, but accepted an appended byte. Our candidate must reject
+the appended byte while never claiming cryptographic verification even
+for the original or the signature-modified response. The fixed fixture
+requires no OpenSSL binary at runtime or test time.

@@ -1,6 +1,8 @@
 """Synthetic framing and claim tests; fake CMS is intentionally NOT verified."""
+from base64 import b64decode
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from pathlib import Path
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -208,3 +210,34 @@ def test_whole_seconds_and_maximum_positive_serial():
     assert result.claimed_serial == (1 << 160) - 1
     assert result.claimed_gen_time.microsecond == 0
     assert result.claimed_accuracy == timedelta(microseconds=1)
+
+
+def test_independent_openssl_synthetic_response_vector():
+    # OpenSSL 3.5.5, throwaway self-signed synthetic TSA, certReq TRUE,
+    # explicit accuracy, tsa_name=no. Not a real service or approved trust root.
+    _, request = _inputs()
+    response = b64decode(b"".join(
+        (Path(__file__).parent / "fixtures" / "m4_rfc3161_synthetic_response.b64")
+        .read_bytes().split()
+    ), validate=True)
+    assert request.request_sha256 == (
+        "7c721f66f3591725aa35f0742a9d7fcdca65bf80dd7ce5716ebd1690e11bcfaf"
+    )
+    result = _inspect(response)
+    assert result.response_sha256 == (
+        "631bec0645e7c4ebef98dcd0087ae54b45238be2be9cf6f5a8b9c7f570306d6b"
+    )
+    assert result.claimed_serial == 3
+    assert result.claimed_gen_time == datetime(2026, 11, 30, 14, 13, 12, 247234, tzinfo=UTC)
+    assert result.claimed_accuracy == timedelta(seconds=1, milliseconds=250, microseconds=10)
+    assert result.timestamp_verified is False
+    # OpenSSL ts -verify accepted the trailing byte; our framing refuses it.
+    with pytest.raises(DataError):
+        _inspect(response + b"\x00")
+    # OpenSSL rejected the changed signature. This claim-only parser still
+    # cannot verify the opaque signature: demonstrate that boundary explicitly.
+    changed = _inspect(response[:-1] + bytes([response[-1] ^ 1]))
+    assert changed.response_sha256 != result.response_sha256
+    assert changed.tst_info_sha256 == result.tst_info_sha256
+    assert changed.timestamp_verified is False
+    assert changed.archive_anchored is False
