@@ -121,3 +121,24 @@ A future separately reviewed archive must include its actual authenticated
 identity and policy, anchor the complete record contemporaneously, and
 verify all linkage against the original trusted execution. KDK v1 never
 provides clearance. All tests are synthetic.
+
+## Structural opposing-club archive batch
+
+`prepare_untrusted_official_archive_batch` rebuilds both raw/context records
+for each of the two pinned opposing-club witnesses from the supplied exact
+bodies and recomputed canonical official manifests. The pairs must share
+their claimed observation identity/revision, and the complete batch must
+share its claimed capture and run/attempt/code/event identity. Observation
+IDs, archive IDs and receipt tokens cannot be reused across roles. Claimed
+issuance and verification clocks must satisfy the raw-before-context and
+bounded witness-age relationships. Output order corresponds to witnesses;
+reordering all corresponding inputs does not alter the individual records.
+
+This is only structural preparation. It does not decode signed claims,
+verify audiences, signatures or historical clocks, authenticate source bytes
+or verify the separate provider receipts. Distinct swapped JWTs may still
+pass this layer and MUST be rejected by actual cryptographic verification.
+Protocol and KDK raw receipt formats are outside this helper; do not assign
+them an unreviewed raw audience. There is no fetch, new source permission,
+persistence, worker, trust anchor or operational authority. Synthetic tests
+only; all A6–A8 gates remain OPEN.
