@@ -53,7 +53,8 @@ SHA = re.compile(r"^[a-f0-9]{64}$")
 COMMIT = re.compile(r"^[a-f0-9]{40}$")
 MAX_JWT = 10000
 MAX_JWKS = 100000
-MAX_PROOF_AGE = 300
+MAX_PROOF_AGE_V1 = 300
+MAX_PROOF_AGE = MAX_PROOF_AGE_V1
 OIDC_PHASE = "PREREQUISITE"
 
 
@@ -156,6 +157,47 @@ def _claims_time(value):
     return value
 
 
+def _validate_signed_time_claims_v1(
+    claims: dict, audience: str, env: dict[str, str], observed_at: datetime,
+    verified_at: datetime, workflow_ref: str,
+) -> int:
+    """Frozen v1 identity/time policy, AFTER cryptographic verification.
+
+    Not a signature verifier or trusted clock. The live caller still performs
+    PyJWT wall-clock validation before calling this policy function.
+    Future claim-policy changes require a new version, not modification of v1.
+    """
+    exact = {
+        "repository": REPO, "repository_id": REPO_ID, "actor": ACTOR,
+        "actor_id": ACTOR_ID, "ref": "refs/heads/main",
+        "sha": env["GITHUB_SHA"], "run_id": env["GITHUB_RUN_ID"],
+        "run_attempt": env["GITHUB_RUN_ATTEMPT"], "environment": ENVIRONMENT,
+        "workflow_ref": workflow_ref, "event_name": env["GITHUB_EVENT_NAME"],
+    }
+    allowed_subjects = {
+        f"repo:{REPO}:environment:{ENVIRONMENT}",
+        ("repo:StanleyLl0yd@131160519/FootballForecast@1422508335"
+         f":environment:{ENVIRONMENT}"),
+    }
+    if (any(claims.get(k) != v for k, v in exact.items()) or
+            claims.get("sub") not in allowed_subjects or
+            claims.get("aud") != audience or
+            type(claims.get("jti")) is not str or
+            not 12 <= len(claims["jti"]) <= 512):
+        _deny()
+    issued = _claims_time(claims.get("iat"))
+    not_before = _claims_time(claims.get("nbf"))
+    expires = _claims_time(claims.get("exp"))
+    observed = observed_at.timestamp()
+    verified = verified_at.timestamp()
+    if (not_before > issued + 5 or expires <= issued or expires > issued + 900
+            or issued + 5 < observed or issued > verified + 5
+            or not_before > verified + 5 or expires <= verified - 5
+            or verified - issued > MAX_PROOF_AGE_V1):
+        _deny()
+    return issued
+
+
 def verify_github_time_jwt(
     token: str, audience: str, jwks: tuple[dict, ...],
     env: dict[str, str], observed_at: datetime, verified_at: datetime,
@@ -206,34 +248,9 @@ def verify_github_time_jwt(
     except (ValueError, TypeError, jwt.PyJWTError) as exc:
         raise DataError("M4: invalid cryptographic time signature") from exc
     _stage("JWT_IDENTITY")
-    exact = {
-        "repository": REPO, "repository_id": REPO_ID, "actor": ACTOR,
-        "actor_id": ACTOR_ID, "ref": "refs/heads/main",
-        "sha": env["GITHUB_SHA"], "run_id": env["GITHUB_RUN_ID"],
-        "run_attempt": env["GITHUB_RUN_ATTEMPT"], "environment": ENVIRONMENT,
-        "workflow_ref": workflow_ref, "event_name": env["GITHUB_EVENT_NAME"],
-    }
-    allowed_subjects = {
-        f"repo:{REPO}:environment:{ENVIRONMENT}",
-        ("repo:StanleyLl0yd@131160519/FootballForecast@1422508335"
-         f":environment:{ENVIRONMENT}"),
-    }
-    if (any(claims.get(k) != v for k, v in exact.items()) or
-            claims.get("sub") not in allowed_subjects or
-            claims.get("aud") != audience or
-            type(claims.get("jti")) is not str or
-            not 12 <= len(claims["jti"]) <= 512):
-        _deny()
-    issued = _claims_time(claims.get("iat"))
-    not_before = _claims_time(claims.get("nbf"))
-    expires = _claims_time(claims.get("exp"))
-    observed = observed_at.timestamp()
-    verified = verified_at.timestamp()
-    if (not_before > issued + 5 or expires <= issued or expires > issued + 900
-            or issued + 5 < observed or issued > verified + 5
-            or not_before > verified + 5 or expires <= verified - 5
-            or verified - issued > MAX_PROOF_AGE):
-        _deny()
+    issued = _validate_signed_time_claims_v1(
+        claims, audience, env, observed_at, verified_at, workflow_ref,
+    )
     return datetime.fromtimestamp(issued, UTC).strftime("%Y-%m-%dT%H:%M:%SZ"), dumps(
         matching[0], sort_keys=True, separators=(",", ":"),
     )

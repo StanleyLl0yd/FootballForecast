@@ -163,3 +163,38 @@ type, with all authority flags false. Do not feed it into live admission
 or use it as historical verification. The separately approved trust
 anchor, authenticated issuer archive, source-specific parser and protected
 worker remain required. KDK v1 cannot grant clearance. Synthetic tests only.
+
+
+## Proposed independent cryptographic anchor profile (synthetic only)
+
+The candidate implementation introduces two separately configured Ed25519
+public keys with distinct IDs and bytes: a protected archiver assertion
+covering the exact canonical record digest, authenticated issuer retrieval
+and successful original live verification; and a separate timestamp
+assertion covering the archiver statement and its signature. Both statements
+are domain-separated and commit the proposed verifier profile and the exact
+public key SHA-256 of their respective authority. The proposed
+30-second maximum delay is conservative, not an approved service SLA.
+The timestamp must fall inside the signed JWT validity window without skew
+and within the existing proof freshness limit. Both authorities must have
+valid configured key lifetimes; a compromised key is refused even for old
+evidence. Separate keys alone do not prove operator or clock independence.
+
+`check_untrusted_historical_receipt_candidate` rebuilds exact records,
+checks both signatures, then verifies the retained RS256 JWS and applies
+the frozen v1 identity/time claim policy at the claimed original time.
+Any future claim policy must receive a new version; do not change v1.
+The live path still invokes normal PyJWT wall-clock validation; no expiry
+override or historical option is added to it. Synthetic expired-now
+receipts can pass the proposed historical profile but must fail live.
+The returned type is distinct from live or archival records; all trust,
+clearance, settlement, scoring, publication and holdout flags remain false.
+
+No real archiver or timestamp service, root key, policy approval, trusted
+clock, revocation source, independent issuer retrieval, archive, retention
+or writer is provisioned. Passing under caller-supplied synthetic keys is
+only a cryptographic profile test; never use it as historical evidence.
+A production profile needs independent trust provisioning, protection and
+review of actual service/clock/authentication behavior, actual archival
+record linkage, source rights and independently parsed publisher semantics.
+No fetching, live migration/write or admission changes. A6–A8 remain OPEN.
