@@ -1,0 +1,151 @@
+"""Synthetic-only canonical archival record linkage tests."""
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from json import dumps, loads
+from uuid import UUID
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
+
+from football_forecast.data.contracts import DataError
+from football_forecast.evaluation.m4_issuer_archive_material import prepare_untrusted_issuer_archive
+from football_forecast.evaluation.m4_receipt_archive_record import (
+    UntrustedReceiptArchiveIdentity,
+    prepare_untrusted_receipt_archive_record,
+)
+from football_forecast.research.m4_github_time_attestation import (
+    CLUB_REPORT_WORKFLOW,
+    ISSUER,
+    JWKS,
+    POSTMATCH_WORKFLOW,
+)
+
+NOW = datetime(2026, 11, 29, tzinfo=UTC)
+IDENTITY = UntrustedReceiptArchiveIdentity(
+    archive_record_id=UUID(int=1),
+    capture_id=UUID(int=2),
+    observation_id=UUID(int=3),
+    fixture_key="rpl-2026-27-r15-20261120-1630",
+    observation_revision=1,
+    code_sha="a" * 40,
+    run_id=12345,
+    run_attempt=1,
+    event_name="issue_comment",
+)
+BODY = b"synthetic body"
+MANIFEST = b'{"synthetic":"context"}'
+
+
+@pytest.fixture(scope="module")
+def case():
+    signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    key = RSAAlgorithm.to_jwk(signer.public_key(), as_dict=True) | {"kid": "synthetic"}
+    discovery = dumps({
+        "issuer": ISSUER, "jwks_uri": JWKS,
+        "id_token_signing_alg_values_supported": ["RS256"],
+    }).encode()
+    jwks = dumps({"keys": [key]}).encode()
+    material = prepare_untrusted_issuer_archive(discovery, jwks, "synthetic", NOW)
+    # Deliberately does not include valid OIDC claims. Structural record
+    # preparation is NOT JWT verification and never asserts trust.
+    token = jwt.encode({"synthetic": "only"}, signer, algorithm="RS256",
+                       headers={"kid": "synthetic"})
+    return dict(identity=IDENTITY, receipt_kind="official_context", token=token,
+                body=BODY, manifest=MANIFEST, issuer_material=material, observed_at=NOW,
+                claimed_issued_at=NOW, claimed_verified_at=NOW + timedelta(seconds=1))
+
+
+@pytest.mark.parametrize("kind,prefix,workflow,detached", [
+    ("openfoot_raw", "openfoot-sha256-", POSTMATCH_WORKFLOW, False),
+    ("matchtv_raw", "matchtv-sha256-", POSTMATCH_WORKFLOW, False),
+    ("club_raw", "club-report-sha256-", CLUB_REPORT_WORKFLOW, False),
+    ("official_context", "official-witness-context-v1-sha256-", CLUB_REPORT_WORKFLOW, True),
+    ("kdk_scope", "kdk-scope-v1-sha256-", CLUB_REPORT_WORKFLOW, True),
+])
+def test_exact_audience_and_record_digest(case, kind, prefix, workflow, detached):
+    values = case | {"receipt_kind": kind, "manifest": MANIFEST if detached else None}
+    result = prepare_untrusted_receipt_archive_record(**values)
+    parsed = loads(result.record_bytes)
+    assert parsed["expectedAudience"] == (
+        "ff-m4-2026-27-" + prefix + sha256(MANIFEST if detached else BODY).hexdigest()
+    )
+    assert parsed["workflowRef"] == workflow
+    assert parsed["tokenSha256"] == sha256(case["token"].encode()).hexdigest()
+    assert parsed["bodySha256"] == sha256(BODY).hexdigest()
+    assert parsed["manifestSha256"] == (sha256(MANIFEST).hexdigest() if detached else None)
+    assert parsed["captureId"] == str(IDENTITY.capture_id)
+    assert parsed["observationId"] == str(IDENTITY.observation_id)
+    assert parsed["keySha256"] == case["issuer_material"].selected_key_sha256
+    assert parsed["jwksSha256"] == case["issuer_material"].jwks_sha256
+    assert parsed["claimedVerifiedAt"] == "2026-11-29T00:00:01.000000+00:00"
+    assert result.record_sha256 == sha256(result.record_bytes).hexdigest()
+    assert result == prepare_untrusted_receipt_archive_record(**values)
+    assert result.record_bytes == dumps(
+        parsed, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+    ).encode("ascii")
+    assert case["token"] not in result.record_bytes.decode()
+    assert case["token"] not in repr(result)
+    for flag in ("issuer_authenticated", "original_verification_attested", "archive_anchored",
+                 "historical_receipt_verified", "kdk_clearance_attested", "settlement_authorized",
+                 "scoring_authorized", "model_approved", "publication_authorized",
+                 "holdout_2025_26_read"):
+        assert getattr(result, flag) is False
+
+
+@pytest.mark.parametrize("change", [
+    {"body": BODY + b"changed"},
+    {"manifest": MANIFEST + b" "},
+    {"identity": replace(IDENTITY, observation_id=UUID(int=4))},
+    {"identity": replace(IDENTITY, capture_id=UUID(int=4))},
+    {"identity": replace(IDENTITY, archive_record_id=UUID(int=4))},
+    {"identity": replace(IDENTITY, run_attempt=2)},
+    {"identity": replace(IDENTITY, code_sha="b" * 40)},
+    {"identity": replace(IDENTITY, observation_revision=2)},
+    {"claimed_verified_at": NOW + timedelta(seconds=2)},
+])
+def test_changed_claim_changes_entire_record(case, change):
+    original = prepare_untrusted_receipt_archive_record(**case)
+    changed = prepare_untrusted_receipt_archive_record(**(case | change))
+    assert original.record_sha256 != changed.record_sha256
+
+
+@pytest.mark.parametrize("change", [
+    {"receipt_kind": "unknown"},
+    {"receipt_kind": "club_raw"},
+    {"manifest": None},
+    {"manifest": b"x" * 32769},
+    {"body": b""},
+    {"token": "not-a-token"},
+    {"identity": replace(IDENTITY, observation_id=IDENTITY.capture_id)},
+    {"identity": replace(IDENTITY, archive_record_id=UUID(int=0))},
+    {"identity": replace(IDENTITY, fixture_key="rpl-2025-26-" + "forbidden")},
+    {"identity": replace(IDENTITY, run_id=True)},
+    {"identity": replace(IDENTITY, run_attempt=0)},
+    {"identity": replace(IDENTITY, code_sha="invalid")},
+    {"identity": replace(IDENTITY, event_name="pull_request")},
+    {"claimed_verified_at": NOW - timedelta(seconds=1)},
+    {"claimed_verified_at": NOW + timedelta(minutes=6)},
+    {"claimed_issued_at": NOW - timedelta(seconds=1)},
+    {"claimed_issued_at": NOW.replace(tzinfo=None)},
+])
+def test_wrong_role_identity_shape_and_clock_refused(case, change):
+    with pytest.raises(DataError):
+        prepare_untrusted_receipt_archive_record(**(case | change))
+
+
+def test_substituted_material_digest_and_token_header_refused(case):
+    for material in (
+        replace(case["issuer_material"], selected_key_sha256="b" * 64),
+        replace(case["issuer_material"], jwks_sha256="c" * 64),
+        replace(case["issuer_material"], claimed_retrieved_at=NOW + timedelta(minutes=1)),
+    ):
+        with pytest.raises(DataError):
+            prepare_untrusted_receipt_archive_record(**(case | {"issuer_material": material}))
+    signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    for header in ({"kid": "different"}, {"kid": "synthetic", "jku": "https://invalid.example"}):
+        token = jwt.encode({"synthetic": "only"}, signer, algorithm="RS256", headers=header)
+        with pytest.raises(DataError):
+            prepare_untrusted_receipt_archive_record(**(case | {"token": token}))
