@@ -142,3 +142,24 @@ Protocol and KDK raw receipt formats are outside this helper; do not assign
 them an unreviewed raw audience. There is no fetch, new source permission,
 persistence, worker, trust anchor or operational authority. Synthetic tests
 only; all A6–A8 gates remain OPEN.
+
+## Current-time consistency preflight (untrusted)
+
+`check_untrusted_receipt_live_consistency` rebuilds the entire proposed record,
+requires exact byte and digest agreement, and uses the existing live JWT
+verifier with the real current UTC time and the structurally checked but
+unauthenticated supplied issuer documents. It also requires the signed
+issuance time to equal the record's claimed issuance time. Expired or
+stale tokens are refused even if their claimed original verification time
+was within the signed validity window. No historical clock override,
+disabled expiry, new JWT policy, issuer fetch or persistence is introduced.
+
+Even a correctly signed synthetic token can pass with a synthetic issuer
+key bearing the expected metadata. This establishes only internal
+consistency with those supplied inputs, not GitHub issuer authenticity,
+original verification time, independently parsed publisher semantics, or
+archival provenance. The returned object is still the untrusted record
+type, with all authority flags false. Do not feed it into live admission
+or use it as historical verification. The separately approved trust
+anchor, authenticated issuer archive, source-specific parser and protected
+worker remain required. KDK v1 cannot grant clearance. Synthetic tests only.

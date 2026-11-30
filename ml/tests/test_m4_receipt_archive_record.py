@@ -149,3 +149,137 @@ def test_substituted_material_digest_and_token_header_refused(case):
         token = jwt.encode({"synthetic": "only"}, signer, algorithm="RS256", headers=header)
         with pytest.raises(DataError):
             prepare_untrusted_receipt_archive_record(**(case | {"token": token}))
+
+@pytest.fixture(scope="module")
+def live_signers():
+    return tuple(
+        rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        for _ in range(2)
+    )
+
+
+def _live_case(live_signers, *, age=2, lifetime=120, claims_update=None,
+               wrong_key=False, issued_offset=0):
+    from football_forecast.research.m4_github_time_attestation import (
+        ACTOR,
+        ACTOR_ID,
+        ENVIRONMENT,
+        REPO,
+        REPO_ID,
+    )
+
+    signer, other = live_signers
+    now = datetime.now(UTC).replace(microsecond=0)
+    issued = now - timedelta(seconds=age)
+    observed = issued - timedelta(seconds=3)
+    key = RSAAlgorithm.to_jwk(
+        (other if wrong_key else signer).public_key(), as_dict=True,
+    ) | {"kid": "synthetic"}
+    discovery = dumps({
+        "issuer": ISSUER, "jwks_uri": JWKS,
+        "id_token_signing_alg_values_supported": ["RS256"],
+    }).encode()
+    material = prepare_untrusted_issuer_archive(
+        discovery, dumps({"keys": [key]}).encode(), "synthetic", issued,
+    )
+    stamp = int(issued.timestamp())
+    claims = {
+        "iss": ISSUER,
+        "aud": "ff-m4-2026-27-official-witness-context-v1-sha256-"
+               + sha256(MANIFEST).hexdigest(),
+        "sub": f"repo:{REPO}:environment:{ENVIRONMENT}",
+        "iat": stamp,
+        "nbf": stamp,
+        "exp": stamp + lifetime,
+        "jti": "synthetic-archive-receipt",
+        "repository": REPO,
+        "repository_id": REPO_ID,
+        "actor": ACTOR,
+        "actor_id": ACTOR_ID,
+        "ref": "refs/heads/main",
+        "sha": IDENTITY.code_sha,
+        "run_id": str(IDENTITY.run_id),
+        "run_attempt": str(IDENTITY.run_attempt),
+        "environment": ENVIRONMENT,
+        "workflow_ref": CLUB_REPORT_WORKFLOW,
+        "event_name": IDENTITY.event_name,
+    }
+    claims.update(claims_update or {})
+    token = jwt.encode(claims, signer, algorithm="RS256", headers={"kid": "synthetic"})
+    return dict(
+        identity=IDENTITY, receipt_kind="official_context", token=token,
+        body=BODY, manifest=MANIFEST, issuer_material=material, observed_at=observed,
+        claimed_issued_at=issued + timedelta(seconds=issued_offset),
+        claimed_verified_at=issued + timedelta(seconds=1),
+    )
+
+
+def _check_live(values, record=None):
+    from football_forecast.evaluation.m4_receipt_live_consistency import (
+        check_untrusted_receipt_live_consistency,
+    )
+
+    return check_untrusted_receipt_live_consistency(
+        prepare_untrusted_receipt_archive_record(**values) if record is None else record,
+        **values,
+    )
+
+
+def test_current_consistency_never_promotes_synthetic_issuer(live_signers):
+    values = _live_case(live_signers)
+    expected = prepare_untrusted_receipt_archive_record(**values)
+    result = _check_live(values, expected)
+    assert type(result) is type(expected)
+    assert result == expected
+    for flag in ("issuer_authenticated", "original_verification_attested", "archive_anchored",
+                 "historical_receipt_verified", "kdk_clearance_attested", "settlement_authorized",
+                 "scoring_authorized", "model_approved", "publication_authorized",
+                 "holdout_2025_26_read"):
+        assert getattr(result, flag) is False
+    assert values["token"] not in repr(result)
+
+
+@pytest.mark.parametrize("options", [
+    {"age": 600, "lifetime": 60},
+    {"age": 600, "lifetime": 900},
+    {"wrong_key": True},
+    {"issued_offset": 1},
+    {"claims_update": {"aud": "ff-m4-2026-27-wrong"}},
+    {"claims_update": {"run_id": "12346"}},
+    {"claims_update": {"run_attempt": "2"}},
+    {"claims_update": {"workflow_ref": POSTMATCH_WORKFLOW}},
+    {"claims_update": {"sha": "b" * 40}},
+    {"claims_update": {"iat": True}},
+])
+def test_current_consistency_refuses_expired_stale_or_wrong_claims(live_signers, options):
+    values = _live_case(live_signers, **options)
+    record = prepare_untrusted_receipt_archive_record(**values)
+    with pytest.raises(DataError):
+        _check_live(values, record)
+
+
+def test_current_consistency_refuses_changed_record_and_future_clock(live_signers):
+    values = _live_case(live_signers)
+    record = prepare_untrusted_receipt_archive_record(**values)
+    modified = record.record_bytes + b" "
+    for bad in (
+        replace(record, record_bytes=modified, record_sha256=sha256(modified).hexdigest()),
+        replace(record, record_sha256="0" * 64),
+    ):
+        with pytest.raises(DataError):
+            _check_live(values, bad)
+    for change in (
+        {"body": BODY + b"x"},
+        {"manifest": MANIFEST + b" "},
+        {"identity": replace(IDENTITY, capture_id=UUID(int=9))},
+    ):
+        with pytest.raises(DataError):
+            _check_live(values | change, record)
+    future = values | {"claimed_verified_at": datetime.now(UTC) + timedelta(seconds=60)}
+    with pytest.raises(DataError):
+        _check_live(future)
+
+
+def test_current_consistency_refuses_structural_only_token(case):
+    with pytest.raises(DataError):
+        _check_live(case)
