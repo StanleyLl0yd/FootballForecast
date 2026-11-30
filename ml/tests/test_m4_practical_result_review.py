@@ -400,3 +400,145 @@ def test_official_context_receipts_deny_tampering_and_stale_clocks(_receipt_sign
     other_key = {**keys[0], "kid": "unknown"}
     with pytest.raises(DataError):
         _verify_context(case, tokens, (other_key,), env, now)
+
+# The archive preparation below deliberately does not authenticate signatures.
+def _archive_batch_case(signer):
+    from json import dumps
+    from uuid import UUID
+
+    from football_forecast.evaluation.m4_issuer_archive_material import (
+        prepare_untrusted_issuer_archive,
+    )
+    from football_forecast.evaluation.m4_official_archive_batch import (
+        UntrustedArchiveReceiptInput,
+    )
+    from football_forecast.evaluation.m4_receipt_archive_record import (
+        UntrustedReceiptArchiveIdentity,
+    )
+    from football_forecast.research.m4_github_time_attestation import ISSUER, JWKS
+
+    case, tokens, keys, _, now, bindings, sign = _signed_context_case(signer)
+    fixture = case[0]
+    material = prepare_untrusted_issuer_archive(
+        dumps({"issuer": ISSUER, "jwks_uri": JWKS,
+               "id_token_signing_alg_values_supported": ["RS256"]}).encode(),
+        dumps({"keys": list(keys)}).encode(), keys[0]["kid"], now,
+    )
+    raw = []
+    context = []
+    for i, (binding, token) in enumerate(zip(bindings, tokens, strict=True)):
+        identity = UntrustedReceiptArchiveIdentity(
+            UUID(int=10 + i), UUID(int=1), UUID(int=2 + i), fixture.fixture_key,
+            1, "a" * 40, 988876512, 1, "issue_comment",
+        )
+        raw.append(UntrustedArchiveReceiptInput(
+            identity, sign("ff-m4-2026-27-club-report-sha256-" + binding.body_sha256),
+            material, now, now,
+        ))
+        context.append(UntrustedArchiveReceiptInput(
+            replace(identity, archive_record_id=UUID(int=20 + i)),
+            token, material, now, now,
+        ))
+    return case, tuple(raw), tuple(context), now, bindings
+
+
+def _archive_batch(case, raw, context, now):
+    from football_forecast.evaluation.m4_official_archive_batch import (
+        prepare_untrusted_official_archive_batch,
+    )
+
+    return prepare_untrusted_official_archive_batch(*case, raw, context, now)
+
+
+def test_archive_batch_binds_complete_raw_context_pairs(_receipt_signer):
+    from json import loads
+
+    case, raw, context, now, bindings = _archive_batch_case(_receipt_signer)
+    pairs = _archive_batch(case, raw, context, now)
+    assert len(pairs) == 2
+    for (raw_record, context_record), binding in zip(pairs, bindings, strict=True):
+        first, second = (loads(record.record_bytes) for record in (raw_record, context_record))
+        assert first["observationId"] == second["observationId"]
+        assert first["archiveRecordId"] != second["archiveRecordId"]
+        assert first["bodySha256"] == second["bodySha256"] == binding.body_sha256
+        assert first["manifestSha256"] is None
+        assert second["manifestSha256"] == binding.manifest_sha256
+        assert second["expectedAudience"] == binding.audience
+        assert first["tokenSha256"] != second["tokenSha256"]
+        for record in (raw_record, context_record):
+            assert not record.archive_anchored
+            assert not record.historical_receipt_verified
+            assert not record.original_verification_attested
+            assert not record.issuer_authenticated
+            assert not record.kdk_clearance_attested
+            assert not record.scoring_authorized
+            assert not record.settlement_authorized
+            assert not record.model_approved
+            assert not record.publication_authorized
+            assert not record.holdout_2025_26_read
+    assert pairs == _archive_batch(case, raw, context, now)
+    fixture, primary, other, witnesses, bodies = case
+    reversed_case = (fixture, primary, other, witnesses[::-1], bodies[::-1])
+    assert pairs == _archive_batch(reversed_case, raw[::-1], context[::-1], now)[::-1]
+
+
+def test_archive_batch_refuses_identity_and_token_reuse(_receipt_signer):
+    case, raw, context, now, _ = _archive_batch_case(_receipt_signer)
+    for invalid in (
+        context[:1],
+        (context[0], context[0]),
+        context[::-1],
+        (replace(context[0], token=raw[0].token), context[1]),
+        (replace(context[0], identity=replace(
+            context[0].identity, archive_record_id=raw[1].identity.archive_record_id,
+        )), context[1]),
+        (replace(context[0], identity=replace(
+            context[0].identity, observation_revision=2,
+        )), context[1]),
+        (replace(context[0], identity=replace(
+            context[0].identity, run_attempt=2,
+        )), context[1]),
+    ):
+        with pytest.raises(DataError):
+            _archive_batch(case, raw, invalid, now)
+    for changes in (
+        {"capture_id": context[0].identity.observation_id},
+        {"run_id": 123},
+        {"observation_id": raw[0].identity.observation_id},
+    ):
+        changed_raw = (raw[0], replace(raw[1], identity=replace(raw[1].identity, **changes)))
+        changed_context = (
+            context[0], replace(context[1], identity=replace(context[1].identity, **changes)),
+        )
+        with pytest.raises(DataError):
+            _archive_batch(case, changed_raw, changed_context, now)
+
+
+def test_archive_batch_refuses_clock_body_and_route_mismatch(_receipt_signer):
+    case, raw, context, now, _ = _archive_batch_case(_receipt_signer)
+    fixture, primary, other, witnesses, bodies = case
+    for invalid in (
+        (replace(context[0], claimed_issued_at=now - timedelta(seconds=1)), context[1]),
+        (replace(context[0], claimed_verified_at=now + timedelta(seconds=1)), context[1]),
+        (replace(context[0], claimed_issued_at=now + timedelta(minutes=6),
+                 claimed_verified_at=now + timedelta(minutes=6)), context[1]),
+    ):
+        with pytest.raises(DataError):
+            _archive_batch(case, raw, invalid, now)
+    for changed_case in (
+        (fixture, primary, other, witnesses, (bodies[0] + b"x", bodies[1])),
+        (fixture, primary, other, witnesses[:1], bodies[:1]),
+        _binding_case(protocol=True),
+    ):
+        with pytest.raises(DataError):
+            _archive_batch(changed_case, raw, context, now)
+
+
+def test_archive_batch_does_not_claim_to_validate_signed_audience(_receipt_signer):
+    case, raw, context, now, _ = _archive_batch_case(_receipt_signer)
+    # Distinct swapped tokens can pass the structural layer. The historical
+    # cryptographic verifier MUST later reject the mismatched signed audience.
+    swapped = (replace(context[0], token=context[1].token),
+               replace(context[1], token=context[0].token))
+    pairs = _archive_batch(case, raw, swapped, now)
+    assert all(not row.historical_receipt_verified for pair in pairs for row in pair)
