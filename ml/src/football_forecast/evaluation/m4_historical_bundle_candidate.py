@@ -91,7 +91,8 @@ def check_untrusted_historical_bundle_candidate(
     order. Provider and club workflows have separate run IDs. Reparse both
     provider bodies at their declared original observation times; the supplied
     A5 anchor remains untrusted. No official report parsing, trusted database
-    lineage, KDK evidence or durable replay protection is established. This result cannot grant even partial settlement authority.
+    lineage, KDK evidence or durable replay protection is established. This
+    result cannot grant even partial settlement authority.
     """
     batches = (provider_receipts, raw_receipts, context_receipts)
     if (
