@@ -408,7 +408,7 @@ def test_cms_rechecks_original_request_and_refuses_opaque_bodies(cms_key_cert):
 
 
 # The direct-issuer candidate remains untrusted even with valid synthetic PKI.
-def _direct_issuer_material(change=None):
+def _direct_issuer_material_with_key(change=None):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
@@ -425,7 +425,8 @@ def _direct_issuer_material(change=None):
         return x509.KeyUsage(
             digital_signature=not root, content_commitment=False,
             key_encipherment=False, data_encipherment=False, key_agreement=False,
-            key_cert_sign=root and change != "ca_usage", crl_sign=root,
+            key_cert_sign=root and change != "ca_usage",
+            crl_sign=root and change != "ca_crl_usage",
             encipher_only=False, decipher_only=False,
         )
 
@@ -464,7 +465,12 @@ def _direct_issuer_material(change=None):
     response = _signed_cms_response((
         leaf_key, leaf.public_bytes(serialization.Encoding.DER), root_name.public_bytes(),
     ))
-    return response, root.public_bytes(serialization.Encoding.DER)
+    return response, root.public_bytes(serialization.Encoding.DER), root_key
+
+
+def _direct_issuer_material(change=None):
+    response, root, _ = _direct_issuer_material_with_key(change)
+    return response, root
 
 
 def _inspect_direct_issuer(material, **changes):
@@ -530,3 +536,146 @@ def test_direct_issuer_rejects_wrong_pins_and_partial_windows(direct_issuer_mate
             direct_issuer_material, supplied_root_der=other_root,
             supplied_root_sha256=sha256(other_root).hexdigest(),
         )
+
+
+# All direct CRL inputs are synthetic and use in-memory keys only.
+@pytest.fixture(scope="module")
+def direct_crl_material():
+    return _direct_issuer_material_with_key()
+
+
+def _signed_crl(material, change=None):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    _, root_der, root_key = material
+    root = x509.load_der_x509_certificate(root_der)
+    start = datetime(2026, 11, 30, tzinfo=UTC)
+    end = datetime(2026, 12, 1, tzinfo=UTC)
+    if change == "partial_end":
+        end = datetime(2026, 11, 30, 12, 34, 57, tzinfo=UTC)
+    if change == "future_start":
+        start = datetime(2026, 11, 30, 12, 34, 56, tzinfo=UTC)
+    if change == "stale":
+        end = datetime(2026, 11, 30, 1, tzinfo=UTC)
+    if change == "wide":
+        start = datetime(2026, 11, 1, tzinfo=UTC)
+    if change == "outside_pin":
+        start = datetime(2026, 10, 31, tzinfo=UTC)
+    issuer = root.subject
+    if change == "issuer":
+        issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Wrong CA")])
+    builder = (
+        x509.CertificateRevocationListBuilder().issuer_name(issuer)
+        .last_update(start).next_update(end)
+    )
+    if change != "missing_aki":
+        aki = (
+            x509.AuthorityKeyIdentifier(b"x" * 20, None, None)
+            if change == "wrong_aki"
+            else x509.AuthorityKeyIdentifier.from_issuer_public_key(root_key.public_key())
+        )
+        builder = builder.add_extension(aki, critical=change == "critical_aki")
+    if change != "missing_number":
+        builder = builder.add_extension(
+            x509.CRLNumber(0 if change == "zero_number" else 2), critical=False,
+        )
+    if change == "delta":
+        builder = builder.add_extension(x509.DeltaCRLIndicator(1), critical=True)
+    if change == "unknown_extension":
+        builder = builder.add_extension(
+            x509.UnrecognizedExtension(x509.ObjectIdentifier("1.2.3.5"), b"\x05\x00"),
+            critical=False,
+        )
+    if change in (
+        "unrelated", "revoked_leaf", "revoked_root", "entry_extension",
+        "duplicate_serial", "future_entry",
+    ):
+        serial = {"revoked_leaf": 42, "revoked_root": 41}.get(change, 99)
+        entry = (
+            x509.RevokedCertificateBuilder().serial_number(serial)
+            .revocation_date(
+                start + timedelta(seconds=1) if change == "future_entry" else start
+            )
+        )
+        if change == "entry_extension":
+            entry = entry.add_extension(
+                x509.CRLReason(x509.ReasonFlags.certificate_hold), critical=False,
+            )
+        revoked = entry.build()
+        builder = builder.add_revoked_certificate(revoked)
+        if change == "duplicate_serial":
+            builder = builder.add_revoked_certificate(revoked)
+    key = (
+        rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        if change == "wrong_signature" else root_key
+    )
+    algorithm = hashes.SHA384() if change == "wrong_algorithm" else hashes.SHA256()
+    return builder.sign(key, algorithm).public_bytes(serialization.Encoding.DER)
+
+
+def _inspect_crl(material, crl, **changes):
+    from football_forecast.evaluation.m4_rfc3161_crl_candidate import (
+        inspect_untrusted_timestamp_crl,
+    )
+
+    response, root, _ = material
+    args, request = _inputs()
+    options = {
+        "policy_oid": "1.2.3.4", "nonce": NONCE,
+        "supplied_root_der": root, "supplied_root_sha256": sha256(root).hexdigest(),
+        "claimed_pin_start": datetime(2026, 11, 1, tzinfo=UTC),
+        "claimed_pin_end": datetime(2026, 12, 1, tzinfo=UTC),
+        "supplied_crl_der": crl, "supplied_crl_sha256": sha256(crl).hexdigest(),
+    } | changes
+    return inspect_untrusted_timestamp_crl(response, request.request_der, *args, **options)
+
+
+@pytest.mark.parametrize("change", [None, "unrelated"])
+def test_crl_candidate_only_no_historical_trust(direct_crl_material, change):
+    crl = _signed_crl(direct_crl_material, change)
+    result = _inspect_crl(direct_crl_material, crl)
+    assert result.leaf_serial_absent_from_supplied_crl is True
+    assert result.direct_issuer_profile_matches is True
+    assert result.supplied_crl_sha256 == sha256(crl).hexdigest()
+    assert result.claimed_crl_number == 2
+    assert result.claimed_crl_this_update == datetime(2026, 11, 30, tzinfo=UTC)
+    assert result.claimed_crl_next_update == datetime(2026, 12, 1, tzinfo=UTC)
+    for flag in (
+        "historical_trust_verified", "revocation_verified",
+        "tsa_approved", "timestamp_requested", "timestamp_verified",
+        "archive_anchored", "historical_receipt_verified", "issuer_authenticated",
+        "original_verification_attested", "kdk_clearance_attested",
+        "settlement_authorized", "scoring_authorized", "model_approved",
+        "publication_authorized", "holdout_2025_26_read",
+    ):
+        assert getattr(result, flag) is False
+
+
+@pytest.mark.parametrize("change", [
+    "partial_end", "future_start", "stale", "wide", "outside_pin", "issuer",
+    "missing_aki", "wrong_aki", "critical_aki", "missing_number", "zero_number",
+    "delta", "unknown_extension", "revoked_leaf", "revoked_root",
+    "entry_extension", "duplicate_serial", "future_entry",
+    "wrong_signature", "wrong_algorithm",
+])
+def test_crl_candidate_refuses_unsupported_signed_evidence(direct_crl_material, change):
+    with pytest.raises(DataError):
+        _inspect_crl(direct_crl_material, _signed_crl(direct_crl_material, change))
+
+
+def test_crl_candidate_requires_issuer_crl_sign_usage():
+    material = _direct_issuer_material_with_key("ca_crl_usage")
+    with pytest.raises(DataError):
+        _inspect_crl(material, _signed_crl(material))
+
+
+def test_crl_candidate_rejects_digest_and_framing(direct_crl_material):
+    crl = _signed_crl(direct_crl_material)
+    with pytest.raises(DataError):
+        _inspect_crl(direct_crl_material, crl, supplied_crl_sha256="0" * 64)
+    for bad in (crl + b"\x00", crl[:-1], b"", b"x" * (128 * 1024 + 1)):
+        with pytest.raises(DataError):
+            _inspect_crl(direct_crl_material, bad)
