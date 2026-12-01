@@ -263,7 +263,9 @@ def test_cms_independent_openssl_vector_and_authority_denial():
     ), validate=True)
     candidate = _inspect_cms(response)
     assert candidate.cms_signature_matches_embedded_certificate is True
-    assert candidate.signer_certificate_sha256 == sha256(candidate.signer_certificate_der).hexdigest()
+    assert candidate.signer_certificate_sha256 == sha256(
+        candidate.signer_certificate_der,
+    ).hexdigest()
     assert candidate.tst_info_sha256 == _inspect(response).tst_info_sha256
     for name in (
         "tsa_approved", "timestamp_requested", "timestamp_verified",
@@ -324,8 +326,10 @@ def _signed_cms_response(cms_key_cert, change=None):
     if change == "ess_explicit_default":
         ess = _seq(ALGORITHM, _tlv(4, cert_hash), ess_identity)
     ess_value = _seq(_seq(ess, ess if change == "ess_multiple" else b""))
+
     def attr(oid, value):
         return _seq(oid, _tlv(0x31, value))
+
     digest_value = _tlv(4, b"x" * 32 if change == "digest" else sha256(info).digest())
     attrs = [
         attr(content_oid, SIGNED_DATA if change == "content_type" else TST_INFO),

@@ -3,10 +3,10 @@
 Only the embedded signer certificate/key and exact signed bytes are matched.
 No trust store, historical validity, EKU, revocation or authority is inferred.
 """
+import re
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from hashlib import sha256
-import re
 from typing import NoReturn
 
 from cryptography import x509
@@ -15,13 +15,9 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from football_forecast.data.contracts import DataError
+from football_forecast.evaluation import m4_rfc3161_response_candidate as _response
 from football_forecast.evaluation.m4_rfc3161_response_candidate import (
     UntrustedTimestampResponseCandidate,
-    _Reader,
-    _TST_INFO,
-    _extract_cms_parts,
-    _sha256_algorithm,
-    inspect_untrusted_timestamp_response,
 )
 
 _CONTENT_TYPE = bytes.fromhex("2a864886f70d010903")
@@ -56,20 +52,20 @@ def _tlv(tag: int, body: bytes) -> bytes:
     return bytes([tag]) + length + body
 
 
-def _encoded(reader: _Reader, tag: int) -> bytes:
+def _encoded(reader: _response._Reader, tag: int) -> bytes:
     start = reader.pos
     reader.take(tag)
     return reader.value[start:reader.pos]
 
 
-def _positive_serial(reader: _Reader) -> int:
+def _positive_serial(reader: _response._Reader) -> int:
     serial = reader.integer(max_bytes=20)
     if not serial:
         _deny()
     return serial
 
 
-def _signing_time(values: _Reader) -> None:
+def _signing_time(values: _response._Reader) -> None:
     # Optional CMS signingTime is not a trusted clock. Require the RFC 5652
     # canonical seconds-only UTC form and do not return its value.
     tag = values.peek()
@@ -94,7 +90,7 @@ def _signing_time(values: _Reader) -> None:
         _deny()
 
 
-def _ess_certificate(values: _Reader) -> tuple[bytes, tuple[bytes, int] | None]:
+def _ess_certificate(values: _response._Reader) -> tuple[bytes, tuple[bytes, int] | None]:
     signing_cert = values.child(0x30)
     cert_ids = signing_cert.child(0x30)
     ess = cert_ids.child(0x30)
@@ -124,7 +120,7 @@ def _signed_attributes(
 ) -> tuple[bytes, tuple[bytes, int] | None]:
     if not 1 <= len(body) <= 8192:
         _deny()
-    attrs = _Reader(body)
+    attrs = _response._Reader(body)
     previous = b""
     seen: set[bytes] = set()
     ess_identity = None
@@ -142,7 +138,7 @@ def _signed_attributes(
         values = attr.child(0x31)
         attr.end()
         if oid == _CONTENT_TYPE:
-            if values.take(0x06) != _TST_INFO:
+            if values.take(0x06) != _response._TST_INFO:
                 _deny()
         elif oid == _MESSAGE_DIGEST:
             if values.take(0x04) != sha256(tst_info).digest():
@@ -162,7 +158,7 @@ def _signed_attributes(
 
 
 def _certificate_identity(der: bytes, cert: x509.Certificate) -> tuple[bytes, int]:
-    outer = _Reader(der)
+    outer = _response._Reader(der)
     envelope = outer.child(0x30)
     outer.end()
     tbs = envelope.child(0x30)
@@ -225,20 +221,20 @@ def inspect_untrusted_timestamp_cms(
     Self-signed/untrusted certificates can pass; never use this as trust,
     historical receipt verification, or an authorization decision.
     """
-    claims = inspect_untrusted_timestamp_response(
+    claims = _response.inspect_untrusted_timestamp_response(
         response_der, request_der, record_sha256, archiver_id,
         archiver_public_key, archiver_signature, policy_oid=policy_oid, nonce=nonce,
     )
-    tst_info, certificates, signer_body = _extract_cms_parts(response_der)
+    tst_info, certificates, signer_body = _response._extract_cms_parts(response_der)
     if not 1 <= len(signer_body) <= 16384:
         _deny()
-    signer = _Reader(signer_body)
+    signer = _response._Reader(signer_body)
     if signer.integer() != 1:
         _deny()
     identity = signer.child(0x30)
     sid = (_encoded(identity, 0x30), _positive_serial(identity))
     identity.end()
-    _sha256_algorithm(signer)
+    _response._sha256_algorithm(signer)
     attrs = signer.take(0xa0)
     cert_hash, ess_sid = _signed_attributes(attrs, tst_info)
     if signer.take(0x30) not in _RSA_ALGORITHMS:
