@@ -110,7 +110,7 @@ def _sha256_algorithm(reader: _Reader) -> None:
         _deny()
 
 
-def _extract_tst_info(response: bytes) -> bytes:
+def _extract_cms_parts(response: bytes) -> tuple[bytes, tuple[bytes, ...], bytes]:
     outer = _Reader(response)
     envelope = outer.child(0x30)
     outer.end()  # Reject even a single trailing byte.
@@ -141,20 +141,22 @@ def _extract_tst_info(response: bytes) -> bytes:
     # certReq TRUE: require ordinary certificate containers. The actual
     # certificate and signer bodies are opaque and NOT verified here.
     certs = signed.child(0xa0)
-    count = 0
+    certificates: list[bytes] = []
     while certs.peek() is not None:
-        count += 1
-        if count > 8 or not certs.take(0x30):
+        start = certs.pos
+        if len(certificates) >= 8 or not certs.take(0x30):
             _deny()
-    if count == 0:
+        certificates.append(certs.value[start:certs.pos])
+    if not certificates:
         _deny()
     # CRLs and other CMS variants are outside this first candidate profile.
     signers = signed.child(0x31)
-    if not signers.take(0x30):
+    signer = signers.take(0x30)
+    if not signer:
         _deny()
     signers.end()
     signed.end()
-    return tst_info
+    return tst_info, tuple(certificates), signer
 
 
 def _gen_time(value: bytes) -> datetime:
@@ -222,7 +224,7 @@ def inspect_untrusted_timestamp_response(
     req.take(0x30)
     expected_policy = req.take(0x06)
 
-    tst_info = _extract_tst_info(response_der)
+    tst_info, _, _ = _extract_cms_parts(response_der)
     outer = _Reader(tst_info)
     info = outer.child(0x30)
     outer.end()

@@ -241,3 +241,163 @@ def test_independent_openssl_synthetic_response_vector():
     assert changed.tst_info_sha256 == result.tst_info_sha256
     assert changed.timestamp_verified is False
     assert changed.archive_anchored is False
+
+
+# CMS candidate: independently generated OpenSSL fixture plus freshly signed
+# malformed/valid synthetic variants. All signing keys are test-only in memory.
+def _inspect_cms(response, request_der=None, **changes):
+    from football_forecast.evaluation.m4_rfc3161_cms_candidate import (
+        inspect_untrusted_timestamp_cms,
+    )
+    args, request = _inputs()
+    return inspect_untrusted_timestamp_cms(
+        response, request.request_der if request_der is None else request_der,
+        *args, **({"policy_oid": "1.2.3.4", "nonce": NONCE} | changes),
+    )
+
+
+def test_cms_independent_openssl_vector_and_authority_denial():
+    response = b64decode(b"".join(
+        (Path(__file__).parent / "fixtures" / "m4_rfc3161_synthetic_response.b64")
+        .read_bytes().split()
+    ), validate=True)
+    candidate = _inspect_cms(response)
+    assert candidate.cms_signature_matches_embedded_certificate is True
+    assert candidate.signer_certificate_sha256 == sha256(candidate.signer_certificate_der).hexdigest()
+    assert candidate.tst_info_sha256 == _inspect(response).tst_info_sha256
+    for name in (
+        "tsa_approved", "timestamp_requested", "timestamp_verified",
+        "archive_anchored", "historical_receipt_verified", "issuer_authenticated",
+        "original_verification_attested", "kdk_clearance_attested",
+        "settlement_authorized", "scoring_authorized", "model_approved",
+        "publication_authorized", "holdout_2025_26_read",
+    ):
+        assert getattr(candidate, name) is False
+    assert repr(candidate.signer_certificate_der) not in repr(candidate)
+    for bad in (response + b"\x00", response[:-1] + bytes([response[-1] ^ 1])):
+        with pytest.raises(DataError):
+            _inspect_cms(bad)
+
+
+@pytest.fixture(scope="module")
+def cms_key_cert():
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Synthetic CMS candidate")])
+    cert = (
+        x509.CertificateBuilder().subject_name(name).issuer_name(name)
+        .public_key(key.public_key()).serial_number(42)
+        .not_valid_before(datetime(2026, 11, 1, tzinfo=UTC))
+        .not_valid_after(datetime(2026, 12, 1, tzinfo=UTC))
+        .sign(key, hashes.SHA256())
+    )
+    return key, cert.public_bytes(serialization.Encoding.DER), name.public_bytes()
+
+
+def _signed_cms_response(cms_key_cert, change=None):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    key, cert, issuer = cms_key_cert
+    _, request = _inputs()
+    info = _info(request)
+    content_oid = bytes.fromhex("06092a864886f70d010903")
+    digest_oid = bytes.fromhex("06092a864886f70d010904")
+    signing_time_oid = bytes.fromhex("06092a864886f70d010905")
+    ess_oid = bytes.fromhex("060b2a864886f70d010910022f")
+    cert_hash = sha256(cert).digest()
+    cert_serial = _int(42)
+    ess_serial = _int(43 if change == "ess_serial" else 42)
+    ess_issuer = _seq(_tlv(0xa4, issuer))
+    ess_identity = _seq(ess_issuer, ess_serial)
+    if change == "ess_multiple_names":
+        ess_identity = _seq(_seq(_tlv(0xa4, issuer), _tlv(0xa4, issuer)), ess_serial)
+    if change == "ess_omitted_issuer":
+        ess_identity = b""
+    if change == "ess_hash":
+        cert_hash = b"x" * 32
+    ess = _seq(_tlv(4, cert_hash), ess_identity)
+    if change == "ess_explicit_default":
+        ess = _seq(ALGORITHM, _tlv(4, cert_hash), ess_identity)
+    ess_value = _seq(_seq(ess, ess if change == "ess_multiple" else b""))
+    def attr(oid, value):
+        return _seq(oid, _tlv(0x31, value))
+    digest_value = _tlv(4, b"x" * 32 if change == "digest" else sha256(info).digest())
+    attrs = [
+        attr(content_oid, SIGNED_DATA if change == "content_type" else TST_INFO),
+        attr(digest_oid, digest_value + (digest_value if change == "multi_value" else b"")),
+        attr(ess_oid, ess_value),
+    ]
+    if change == "duplicate":
+        attrs.append(attr(digest_oid, digest_value))
+    if change == "missing":
+        attrs.pop()
+    if change == "unknown":
+        attrs.append(attr(bytes.fromhex("06032a0304"), _tlv(4, b"x")))
+    if change == "signing_time":
+        attrs.append(attr(signing_time_oid, _tlv(0x17, b"261130123456Z")))
+    if change == "bad_signing_time":
+        attrs.append(attr(signing_time_oid, _tlv(0x17, b"261131123456Z")))
+    attrs.sort(reverse=change == "order")
+    body = b"".join(attrs)
+    signature = key.sign(
+        _tlv(0xa0 if change == "implicit_signature" else 0x31, body),
+        padding.PKCS1v15(), hashes.SHA256(),
+    )
+    if change == "signature":
+        signature = signature[:-1] + bytes([signature[-1] ^ 1])
+    alg = bytes.fromhex("300d06092a864886f70d0101010500")
+    if change == "signature_algorithm":
+        alg = bytes.fromhex("300d06092a864886f70d0101050500")
+    if change == "sid_serial":
+        cert_serial = _int(43)
+    if change == "sid_issuer":
+        issuer = _seq()
+    signer = _seq(
+        _int(2 if change == "version" else 1), _seq(issuer, cert_serial),
+        ALGORITHM, _tlv(0xa0, body), alg, _tlv(4, signature),
+        _tlv(0xa1, b"") if change == "unsigned" else b"",
+    )
+    certs = cert * 2 if change == "duplicate_certificate" else cert
+    if change == "fake_certificate":
+        certs = _seq(_int(1))
+    return _response(info, certs=_tlv(0xa0, certs), signers=_tlv(0x31, signer))
+
+
+@pytest.mark.parametrize("change", [None, "ess_omitted_issuer", "signing_time"])
+def test_cms_synthetic_signature_with_optional_issuer_and_time(cms_key_cert, change):
+    result = _inspect_cms(_signed_cms_response(cms_key_cert, change))
+    assert result.cms_signature_matches_embedded_certificate is True
+    assert result.signer_certificate_der == cms_key_cert[1]
+    # The self-signed certificate has no timestamping EKU; still no trust.
+    assert result.timestamp_verified is False
+    assert result.tsa_approved is False
+    assert result.issuer_authenticated is False
+
+
+@pytest.mark.parametrize("change", [
+    "digest", "content_type", "multi_value", "duplicate", "missing", "unknown",
+    "order", "ess_hash", "ess_serial", "ess_multiple_names",
+    "ess_explicit_default", "ess_multiple", "bad_signing_time", "implicit_signature",
+    "signature", "signature_algorithm", "sid_serial", "sid_issuer", "version",
+    "unsigned", "duplicate_certificate", "fake_certificate",
+])
+def test_cms_rejects_signed_or_structural_mismatches(cms_key_cert, change):
+    with pytest.raises(DataError):
+        _inspect_cms(_signed_cms_response(cms_key_cert, change))
+
+
+def test_cms_rechecks_original_request_and_refuses_opaque_bodies(cms_key_cert):
+    _, request = _inputs()
+    response = _signed_cms_response(cms_key_cert)
+    for bad_request in (request.request_der + b"\x00", b""):
+        with pytest.raises(DataError):
+            _inspect_cms(response, bad_request)
+    with pytest.raises(DataError):
+        _inspect_cms(response, nonce=b"\x01" * 16)
+    with pytest.raises(DataError):
+        _inspect_cms(_response(_info(request)))
