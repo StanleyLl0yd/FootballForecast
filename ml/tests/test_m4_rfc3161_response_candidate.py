@@ -405,3 +405,128 @@ def test_cms_rechecks_original_request_and_refuses_opaque_bodies(cms_key_cert):
         _inspect_cms(response, nonce=b"\x01" * 16)
     with pytest.raises(DataError):
         _inspect_cms(_response(_info(request)))
+
+
+# The direct-issuer candidate remains untrusted even with valid synthetic PKI.
+def _direct_issuer_material(change=None):
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+    root_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    leaf_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    root_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Synthetic direct CA")])
+    leaf_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Synthetic TSA")])
+    start = datetime(2026, 11, 1, tzinfo=UTC)
+    end = datetime(2026, 12, 1, tzinfo=UTC)
+
+    def usage(*, root):
+        return x509.KeyUsage(
+            digital_signature=not root, content_commitment=False,
+            key_encipherment=False, data_encipherment=False, key_agreement=False,
+            key_cert_sign=root and change != "ca_usage", crl_sign=root,
+            encipher_only=False, decipher_only=False,
+        )
+
+    root = (
+        x509.CertificateBuilder().subject_name(root_name).issuer_name(root_name)
+        .public_key(root_key.public_key()).serial_number(41)
+        .not_valid_before(start).not_valid_after(end)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .add_extension(usage(root=True), critical=True)
+        .sign(root_key, hashes.SHA256())
+    )
+    leaf = (
+        x509.CertificateBuilder().subject_name(leaf_name).issuer_name(root_name)
+        .public_key(leaf_key.public_key()).serial_number(42)
+        .not_valid_before(start)
+        .not_valid_after(
+            datetime(2026, 11, 30, 12, 34, 57, tzinfo=UTC)
+            if change == "partial_interval" else end
+        )
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(usage(root=False), critical=True)
+    )
+    if change != "missing_eku":
+        purposes = [ExtendedKeyUsageOID.TIME_STAMPING]
+        if change == "extra_eku":
+            purposes.append(ExtendedKeyUsageOID.SERVER_AUTH)
+        leaf = leaf.add_extension(
+            x509.ExtendedKeyUsage(purposes), critical=change != "noncritical_eku",
+        )
+    if change == "unknown_extension":
+        leaf = leaf.add_extension(
+            x509.UnrecognizedExtension(x509.ObjectIdentifier("1.2.3.5"), b"\x05\x00"),
+            critical=False,
+        )
+    leaf = leaf.sign(leaf_key if change == "bad_issuer_signature" else root_key, hashes.SHA256())
+    response = _signed_cms_response((
+        leaf_key, leaf.public_bytes(serialization.Encoding.DER), root_name.public_bytes(),
+    ))
+    return response, root.public_bytes(serialization.Encoding.DER)
+
+
+def _inspect_direct_issuer(material, **changes):
+    from football_forecast.evaluation.m4_rfc3161_direct_issuer_candidate import (
+        inspect_untrusted_timestamp_direct_issuer,
+    )
+    response, root = material
+    args, request = _inputs()
+    options = {
+        "policy_oid": "1.2.3.4", "nonce": NONCE,
+        "supplied_root_der": root, "supplied_root_sha256": sha256(root).hexdigest(),
+        "claimed_pin_start": datetime(2026, 11, 1, tzinfo=UTC),
+        "claimed_pin_end": datetime(2026, 12, 1, tzinfo=UTC),
+    } | changes
+    return inspect_untrusted_timestamp_direct_issuer(
+        response, request.request_der, *args, **options,
+    )
+
+
+@pytest.fixture(scope="module")
+def direct_issuer_material():
+    return _direct_issuer_material()
+
+
+def test_direct_issuer_candidate_preserves_all_authority_denials(direct_issuer_material):
+    result = _inspect_direct_issuer(direct_issuer_material)
+    assert result.direct_issuer_profile_matches is True
+    assert result.cms_signature_matches_embedded_certificate is True
+    assert result.supplied_root_sha256 == sha256(direct_issuer_material[1]).hexdigest()
+    for flag in (
+        "historical_trust_verified", "revocation_verified",
+        "tsa_approved", "timestamp_requested", "timestamp_verified",
+        "archive_anchored", "historical_receipt_verified", "issuer_authenticated",
+        "original_verification_attested", "kdk_clearance_attested",
+        "settlement_authorized", "scoring_authorized", "model_approved",
+        "publication_authorized", "holdout_2025_26_read",
+    ):
+        assert getattr(result, flag) is False
+
+
+@pytest.mark.parametrize("change", [
+    "ca_usage", "missing_eku", "extra_eku", "noncritical_eku",
+    "unknown_extension", "partial_interval", "bad_issuer_signature",
+])
+def test_direct_issuer_rejects_signed_profile_mismatches(change):
+    with pytest.raises(DataError):
+        _inspect_direct_issuer(_direct_issuer_material(change))
+
+
+def test_direct_issuer_rejects_wrong_pins_and_partial_windows(direct_issuer_material):
+    for changes in (
+        {"supplied_root_sha256": "0" * 64},
+        {"supplied_root_der": direct_issuer_material[1] + b"\x00"},
+        {"claimed_pin_start": datetime(2026, 11, 30, 12, 34, 56, tzinfo=UTC)},
+        {"claimed_pin_end": datetime(2026, 11, 30, 12, 34, 57, tzinfo=UTC)},
+        {"claimed_pin_start": datetime(2026, 11, 1)},
+    ):
+        with pytest.raises(DataError):
+            _inspect_direct_issuer(direct_issuer_material, **changes)
+    _, other_root = _direct_issuer_material()
+    with pytest.raises(DataError):
+        _inspect_direct_issuer(
+            direct_issuer_material, supplied_root_der=other_root,
+            supplied_root_sha256=sha256(other_root).hexdigest(),
+        )
