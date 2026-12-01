@@ -263,7 +263,7 @@ Private RPL development workbench; [frozen M3 protocol](docs/M3_PRIVATE_RESEARCH
 
 First focus: trusted future-only 2026/27 RPL **private shadow** forecasts with immutable revisions, scheduled updates, secure owner-only dispatch, Zenit reports solely for RPL fixtures and monitoring. No backdated played fixtures, no consumed 2025/26 re-use, no public forecast publication. [Eight gates](https://github.com/StanleyLl0yd/FootballForecast/issues/304) and [prospective protocol](docs/M4_PROSPECTIVE_PROTOCOL.md). First PR implements only a synthetic fail-closed metadata preflight and current milestone UI; no actual forecast/model/source capture/write authorization.
 
-A6 candidate preparation: [private evidence ledger](docs/M4_A6_PRIVATE_EVIDENCE_LEDGER.md), [KDK scope retention](docs/M4_A6_KDK_SCOPE_RETENTION.md), [live KDK scope receipt](docs/M4_A6_KDK_SCOPE_MANIFEST.md) and [protected worker prerequisites](docs/M4_A6_PROTECTED_WORKER_PREPARATION.md). Synthetic checks only; A6–A8 remain open. No live migration, source clearance or scoring.
+A6 candidate preparation: [private evidence ledger](docs/M4_A6_PRIVATE_EVIDENCE_LEDGER.md), [KDK scope retention](docs/M4_A6_KDK_SCOPE_RETENTION.md), [live KDK scope receipt](docs/M4_A6_KDK_SCOPE_MANIFEST.md) and [protected worker prerequisites](docs/M4_A6_PROTECTED_WORKER_PREPARATION.md). [RFC 3161 CMS candidate](docs/M4_A6_RFC3161_CMS_CANDIDATE.md) and [direct-issuer candidate](docs/M4_A6_RFC3161_DIRECT_ISSUER_CANDIDATE.md). Synthetic checks only; A6–A8 remain open. No live migration, source clearance or scoring.
 
 ## M5 - Advanced Models
 CatBoost, validated ensembles, champion/challenger and market comparison if data and rights permit.
