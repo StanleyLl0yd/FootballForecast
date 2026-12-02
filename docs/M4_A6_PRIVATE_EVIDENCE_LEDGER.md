@@ -93,7 +93,43 @@ M4 remains 5/8 ACCEPTED; A6–A8 OPEN.
 
 See the [hybrid policy](M4_A6_PRACTICAL_RETENTION_POLICY.md#owner-approved-hybrid-route-2026-12-02).
 Do not populate existing raw-body/OIDC columns with a manual structured-record
-hash or fabricated receipt time. A reviewed schema extension must explicitly
-retain manual facts, provenance, owner/import identity and time, dated scope
-and immutable revisions. Existing automated evidence tests remain mandatory.
-No live migration/write or settlement authorized.
+hash or fabricated receipt time. The unapplied 0017 schema proposal now includes
+`ff_private.ff_m4_manual_result_reviews` as a separate append-only trust domain.
+It retains exact structured manifest bytes and SHA-256, a database-normalized
+manual-facts replay fingerprint, reviewer-declared review/scope times and
+server-controlled import time, claimed owner/run/attempt/code identity, and
+two FK links to fresh, exact current automatic provider observations. These
+are structural checks, not owner authentication, canonical JSON verification,
+publisher content or cryptographic proof of a manual review. The future
+protected writer must independently enforce the original strict Python
+parser, exact source locators, verified provider receipts, and actual owner
+identity. No new writer or grants are added.
+
+Both observation appenders and candidate insertion acquire the same A5
+capture lock at READ COMMITTED; a volatile private cutoff helper allocates
+one capture-local evidence sequence across both tables. Any new manual or
+automatic record invalidates an earlier candidate cutoff. The same candidate
+revision chain accepts a manual reference instead of automatic official/KDK
+references, never both for a positive hybrid candidate. Any manual record
+precludes using the automatic-only route to bypass it.
+
+The structural hybrid candidate requires the latest manual revision, exact
+current provider pair, fresh import/provider times (20 minutes), dated scope
+(24 hours), claimed independent full-time witnesses or the pinned protocol
+reference, matching directed score and counted goals, and complete claimed
+KDK/appeal review. Known agenda fixtures need both the fixed agenda and issued
+sanctions-only decision. SQL rechecks structure, not the truth of source
+facts. Conservatively, prior adverse/contradictory claims and explicit
+unresolved disciplinary documents block positive hybrid admission until a
+separately reviewed resolution mechanism; an earlier incomplete review with
+no adverse facts is not itself a permanent bar. A later positive declaration
+does not erase prior adverse facts. BLOCKED revisions can record exclusions
+and have no score. ABSTAIN remains ineligible.
+
+The third table also uses FORCE RLS, revoked client grants and mutation
+triggers. Existing automatic tests remain mandatory. The disposable PG17
+regression now includes shared cutoff, manual replay and role/immutability
+checks, cross-route writer ordering, stale automatic and hybrid candidates,
+structural hybrid admission and later adverse exclusion. A successful CI
+result is required before accepting any of these changes. No actual manual
+input, source fetch, live migration/write or settlement authorized.

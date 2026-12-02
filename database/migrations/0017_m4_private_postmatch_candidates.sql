@@ -281,6 +281,14 @@ begin
     end if;
   end loop;
   -- Bounded structured facts only; no extra fields for prose, raw bytes or JWTs.
+  -- Canonical array ordering is required for the normalized replay fingerprint.
+  if v_facts->'witnesses' is distinct from (
+     select coalesce(jsonb_agg(value order by value->>'publisher' collate "C"),'[]'::jsonb)
+     from jsonb_array_elements(v_facts->'witnesses'))
+     or (select count(distinct value->>'publisher') from jsonb_array_elements(v_facts->'witnesses'))
+       <>jsonb_array_length(v_facts->'witnesses') then
+    raise exception 'M4 manual review witness order or duplicate mismatch';
+  end if;
   for v_claim in select value from jsonb_array_elements(v_facts->'witnesses') loop
     v_reviewed := (v_claim->>'reviewedAt')::timestamptz;
     if jsonb_typeof(v_claim) is distinct from 'object'
@@ -332,6 +340,13 @@ begin
        or jsonb_typeof(v_discipline->'documents') is distinct from 'array'
        or jsonb_array_length(v_discipline->'documents')>32 then
       raise exception 'M4 manual review discipline scope mismatch';
+    end if;
+    if v_discipline->'documents' is distinct from (
+       select coalesce(jsonb_agg(value order by value->>'locator' collate "C"),'[]'::jsonb)
+       from jsonb_array_elements(v_discipline->'documents'))
+       or (select count(distinct value->>'locator') from jsonb_array_elements(v_discipline->'documents'))
+         <>jsonb_array_length(v_discipline->'documents') then
+      raise exception 'M4 manual review discipline order or duplicate mismatch';
     end if;
     for v_doc in select value from jsonb_array_elements(v_discipline->'documents') loop
       if jsonb_typeof(v_doc) is distinct from 'object'
@@ -967,7 +982,11 @@ begin
                 and w.value->'goals' is distinct from v_manual_goals))
           or exists (select 1 from jsonb_array_elements(coalesce(
               convert_from(prior.manifest_bytes,'UTF8')::jsonb#>'{manualFacts,discipline,documents}',
-              '[]'::jsonb)) d(value) where d.value->>'disposition'='ADVERSE'))) then
+              '[]'::jsonb)) d(value) where
+                d.value->>'disposition' in ('ADVERSE','PENDING','AMBIGUOUS')
+                or (d.value->>'disposition'='HEARING_ANNOUNCED' and (
+                  not v_manual_known_pending or
+                  d.value->>'locator'<>'https://www.rfs.ru/news/225644'))))) then
       raise exception 'M4 hybrid prior adverse or contradictory evidence';
     end if;
     return new;
