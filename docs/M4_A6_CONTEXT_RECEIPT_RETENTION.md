@@ -3,6 +3,9 @@
 Source-controlled, unapplied 0017 only. No production migration, fetch, source
 rights approval, raw-body retention, new role, live worker or settlement.
 
+
+> **Current policy (2026-12-02):** [Owner-approved minimal retention](M4_A6_PRACTICAL_RETENTION_POLICY.md) supersedes permanent raw-body and independent archival TSA requirements for the ordinary A6 route. Contemporaneous protected receipt verification, source rights, factual checks and KDK remain mandatory. Earlier archival designs are optional research, not acceptance prerequisites. No operational authority is granted.
+
 The private observations table retains optional exact manifest bytes
 (bytea, at most 32 KiB) and SHA-256 beside the existing raw-body digest,
 runner JWT, JWT digest, signing JWK, issued time and run identity.
@@ -29,17 +32,19 @@ The worker must independently verify actual selected provider receipts.
 
 ## Remaining storage and revalidation gates
 
-Obtain explicit rights for bounded requests, private retention and analysis.
-If raw retention is disallowed, do not store bodies or claim reproducible
-parsing. Design a separate restricted body store with digest addressing,
-size/expiry policy, no public URLs, overwrites, body/JWT logs or public
-artifacts. No such store is authorized here. Missing bytes make independent
-review unavailable, never implicitly valid.
+Review rights for bounded requests and factual analysis. Do not retain raw
+bodies by default. Retain only minimal canonical facts and provenance,
+with an explicit limitation: missing bytes preclude exact historical
+re-parsing. Optional raw retention would require separate permission and
+restricted storage; no such store is required or authorized here.
+Independent fact consistency review is not the same as re-parsing.
 
 The live verifier checks current JWT expiry. See the [historical receipt trust boundary](M4_A6_HISTORICAL_RECEIPT_VERIFICATION.md). Historical verification needs
 a separate reviewed path anchored to immutable original verification time
 and trusted archived GitHub key provenance, not an option disabling expiry
 for fresh evidence. A stored JWK or caller clock is not independently trusted.
+Long-term archival verification is optional research, not an ordinary A6
+admission prerequisite; contemporaneous verification remains mandatory.
 KDK scope manifests, issued decisions, source-specific parsing, protected
 worker isolation and separate owner approval for live migration/write remain
 mandatory. Disposable PG17 tests use fake JWTs and synthetic JSON, testing
@@ -63,7 +68,8 @@ receipt must also be issued within five minutes of every official witness
 observation; KDK scope issuance must be within five minutes of inspection.
 SQL checks
 the structural time relationships, not the trusted original verification
-instant. Historical anchoring and source rights remain separate gates.
+instant. Source rights and contemporaneous signature verification remain gates;
+historical anchoring is optional for the ordinary minimal-retention route.
 
 Rows without the detached tuple remain structural UNATTESTED candidates,
 never an operational fallback. No additional authorization or access

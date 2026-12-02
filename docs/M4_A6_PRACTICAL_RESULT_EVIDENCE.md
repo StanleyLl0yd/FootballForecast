@@ -18,6 +18,9 @@ digital signature or proof that no future administrative decision can occur.
 - Unresolvable contradictory/incomplete evidence excludes the match from
   metrics. ABSTAIN never enters scoring.
 
+
+> **Current policy (2026-12-02):** [Owner-approved minimal retention](M4_A6_PRACTICAL_RETENTION_POLICY.md) supersedes permanent raw-body and independent archival TSA requirements for the ordinary A6 route. Contemporaneous protected receipt verification, source rights, factual checks and KDK remain mandatory. Earlier archival designs are optional research, not acceptance prerequisites. No operational authority is granted.
+
 ## Candidate discovery (not authenticated)
 
 Opposing-club official report locators now exist for five of eight fixtures.
@@ -65,8 +68,9 @@ editorial independence, source provenance, authentic extraction, current
 KDK coverage, played-final or settlement. No parser or network/database
 worker is introduced. All authorization flags remain false.
 
-Next: independently review actual permitted source usage, protected parsing
-and authenticated evidence retention, and issued KDK outcomes. Exact-head
+Next: review permitted bounded factual extraction, source-specific parsing,
+contemporaneous protected receipts and issued KDK outcomes under the
+minimal-retention policy; no permanent raw archive or TSA prerequisite. Exact-head
 CI, exact-main CI, both whole-repository audits and release gates remain
 mandatory. No migration 0017, live writes, metrics, model approval, public
 forecasts or sealed 2025/26 access. M4 remains 5/8.
