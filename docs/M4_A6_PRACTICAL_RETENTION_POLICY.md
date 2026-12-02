@@ -105,7 +105,8 @@ conservative operational freshness bound, not a publisher guarantee.
 Partial coverage is allowed: keep 8 original fixtures, 6 FORECAST / 2 ABSTAIN,
 record exclusions, never score ABSTAIN, never retune or access the holdout.
 No public issue, workflow input, real committed data or logs of private facts.
-The pure preflight neither imports nor persists actual evidence; a protected
-read-only import and append-only schema extension require review and release.
+The pure preflight and optional protected read-only import compare submitted
+manual facts against fresh existing provider receipts. They do not persist
+actual evidence. The append-only schema extension requires further review.
 Separate owner approval for live migration/write and settlement/scoring remains.
 No publication, paid sources, TSA/CRL/TUF reopening or source-use bypass.

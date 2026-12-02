@@ -64,3 +64,43 @@ with exact manifest audience, hash and structural time linkage. It remains
 unapplied and does not establish original verification time or source truth.
 The worker must independently verify both actual signatures and all source
 and contemporaneous verification gates before any separately authorized live operation.
+
+
+## Hybrid manual read-only path (2026-12-02)
+
+Owner-approved [hybrid policy](M4_A6_PRACTICAL_RETENTION_POLICY.md#owner-approved-hybrid-route-2026-12-02).
+The existing exact-owner postmatch workflow may be explicitly dispatched with
+`M4_RESULT_MANUAL_REVIEW_READONLY` or the exact owner #304 comment
+`/m4-result-manual-review-readonly`. No new workflow or source endpoint.
+The original legacy club worker remains disabled. The manual mode reads an
+owner-provided **environment secret** `M4_MANUAL_REVIEW_JSON` in the protected
+`m1-source-import` environment; input is validated and removed from the
+process environment before DB/network use. Never put actual facts in public
+GitHub comments, PRs, dispatch inputs, artifacts or logs. Ordinary mode does
+not consume the secret. No automatic dispatch and no new DB permissions.
+
+The input schema is `ff-m4-manual-review-v1` with `method=MANUAL_DIRECT_REVIEW`,
+`reviewerConfirmed=true`, and 1–8 reviewed fixture records. Exact field and
+type contract is in `m4_manual_result_review.py`; test records are synthetic,
+not real match data. Review only permitted direct official pages, both dated
+KDK and appeal archives, and relevant decisions. Record factual claims only.
+The reviewer must actually confirm source provenance and scope, not infer
+them from scores or search snippets. Unknowns/exclusions are normal; omit
+unreviewed fixtures or leave unresolved evidence explicitly. A positive
+candidate requires matching directed goals and full-time, independent
+witnesses or league protocol, no unresolved/adverse KDK/appeal claims, and
+scope no more than 24h old. The four known cases require the pinned agenda
+and issued decision. Do not copy synthetic test scores.
+
+The worker still reads the immutable A5 cohort via READ ONLY transaction,
+uses the same bounded provider endpoints, parses and contemporaneously verifies
+their existing GitHub raw-body digest receipts. Only then it compares manual
+facts and computes a canonical structured-record hash in memory. It never
+fetches official club/RFS pages, fabricates body hashes, signs manual records
+as publisher evidence, writes to DB or saves source/manifest artifacts. The
+private input secret is not a permanent evidence ledger; a separate reviewed
+schema and owner approval will be needed. The public-safe output is aggregate
+review count, candidate count and forecast candidate/exclusion counts, never
+individual scores, record hashes, keys or tokens. Manual candidates are not
+settled or scored, including the two original ABSTAIN entries. No live run is
+authorized by code preparation alone.

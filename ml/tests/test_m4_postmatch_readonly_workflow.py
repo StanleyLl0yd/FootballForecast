@@ -101,7 +101,8 @@ def test_owner_private_workflow_has_fixed_permissions_environment_and_no_writes(
     assert "github.event.comment.body == '/m4-result-readonly'" in workflow
     assert "github.event.comment.author_association == 'OWNER'" in workflow
     assert "github.triggering_actor == 'StanleyLl0yd'" in workflow
-    assert "M4_RESULT_READONLY_MODE: M4_RESULT_READONLY" in workflow
+    assert "M4_RESULT_MANUAL_REVIEW_READONLY" in workflow
+    assert "secrets.M4_MANUAL_REVIEW_JSON" in workflow
     assert "persist-credentials: false" in workflow
     assert "807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa" in workflow
     assert "default_transaction_read_only=on" in script
@@ -203,3 +204,54 @@ def test_result_fetch_cannot_follow_external_redirect():
     assert "parse_openfoot_score_observation(" in source
     assert "parse_openfoot_result_candidate(" not in source
     assert "independent_played_final_attested" in source
+
+
+def test_manual_mode_requires_private_valid_input_before_any_io(monkeypatch):
+    _owner_env(monkeypatch)
+    module = _load()
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.MANUAL_MODE)
+    assert module._gate().startswith("of_live_")
+    monkeypatch.delenv("M4_MANUAL_REVIEW_JSON", raising=False)
+    read = MagicMock()
+    monkeypatch.setattr(module, "_read_immutable_a5", read)
+    with pytest.raises(DataError):
+        module.main()
+    read.assert_not_called()
+    monkeypatch.setenv("M4_MANUAL_REVIEW_JSON", "{broken}")
+    with pytest.raises(DataError):
+        module.main()
+    read.assert_not_called()
+    assert "M4_MANUAL_REVIEW_JSON" not in __import__("os").environ
+
+
+def test_legacy_mode_refuses_unexpected_private_input(monkeypatch):
+    _owner_env(monkeypatch)
+    module = _load()
+    monkeypatch.setenv("M4_MANUAL_REVIEW_JSON", "{}")
+    with pytest.raises(DataError):
+        module._manual_input()
+    monkeypatch.delenv("M4_MANUAL_REVIEW_JSON", raising=False)
+    assert module._manual_input() == {}
+
+
+def test_manual_coverage_never_counts_abstain_as_forecast():
+    from types import SimpleNamespace
+
+    module = _load()
+    anchors = tuple(
+        SimpleNamespace(fixture=SimpleNamespace(fixture_key=str(i))) for i in range(8)
+    )
+    kinds = ("FORECAST",) * 6 + ("ABSTAIN",) * 2
+    reviews = {
+        "0": SimpleNamespace(classification=module.CANDIDATE),
+        "6": SimpleNamespace(classification=module.CANDIDATE),
+        "1": SimpleNamespace(classification="PRIVATE_MANUAL_KDK_UNRESOLVED"),
+    }
+    assert module._manual_review_counts(anchors, kinds, reviews) == {
+        "manualReviewedFixtures": 3,
+        "manualCandidateFixtures": 2,
+        "manualForecastCandidates": 1,
+        "manualExcludedForecasts": 5,
+    }
+    with pytest.raises(DataError):
+        module._manual_review_counts(anchors, kinds, {"not-a-fixture": reviews["0"]})
