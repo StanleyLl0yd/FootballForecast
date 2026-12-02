@@ -22,7 +22,9 @@ The exact current-season candidate locators remain the existing CLUB_REPORTS, SE
 
 Direct robots.txt retrieval was unavailable through the review interface; no positive or negative robots finding is claimed. No source was newly approved for automated access. Keep the existing protected provider scope unchanged. This screening does not require resolving every source to make progress: use only an independently adequate permitted route, exclude the remainder.
 
-## Issued decision discovery (manual public index, not authenticated ingestion)
+## Issued decision follow-up (manual public index, not authenticated ingestion)
+
+The earlier [30 November reference review](https://github.com/StanleyLl0yd/FootballForecast/issues/333#issuecomment-7276800621) already identified the notice and reviewed the 2019 RFS agreement, sections 2.7 and 6.1 (applicability to this limited use unresolved). The current review confirms that reference and uses its visible section shape for offline parser design; it is not a new discovery.
 
 The published RFS notice [225665, 26 November 2026](https://www.rfs.ru/news/225665) is a concrete issued-decision reference for all four known cases in [agenda 225644](https://www.rfs.ru/news/225644). Indexed visible text shows monetary penalties in each of the four match-specific sections, and separate disciplinary dispositions. No match-result change was identified in those sections. This is a bounded factual reference, not the original bytes, full archive coverage, an authenticated observation or final legal effect. Do not copy article prose, personal details or actual fine amounts into evidence fixtures. Publication date is not an inferred UTC issuance timestamp. Later decisions and unresolved matters remain open.
 
