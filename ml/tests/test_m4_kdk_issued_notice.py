@@ -5,7 +5,11 @@ import pytest
 
 from football_forecast.data.contracts import DataError
 from football_forecast.evaluation.m4_kdk_issued_notice import (
-    END, MAX_TEXT_CHARS, NOTICE_URL, START, parse_rfs_225665_visible_section,
+    END,
+    MAX_TEXT_CHARS,
+    NOTICE_URL,
+    START,
+    parse_rfs_225665_visible_section,
 )
 
 # Synthetic money, references and names; the headings describe the pinned
