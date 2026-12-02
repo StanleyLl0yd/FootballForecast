@@ -48,3 +48,24 @@ A successful verification attests only the runner's digest commitment;
 classification remains incomplete and all clearance and authority flags false.
 It does not authenticate publisher content or replace independent parsing,
 historical archive verification or durable replay protection.
+
+
+## Separate date-only candidate (v2)
+
+The fixed issued notice 225665 reports a calendar publication date, not a
+verified issuance UTC. The separate pure `prepare_kdk_dated_scope_binding`
+reuses the v1 structural checks but admits that exact locator/date only for
+the four known agenda fixtures. A date-only decision must have null
+`issuedAt`; its `publishedDate` and independently supplied observation UTC
+are distinct. A conservative UTC calendar-date fence refuses future dates
+without assigning a publisher-local date an exact instant.
+
+The v2 canonical schema and reserved audience are distinct; existing v1
+manifest bytes and the v1 verifier remain unchanged for their original inputs
+and reject date-only metadata. V2 does not issue or verify a receipt. It
+binds caller-supplied metadata and exact body hashes, not authenticated
+extraction; all authority and completeness flags remain false. Known pending
+cases stay pending even when an alleged decision is non-adverse. Unknown
+locators, dates, wrong fixtures, fabricated dual date/time claims and body
+substitution fail closed. No archive completeness, case lineage, source-use
+permission, worker activation, live write, migration, scoring or clearance.

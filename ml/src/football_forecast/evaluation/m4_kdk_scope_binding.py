@@ -6,7 +6,7 @@ One archive snapshot cannot establish exhaustive dated coverage.
 """
 import re
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from json import dumps
 
@@ -17,6 +17,7 @@ from football_forecast.evaluation.m4_club_report_review import (
     RFS_ROUND15_KDK_AGENDA,
     _guard_fixture,
 )
+from football_forecast.evaluation.m4_kdk_issued_notice import NOTICE_DATE, NOTICE_URL
 from football_forecast.evaluation.m4_result_admission import FrozenFixtureIdentity
 from football_forecast.research.m4_github_time_attestation import (
     CLUB_REPORT_WORKFLOW,
@@ -24,6 +25,7 @@ from football_forecast.research.m4_github_time_attestation import (
 )
 
 AUDIENCE_PREFIX = "ff-m4-2026-27-kdk-scope-v1-sha256-"
+DATED_AUDIENCE_PREFIX = "ff-m4-2026-27-kdk-scope-v2-sha256-"
 MAX_BODY_BYTES = 8_000_000
 MAX_DOCUMENTS = 16
 MAX_MANIFEST_BYTES = 32768
@@ -47,6 +49,7 @@ class KdkDocumentClaim:
     issued_at: datetime | None = None
     disposition: str | None = None
     fixture_key: str | None = None
+    published_date: date | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,13 +93,67 @@ def prepare_kdk_scope_binding(
     documents: tuple[KdkDocumentClaim, ...],
     bodies: tuple[bytes, ...],
 ) -> KdkScopeBinding:
-    """Commit scoped metadata and exact body digests, preserving uncertainty.
+    """Preserve the v1 timestamp-only manifest and receipt contract."""
+    return _prepare_scope(
+        fixture, scope_from, scope_through, latest_evidence_at,
+        inspected_at, documents, bodies, dated=False,
+    )
 
-    A fresh archive snapshot is mandatory; known pending fixtures also
-    require the pinned agenda. Decision claims can never clear known cases
-    here: case-level linkage, current coverage, provenance, independent
-    parsing and rights remain mandatory. No JWT issuance or storage.
+
+def prepare_kdk_dated_scope_binding(
+    fixture: FrozenFixtureIdentity,
+    scope_from: datetime,
+    scope_through: datetime,
+    latest_evidence_at: datetime,
+    inspected_at: datetime,
+    documents: tuple[KdkDocumentClaim, ...],
+    bodies: tuple[bytes, ...],
+) -> KdkScopeBinding:
+    """Bind date-only publication claims separately from claimed issuance UTC.
+
+    Only the pinned reviewed notice admits date-only metadata. Claims remain
+    untrusted; this is not extraction from bytes, a receipt verifier, or
+    evidence of complete coverage or operative case linkage.
     """
+    return _prepare_scope(
+        fixture, scope_from, scope_through, latest_evidence_at,
+        inspected_at, documents, bodies, dated=True,
+    )
+
+
+def _decision_time_valid(doc, fixture, scope_through, *, dated):
+    if doc.published_date is not None:
+        # The UTC calendar-date fence is conservative, not a conversion of
+        # publisher-local publication date into an instant or an issuance time.
+        return (
+            dated
+            and doc.issued_at is None
+            and type(doc.published_date) is date
+            and doc.locator == NOTICE_URL
+            and doc.published_date == NOTICE_DATE
+            and fixture.fixture_key in PENDING_KDK_FIXTURES
+            and fixture.kickoff_at.date() <= doc.published_date <= scope_through.date()
+        )
+    return (
+        _utc(doc.issued_at)
+        and fixture.kickoff_at <= doc.issued_at <= scope_through
+        and (fixture.fixture_key not in PENDING_KDK_FIXTURES
+             or doc.issued_at >= _HEARING_DATE)
+    )
+
+
+def _prepare_scope(
+    fixture: FrozenFixtureIdentity,
+    scope_from: datetime,
+    scope_through: datetime,
+    latest_evidence_at: datetime,
+    inspected_at: datetime,
+    documents: tuple[KdkDocumentClaim, ...],
+    bodies: tuple[bytes, ...],
+    *,
+    dated: bool,
+) -> KdkScopeBinding:
+    """Shared structural validation; neither schema can clear known cases."""
     _guard_fixture(fixture, inspected_at)
     if (
         not all(_utc(t) for t in (
@@ -123,6 +180,7 @@ def prepare_kdk_scope_binding(
             type(doc) is not KdkDocumentClaim
             or type(doc.kind) is not str
             or type(doc.locator) is not str
+            or (not dated and doc.published_date is not None)
             or type(doc.body_sha256) is not str
             or not _SHA.fullmatch(doc.body_sha256)
             or type(body) is not bytes
@@ -138,6 +196,7 @@ def prepare_kdk_scope_binding(
             if (
                 doc.locator != RFS_KDK_ARCHIVE
                 or doc.issued_at is not None
+                or doc.published_date is not None
                 or doc.disposition is not None
                 or doc.fixture_key is not None
             ):
@@ -147,6 +206,7 @@ def prepare_kdk_scope_binding(
             if (
                 doc.locator != RFS_ROUND15_KDK_AGENDA
                 or doc.issued_at is not None
+                or doc.published_date is not None
                 or doc.disposition is not None
                 or doc.fixture_key is not None
             ):
@@ -157,10 +217,7 @@ def prepare_kdk_scope_binding(
                 not _DECISION_URL.fullmatch(doc.locator)
                 or doc.locator == RFS_ROUND15_KDK_AGENDA
                 or doc.fixture_key != fixture.fixture_key
-                or not _utc(doc.issued_at)
-                or not fixture.kickoff_at <= doc.issued_at <= scope_through
-                or (fixture.fixture_key in PENDING_KDK_FIXTURES
-                    and doc.issued_at < _HEARING_DATE)
+                or not _decision_time_valid(doc, fixture, scope_through, dated=dated)
                 or type(doc.disposition) is not str
                 or doc.disposition not in _DISPOSITIONS
             ):
@@ -170,7 +227,7 @@ def prepare_kdk_scope_binding(
             _deny()
         locators.add(doc.locator)
         digests.add(doc.body_sha256)
-        claims.append({
+        claim = {
             "kind": doc.kind,
             "locator": doc.locator,
             "bodySha256": doc.body_sha256,
@@ -178,7 +235,12 @@ def prepare_kdk_scope_binding(
             "issuedAt": _stamp(doc.issued_at) if doc.issued_at is not None else None,
             "disposition": doc.disposition,
             "fixtureKey": doc.fixture_key,
-        })
+        }
+        if dated:
+            claim["publishedDate"] = (
+                doc.published_date.isoformat() if doc.published_date is not None else None
+            )
+        claims.append(claim)
     known_pending = fixture.fixture_key in PENDING_KDK_FIXTURES
     if archive_count != 1 or (known_pending and agenda_count != 1):
         _deny()
@@ -192,7 +254,7 @@ def prepare_kdk_scope_binding(
         state = "PRIVATE_KDK_SCOPE_UNREVIEWED"
 
     manifest = dumps({
-        "schema": "ff-m4-kdk-scope-v1",
+        "schema": "ff-m4-kdk-scope-v2" if dated else "ff-m4-kdk-scope-v1",
         "fixture": {
             "fixtureKey": fixture.fixture_key,
             "sourceMatchId": fixture.source_match_id,
@@ -215,7 +277,8 @@ def prepare_kdk_scope_binding(
     if len(manifest) > MAX_MANIFEST_BYTES:
         _deny()
     digest = sha256(manifest).hexdigest()
-    return KdkScopeBinding(manifest, digest, AUDIENCE_PREFIX + digest, state)
+    prefix = DATED_AUDIENCE_PREFIX if dated else AUDIENCE_PREFIX
+    return KdkScopeBinding(manifest, digest, prefix + digest, state)
 
 
 @dataclass(frozen=True, slots=True)
