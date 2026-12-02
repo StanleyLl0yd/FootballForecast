@@ -12,6 +12,7 @@ from football_forecast.evaluation.m4_kdk_issued_notice import (
     parse_rfs_225665_visible_section,
 )
 
+
 # Synthetic money and names. The legal reference identifiers and categories
 # describe the pinned notice shape, not real disciplinary evidence.
 def prefix(article, *, part=None, annex=None, reason=""):
