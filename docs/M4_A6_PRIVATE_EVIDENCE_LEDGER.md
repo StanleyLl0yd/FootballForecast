@@ -7,6 +7,9 @@ It is source-controlled schema preparation, **not permission to migrate,
 write results, settle forecasts, calculate metrics, approve a model, publish
 forecasts, or access the sealed 2025/26 holdout**.
 
+
+> **Current policy (2026-12-02):** [Owner-approved minimal retention](M4_A6_PRACTICAL_RETENTION_POLICY.md) supersedes permanent raw-body and independent archival TSA requirements for the ordinary A6 route. Contemporaneous protected receipt verification, source rights, factual checks and KDK remain mandatory. Earlier archival designs are optional research, not acceptance prerequisites. No operational authority is granted.
+
 ## Evidence and trust boundaries
 
 - Preserve OpenFoot explicit played *claims* or UNKNOWN, and MatchTV UNKNOWN.
@@ -35,7 +38,9 @@ forecasts, or access the sealed 2025/26 holdout**.
 - A protected worker must separately prove permitted source use, pinned
   publisher URLs/MatchTV crosswalk, editorial independence, actual full-time
   and running-score semantics, all relevant issued KDK decisions/resolutions,
-  raw-body retention and cryptographic OIDC audience/signatures. SQL cannot
+  in-memory body hashing and parsing, and contemporaneous cryptographic
+  OIDC audience/signature verification. Permanent raw retention and archival
+  TSA are optional under the current policy. SQL cannot
   establish those facts from caller-supplied metadata. No new network fetch
   authority, privileges, security-definer functions or live worker.
 

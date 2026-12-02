@@ -265,6 +265,8 @@ First focus: trusted future-only 2026/27 RPL **private shadow** forecasts with i
 
 A6 candidate preparation: [private evidence ledger](docs/M4_A6_PRIVATE_EVIDENCE_LEDGER.md), [KDK scope retention](docs/M4_A6_KDK_SCOPE_RETENTION.md), [live KDK scope receipt](docs/M4_A6_KDK_SCOPE_MANIFEST.md) and [protected worker prerequisites](docs/M4_A6_PROTECTED_WORKER_PREPARATION.md). [RFC 3161 CMS candidate](docs/M4_A6_RFC3161_CMS_CANDIDATE.md) and [direct-issuer candidate](docs/M4_A6_RFC3161_DIRECT_ISSUER_CANDIDATE.md). [Direct CRL candidate](docs/M4_A6_RFC3161_CRL_CANDIDATE.md). [Independent TSA trust evidence review](docs/M4_A6_INDEPENDENT_TSA_TRUST_EVIDENCE.md). [D-Trust service screening](docs/M4_A6_DTRUST_SERVICE_SCREENING.md). [Sigstore TSA/TUF screening](docs/M4_A6_SIGSTORE_TUF_SCREENING.md). Synthetic checks only; A6–A8 remain open. No live migration, source clearance or scoring.
 
+**2026-12-02 owner decision:** [A6 practical minimal-retention policy](docs/M4_A6_PRACTICAL_RETENTION_POLICY.md) is the current implementation priority. In-memory permitted factual extraction and contemporaneous protected GitHub receipts replace mandatory original-document storage and external archival TSA as ordinary A6 prerequisites. Earlier archive designs remain optional research. Source provenance/rights, source-specific parsing, issued KDK review, immutable lineage and all release/authorization gates remain. M4 5/8; no source fetch or live writes authorized.
+
 ## M5 - Advanced Models
 CatBoost, validated ensembles, champion/challenger and market comparison if data and rights permit.
 
