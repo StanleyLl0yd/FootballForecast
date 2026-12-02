@@ -267,6 +267,8 @@ A6 candidate preparation: [private evidence ledger](docs/M4_A6_PRIVATE_EVIDENCE_
 
 **2026-12-02 owner decision:** [A6 practical minimal-retention policy](docs/M4_A6_PRACTICAL_RETENTION_POLICY.md) is the current implementation priority. In-memory permitted factual extraction and contemporaneous protected GitHub receipts replace mandatory original-document storage and external archival TSA as ordinary A6 prerequisites. Earlier archive designs remain optional research. Source provenance/rights, source-specific parsing, issued KDK review, immutable lineage and all release/authorization gates remain. M4 5/8; no source fetch or live writes authorized.
 
+**2026-12-02 hybrid route approved:** [manual official review policy](docs/M4_A6_PRACTICAL_RETENTION_POLICY.md#owner-approved-hybrid-route-2026-12-02), distinct structured-record integrity and dated KDK/appeal review. Partial coverage is allowed with explicit exclusions; all existing automated evidence and authorization gates remain. No live writes or scoring.
+
 ## M5 - Advanced Models
 CatBoost, validated ensembles, champion/challenger and market comparison if data and rights permit.
 
