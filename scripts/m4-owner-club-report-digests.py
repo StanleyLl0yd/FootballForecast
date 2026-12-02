@@ -6,6 +6,9 @@ No historical fixture search or follows, DB credentials, private A5 queries,
 scores, predictions or fetched bodies in logs. Eight GitHub OIDC RS256 digest
 time proofs verify PROTECTED runner observations, NOT publisher signatures
 or original first-serving times. No played-final or KDK clearance.
+
+Operationally paused: the current source-use review permits no new
+automated club-document request. Pinned locators are not access grants.
 """
 import os
 import re
@@ -29,6 +32,9 @@ from football_forecast.research.m4_github_time_attestation import (
 STAGE = "OWNER_GATE"
 MAX_HTML = 8_000_000
 AUDIENCE = "ff-m4-2026-27-club-report-sha256-"
+# Empty by design. Only a separate reviewed source-use decision may change
+# this immutable code-level allowlist. No environment or dispatch override.
+AUTOMATED_SOURCE_USE_APPROVED: frozenset[str] = frozenset()
 GH_ENV_KEYS = (
     "GITHUB_REPOSITORY",
     "GITHUB_REF",
@@ -90,11 +96,17 @@ def _gate():
         _deny()
 
 
+def _require_source_use(urls: frozenset[str]) -> None:
+    if not urls or not urls <= AUTOMATED_SOURCE_USE_APPROVED:
+        raise DataError("M4-A6 club source use not approved")
+
+
 def _fetch_html(opener, url: str) -> bytes:
     if url not in {value[1] for value in CLUB_REPORTS.values()}:
         _deny()
     if not url.startswith("https://"):
         _deny()
+    _require_source_use(frozenset({url}))
     try:
         with opener.open(
             Request(
@@ -137,6 +149,10 @@ def main():
     _gate()
     if len(CLUB_REPORTS) != 8:
         _deny()
+    # Preflight the entire batch before any network call, even GitHub key
+    # discovery. A partial permitted subset cannot run the legacy batch.
+    STAGE = "SOURCE_USE_GATE"
+    _require_source_use(frozenset(url for _, url in CLUB_REPORTS.values()))
     STAGE = "TRUSTED_GITHUB_KEY_DISCOVERY"
     jwks = _keys_from_github()
     env = {key: os.environ[key] for key in GH_ENV_KEYS}

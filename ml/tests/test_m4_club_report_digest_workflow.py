@@ -20,11 +20,17 @@ SCRIPT = ROOT / "scripts/m4-owner-club-report-digests.py"
 WORKFLOW = ROOT / ".github/workflows/m4-owner-club-report-digests.yml"
 
 
-def _module():
+def _module(*, synthetic_source_use=False):
     spec = importlib.util.spec_from_file_location("m4_a6_club_digests", SCRIPT)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    if synthetic_source_use:
+        # Only the existing mocked-transport tests may exercise the dormant
+        # implementation. This isolated module instance has no runtime grant.
+        module.AUTOMATED_SOURCE_USE_APPROVED = frozenset(
+            url for _, url in CLUB_REPORTS.values()
+        )
     return module
 
 
@@ -49,6 +55,40 @@ def _owner(monkeypatch):
     for key, val in env.items():
         monkeypatch.setenv(key, val)
     return env
+
+
+def test_legacy_probe_source_use_paused_even_with_valid_owner_context(monkeypatch):
+    _owner(monkeypatch)
+    module = _module()
+    assert module.AUTOMATED_SOURCE_USE_APPROVED == frozenset()
+    discover = MagicMock()
+    opener = MagicMock()
+    issue_token = MagicMock()
+    monkeypatch.setattr(module, "_keys_from_github", discover)
+    monkeypatch.setattr(module, "build_opener", opener)
+    monkeypatch.setattr(module, "_token_for_audience", issue_token)
+    for approved in (frozenset(), frozenset({next(iter(CLUB_REPORTS.values()))[1]})):
+        monkeypatch.setattr(module, "AUTOMATED_SOURCE_USE_APPROVED", approved)
+        with pytest.raises(DataError, match="source use not approved"):
+            module.main()
+        assert module.STAGE == "SOURCE_USE_GATE"
+    discover.assert_not_called()
+    opener.assert_not_called()
+    issue_token.assert_not_called()
+
+
+def test_every_pinned_url_denied_before_open_without_source_use():
+    module = _module()
+    opener = MagicMock()
+    for _, url in CLUB_REPORTS.values():
+        with pytest.raises(DataError, match="source use not approved"):
+            module._fetch_html(opener, url)
+    opener.open.assert_not_called()
+
+
+def test_workflow_remains_statically_paused():
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert "    if: >-\n      false &&\n      github.repository" in workflow
 
 
 def test_gate_accepts_only_exact_immutable_owner_context(monkeypatch):
@@ -95,7 +135,7 @@ def test_source_registry_contains_eight_exact_current_season_pages_and_no_holdou
 
 
 def test_fetch_never_uses_unpinned_or_http_source():
-    module = _module()
+    module = _module(synthetic_source_use=True)
     opener = MagicMock()
     for url in (
         "https://attacker.example/fixture",
@@ -115,7 +155,7 @@ def test_fetch_never_uses_unpinned_or_http_source():
     (200, "text/html", 8_000_001),
 ])
 def test_fetch_requires_bounded_current_html_without_redirects(code, ctype, size):
-    module = _module()
+    module = _module(synthetic_source_use=True)
     opener = MagicMock()
     response = MagicMock()
     response.status = code
@@ -134,7 +174,7 @@ def test_fetch_requires_bounded_current_html_without_redirects(code, ctype, size
 
 
 def test_valid_exact_bounded_response_still_does_not_attest_result():
-    module = _module()
+    module = _module(synthetic_source_use=True)
     opener = MagicMock()
     response = MagicMock()
     response.status = 200
@@ -233,7 +273,7 @@ def test_eight_source_digest_aggregate_never_prints_body_or_individual_match(
     monkeypatch, capsys,
 ):
     _owner(monkeypatch)
-    module = _module()
+    module = _module(synthetic_source_use=True)
     monkeypatch.setattr(module, "datetime", _SyntheticUtc)
     monkeypatch.setattr(module, "_keys_from_github", lambda: ({"kid": "synthetic"},))
     monkeypatch.setattr(
@@ -288,7 +328,7 @@ def test_signed_token_issued_before_postgame_age_cannot_pass(
     monkeypatch,
 ):
     _owner(monkeypatch)
-    module = _module()
+    module = _module(synthetic_source_use=True)
     monkeypatch.setattr(module, "datetime", _SyntheticUtc)
     monkeypatch.setattr(module, "_keys_from_github", lambda: ({"kid": "test"},))
     monkeypatch.setattr(
@@ -315,7 +355,7 @@ def test_signed_token_issued_before_postgame_age_cannot_pass(
     (503, "HTTP_5XX"),
 ])
 def test_http_failures_have_only_allowlisted_nonsecret_reason(http_code, reason):
-    module = _module()
+    module = _module(synthetic_source_use=True)
     opener = MagicMock()
     opener.open.side_effect = HTTPError(
         "https://untrusted.example/secret-path", http_code,
@@ -331,7 +371,7 @@ def test_http_failures_have_only_allowlisted_nonsecret_reason(http_code, reason)
 
 
 def test_transport_failures_suppress_raw_exception_details():
-    module = _module()
+    module = _module(synthetic_source_use=True)
     opener = MagicMock()
     opener.open.side_effect = URLError(
         "network response carried private hostname"
@@ -405,7 +445,7 @@ def test_protocol_pdf_is_not_accepted_by_html_digest_worker():
     "",
 ])
 def test_mime_is_exact_media_type_not_a_substring(mime):
-    module = _module()
+    module = _module(synthetic_source_use=True)
     opener = MagicMock()
     response = MagicMock()
     response.status = 200
@@ -419,7 +459,7 @@ def test_mime_is_exact_media_type_not_a_substring(mime):
 
 
 def test_valid_html_media_type_is_case_and_parameter_compatible():
-    module = _module()
+    module = _module(synthetic_source_use=True)
     opener = MagicMock()
     response = MagicMock()
     response.status = 200
@@ -434,7 +474,7 @@ def test_identical_html_from_two_pinned_hosts_is_refused_before_second_jwt(monke
     # A fresh JWT per fetch gives unique token hashes even when bodies match.
     # The previous combined token/body uniqueness check was insufficient.
     _owner(monkeypatch)
-    module = _module()
+    module = _module(synthetic_source_use=True)
     monkeypatch.setattr(module, "datetime", _SyntheticUtc)
     monkeypatch.setattr(module, "_keys_from_github", lambda: ({"kid": "test"},))
     monkeypatch.setattr(module, "_fetch_html", lambda opener, url: b"same synthetic body" * 50)
