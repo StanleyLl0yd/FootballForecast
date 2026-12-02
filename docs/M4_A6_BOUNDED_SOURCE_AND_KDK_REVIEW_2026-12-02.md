@@ -33,3 +33,7 @@ The source-specific pure parser `m4_kdk_issued_notice.py` recognizes only the RP
 Synthetic test text is not copied from the original document. Before integration, review applicable access rules, implement and validate the actual HTML article extraction against permitted exact bytes, bind contemporaneous receipt metadata, link each case to the known agenda and examine the complete dated archive scope/revisions. Any ambiguity or adverse decision blocks the affected fixture; never clear from an empty search or this one notice alone.
 
 M4 remains 5/8; #304 and #333 OPEN. No live mutation, settlement, scoring, publication, multi-season collection or sealed holdout access.
+
+## Legal-ground guard follow-up
+
+The recognizer must also match each reviewed legal reference and reason category, not just the sanction recipient and operative action. A free-text prefix can conceal a conflicting action before an otherwise recognized fine. Per-clause pinned statutory references and reason shapes now refuse unexpected changes or injected text. Fixtures retain synthetic money and names. This is still an offline visible-section recognizer, not authenticated HTML extraction, source-use permission, date/time attestation, KDK scope completion or clearance.
