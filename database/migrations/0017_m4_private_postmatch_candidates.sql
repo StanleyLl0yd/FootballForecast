@@ -219,7 +219,7 @@ begin
      or v_cap.captured_at>=v_cap.kickoff_at-interval '15 minutes'
      or v_proof.committed_at>=v_cap.kickoff_at-interval '15 minutes'
      or jsonb_typeof(v_manifest) is distinct from 'object'
-     or (select count(*) from jsonb_object_keys(v_manifest))<>6
+     or (select count(*) from jsonb_object_keys(v_manifest))<>7
      or v_manifest->>'schema' is distinct from 'ff-m4-manual-review-v1'
      or v_manifest->>'method' is distinct from 'MANUAL_DIRECT_REVIEW'
      or v_manifest->>'classification' is distinct from new.classification

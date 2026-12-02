@@ -25,13 +25,15 @@ select 1 / case when (
   select count(*) from pg_class c
   where c.oid in (
     'ff_private.ff_m4_result_observations'::regclass,
-    'ff_private.ff_m4_result_candidate_settlements'::regclass)
+    'ff_private.ff_m4_result_candidate_settlements'::regclass,
+    'ff_private.ff_m4_manual_result_reviews'::regclass)
     and c.relrowsecurity and c.relforcerowsecurity
-)=2
+)=3
 and not exists (
   select 1 from unnest(array['anon','authenticated','service_role']) as roles(role_name)
   cross join unnest(array[
-    'ff_private.ff_m4_result_observations','ff_private.ff_m4_result_candidate_settlements'
+    'ff_private.ff_m4_result_observations','ff_private.ff_m4_result_candidate_settlements',
+    'ff_private.ff_m4_manual_result_reviews'
   ]) as relations(relation_name)
   cross join unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) as privileges(privilege_name)
   where has_table_privilege(role_name::regrole,relation_name::regclass,privilege_name)
@@ -40,7 +42,9 @@ and not exists (
   select 1 from unnest(array['anon','authenticated','service_role']) as roles(role_name)
   cross join unnest(array[
     'ff_private.ff_m4_result_observation_insert_guard()',
-    'ff_private.ff_m4_result_candidate_insert_guard()'
+    'ff_private.ff_m4_result_candidate_insert_guard()',
+    'ff_private.ff_m4_manual_review_insert_guard()',
+    'ff_private.ff_m4_current_evidence_revision(uuid)'
   ]) as functions(function_name)
   where has_function_privilege(role_name::regrole,function_name::regprocedure,'EXECUTE')
 )
@@ -746,10 +750,127 @@ begin
     'Source snapshot history is append-only');
 end;
 $m4$;
+-- Synthetic manual claim only. No raw publisher bytes or manual JWT.
+create function pg_temp.a6_manual_manifest(p_primary uuid,p_other uuid)
+returns jsonb language sql as $test$
+  select jsonb_build_object(
+    'schema','ff-m4-manual-review-v1','method','MANUAL_DIRECT_REVIEW',
+    'classification','PRIVATE_MANUAL_WITNESS_INCOMPLETE',
+    'sourceMatchId',t.source_match_id,'inspectedAt',clock_timestamp(),
+    'manualFacts',jsonb_build_object('fixtureKey',c.fixture_key,'season',c.season,
+      'round',15,'kickoffAt',c.kickoff_at,'homeClub',c.home_club_key,
+      'awayClub',c.away_club_key,'publisherProvenance','UNRESOLVED',
+      'witnesses','[]'::jsonb,'discipline',null),
+    'providerClaims',jsonb_build_array(
+      jsonb_build_object('issuer',p.source_issuer,'sourceFixtureRef',p.source_fixture_ref,
+        'bodySha256',p.source_response_sha256,'observedAt',p.source_issued_at,
+        'status',p.status,'resultKind',p.result_kind,'score',array[p.home_goals,p.away_goals]),
+      jsonb_build_object('issuer',m.source_issuer,'sourceFixtureRef',m.source_fixture_ref,
+        'bodySha256',m.source_response_sha256,'observedAt',m.source_issued_at,
+        'status',m.status,'resultKind',m.result_kind,'score',array[m.home_goals,m.away_goals])))
+  from ff_private.ff_m4_result_observations p
+  join ff_private.ff_m4_result_observations m on m.capture_id=p.capture_id
+  join ff_private.ff_m4_future_captures c on c.id=p.capture_id
+  join ff_private.ff_m4_time_proofs t on t.capture_id=c.id
+  where p.id=p_primary and m.id=p_other;
+$test$;
+
+create function pg_temp.a6_manual(p_primary uuid,p_other uuid,p_manifest jsonb,p_run bigint)
+returns uuid language plpgsql as $test$
+declare v_id uuid;
+begin
+  insert into ff_private.ff_m4_manual_result_reviews (
+    capture_id,primary_observation_id,corroboration_observation_id,
+    manifest_bytes,manifest_sha256,classification,import_actor,import_actor_id,
+    github_run_id,github_run_attempt,code_sha,evidence_revision,imported_at)
+  select p.capture_id,p_primary,p_other,convert_to(p_manifest::text,'UTF8'),
+    encode(sha256(convert_to(p_manifest::text,'UTF8')),'hex'),
+    p_manifest->>'classification','StanleyLl0yd',131160519,p_run,1,p.code_sha,
+    999,'2010-01-01'::timestamptz
+  from ff_private.ff_m4_result_observations p where p.id=p_primary
+  returning id into v_id;
+  return v_id;
+end;
+$test$;
+
+do $test$
+declare
+  p uuid;
+  m uuid;
+  c uuid;
+  x uuid;
+  k uuid;
+  v_cutoff integer;
+  v_manifest jsonb;
+  v_previous ff_private.ff_m4_result_candidate_settlements%rowtype;
+  v_blocked uuid;
+begin
+  select capture_id,id into c,p from ff_private.ff_m4_result_observations
+    where source_issuer='openfoot' order by observation_revision desc limit 1;
+  select id into m from ff_private.ff_m4_result_observations
+    where capture_id=c and source_issuer='matchtv' order by observation_revision desc limit 1;
+  v_cutoff := ff_private.ff_m4_current_evidence_revision(c);
+  v_manifest := pg_temp.a6_manual_manifest(p,m);
+  perform pg_temp.a6_reject(format(
+    'select pg_temp.a6_manual(%L,%L,%L,989876600)',p,m,
+    jsonb_set(v_manifest,'{providerClaims,0,bodySha256}',to_jsonb(repeat('f',64)))),
+    'M4 manual review provider manifest mismatch');
+  perform pg_temp.a6_reject(format(
+    'select pg_temp.a6_manual(%L,%L,%L,989876600)',p,m,
+    jsonb_set(v_manifest,'{manualFacts,season}',to_jsonb('invalid'::text))),
+    'M4 manual review identity or clock mismatch');
+  x := pg_temp.a6_manual(p,m,v_manifest,989876600);
+  if not exists (select 1 from ff_private.ff_m4_manual_result_reviews
+    where id=x and evidence_revision=v_cutoff+1
+      and imported_at>='2026-07-01'::timestamptz and not publisher_authenticated
+      and not scoring_authorized and not settlement_authorized) then
+    raise exception 'M4 shared manual cutoff or import clock failed';
+  end if;
+  perform pg_temp.a6_reject(format(
+    'select pg_temp.a6_manual(%L,%L,%L,989876601)',p,m,v_manifest),'23505');
+  perform pg_temp.a6_reject(format(
+    'select pg_temp.a6_manual(%L,%L,%L,989876602)',p,m,
+    jsonb_set(v_manifest,'{inspectedAt}',to_jsonb(clock_timestamp()))),'23505');
+  -- Existing automatic lineage cannot bypass the manual route.
+  select * into v_previous from ff_private.ff_m4_result_candidate_settlements
+    where capture_id=c order by revision desc limit 1;
+  perform pg_temp.a6_reject(format(
+    'select pg_temp.a6_candidate(%s,%L,%L,%L,%L,null,%L)',
+    v_previous.revision+1,v_previous.id,p,m,v_previous.official_observation_id,
+    v_previous.kdk_observation_id),'M4 manual evidence requires hybrid candidate review');
+  insert into ff_private.ff_m4_result_candidate_settlements (
+    capture_id,shadow_entry_id,revision,previous_settlement_id,state,blocking_reason,
+    manual_review_id)
+  values(c,v_previous.shadow_entry_id,v_previous.revision+1,v_previous.id,
+    'PRIVATE_RESULT_BLOCKED','REVIEW_REQUIRED',x) returning id into v_blocked;
+  if not exists (select 1 from ff_private.ff_m4_result_candidate_settlements
+    where id=v_blocked and evidence_cutoff_revision=v_cutoff+1 and manual_review_id=x) then
+    raise exception 'M4 blocked lineage did not consume shared manual cutoff';
+  end if;
+  k := pg_temp.a6_observe('matchtv','matchtv','matchtv:123456789',
+    'score_displayed_unverified','unknown',2,1,null,'manual-cutoff-next',989876603);
+  if not exists (select 1 from ff_private.ff_m4_result_observations
+    where id=k and observation_revision=v_cutoff+2)
+     or ff_private.ff_m4_current_evidence_revision(c)<>v_cutoff+2 then
+    raise exception 'M4 automatic append did not share manual evidence ordinal';
+  end if;
+  perform pg_temp.a6_reject(format(
+    'select pg_temp.a6_manual(%L,%L,%L,989876604)',p,m,v_manifest),
+    'M4 manual review lacks current provider pair');
+  perform pg_temp.a6_reject('update ff_private.ff_m4_manual_result_reviews set scoring_authorized=true',
+    'Source snapshot history is append-only');
+  perform pg_temp.a6_reject('delete from ff_private.ff_m4_manual_result_reviews',
+    'Source snapshot history is append-only');
+  perform pg_temp.a6_reject('truncate ff_private.ff_m4_manual_result_reviews cascade',
+    'Source snapshot history is append-only');
+end;
+$test$;
+
 rollback;
 
 select 1 / case when
   (select count(*) from ff_private.ff_m4_result_observations)=0
+  and (select count(*) from ff_private.ff_m4_manual_result_reviews)=0
   and (select count(*) from ff_private.ff_m4_result_candidate_settlements)=0
   and (select count(*) from ff_private.ff_m4_future_captures)=0
   and (select count(*) from ff_private.ff_m4_time_proofs)=0
