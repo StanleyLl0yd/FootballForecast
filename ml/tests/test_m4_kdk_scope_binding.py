@@ -1,6 +1,6 @@
 """Synthetic-only KDK scope claims; no actual RFS documents or requests."""
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hashlib import sha256
 from json import loads
 
@@ -14,9 +14,12 @@ from football_forecast.evaluation.m4_club_report_review import (
     RFS_KDK_ARCHIVE,
     RFS_ROUND15_KDK_AGENDA,
 )
+from football_forecast.evaluation.m4_kdk_issued_notice import NOTICE_DATE, NOTICE_URL
 from football_forecast.evaluation.m4_kdk_scope_binding import (
     AUDIENCE_PREFIX,
+    DATED_AUDIENCE_PREFIX,
     KdkDocumentClaim,
+    prepare_kdk_dated_scope_binding,
     prepare_kdk_scope_binding,
     verify_kdk_scope_receipt,
 )
@@ -272,3 +275,109 @@ def test_expired_scope_receipt_cannot_be_revived_by_old_caller_clock(receipt_key
     args, _, _ = signed_scope(receipt_key, age=601)
     with pytest.raises(DataError):
         verify_kdk_scope_receipt(**args)
+
+
+# A publisher's calendar date is not an independently established UTC issuance
+# instant. Only the already reviewed notice is admitted to the dated candidate.
+DATED_ORDER = replace(
+    ORDER, locator=NOTICE_URL, issued_at=None, published_date=NOTICE_DATE,
+)
+
+
+def bind_dated(docs=(ARCHIVE, NOTICE, DATED_ORDER), bodies=(BODY, AGENDA, DECISION),
+               **changes):
+    args = dict(
+        fixture=FIXTURE, scope_from=FIXTURE.kickoff_at,
+        scope_through=SCOPE, latest_evidence_at=LATEST, inspected_at=NOW,
+        documents=docs, bodies=bodies,
+    )
+    return prepare_kdk_dated_scope_binding(**(args | changes))
+
+
+def test_dated_scope_distinguishes_publication_date_and_observation_utc():
+    result = bind_dated()
+    assert result == bind_dated(
+        (DATED_ORDER, NOTICE, ARCHIVE), (DECISION, AGENDA, BODY),
+    )
+    manifest = loads(result.manifest_bytes)
+    assert manifest["schema"] == "ff-m4-kdk-scope-v2"
+    assert result.audience == DATED_AUDIENCE_PREFIX + result.manifest_sha256
+    assert result.manifest_sha256 == sha256(result.manifest_bytes).hexdigest()
+    entry = next(doc for doc in manifest["documents"] if doc["kind"] == "DECISION")
+    assert entry["publishedDate"] == "2026-11-26"
+    assert entry["issuedAt"] is None
+    assert entry["observedAt"] == NOW.isoformat(timespec="microseconds")
+    assert entry["bodySha256"] == sha256(DECISION).hexdigest()
+    assert result.classification == "PRIVATE_KDK_PENDING_REVIEW_REQUIRED"
+    for flag in (
+        "scope_complete", "github_digest_time_attested", "publisher_authenticated",
+        "kdk_clearance_attested", "played_final_attested", "settlement_authorized",
+        "scoring_authorized", "model_approved", "publication_authorized",
+        "holdout_2025_26_read",
+    ):
+        assert getattr(result, flag) is False
+
+
+def test_v1_schema_and_receipt_do_not_admit_date_only_metadata():
+    original = bind((ARCHIVE, NOTICE, ORDER), (BODY, AGENDA, DECISION))
+    manifest = loads(original.manifest_bytes)
+    assert manifest["schema"] == "ff-m4-kdk-scope-v1"
+    assert all("publishedDate" not in doc for doc in manifest["documents"])
+    assert original.audience.startswith(AUDIENCE_PREFIX)
+    with pytest.raises(DataError):
+        bind((ARCHIVE, NOTICE, DATED_ORDER), (BODY, AGENDA, DECISION))
+    version_two = bind_dated((ARCHIVE, NOTICE, ORDER), (BODY, AGENDA, DECISION))
+    assert version_two.manifest_sha256 != original.manifest_sha256
+    assert version_two.audience.startswith(DATED_AUDIENCE_PREFIX)
+
+
+@pytest.mark.parametrize("change", [
+    {"published_date": datetime(2026, 11, 26, tzinfo=UTC)},
+    {"published_date": date(2026, 11, 25)},
+    {"published_date": date(2026, 11, 27)},
+    {"published_date": "2026-11-26"},
+    {"issued_at": ORDER.issued_at},
+    {"locator": ORDER.locator},
+    {"fixture_key": "other"},
+    {"published_date": None},
+])
+def test_dated_scope_rejects_unreviewed_or_invented_date_metadata(change):
+    with pytest.raises(DataError):
+        bind_dated((ARCHIVE, NOTICE, replace(DATED_ORDER, **change)))
+
+
+def test_dated_scope_rejects_date_claim_on_archive_or_agenda():
+    for index in (0, 1):
+        docs = [ARCHIVE, NOTICE, DATED_ORDER]
+        docs[index] = replace(docs[index], published_date=NOTICE_DATE)
+        with pytest.raises(DataError):
+            bind_dated(tuple(docs))
+
+
+def test_dated_scope_rejects_future_publication_date():
+    clock = datetime(2026, 11, 25, 12, tzinfo=UTC)
+    with pytest.raises(DataError):
+        bind_dated(
+            tuple(replace(doc, observed_at=clock) for doc in (ARCHIVE, NOTICE, DATED_ORDER)),
+            scope_through=clock - timedelta(seconds=30),
+            latest_evidence_at=clock - timedelta(minutes=2),
+            inspected_at=clock,
+        )
+
+
+def test_dated_scope_rejects_body_substitution_and_retains_adverse_claim():
+    with pytest.raises(DataError):
+        bind_dated(bodies=(BODY, AGENDA, DECISION + b"!"))
+    result = bind_dated((ARCHIVE, NOTICE, replace(DATED_ORDER, disposition="ADVERSE")))
+    assert result.classification == "PRIVATE_KDK_ADVERSE_CLAIM_BLOCKED"
+    assert not result.kdk_clearance_attested
+
+
+def test_v1_receipt_rejects_dated_scope_claim(receipt_key):
+    args, _, _ = signed_scope(receipt_key, disposition="NO_ADVERSE_CLAIM")
+    docs = args["documents"]
+    dated_order = replace(
+        docs[2], locator=NOTICE_URL, issued_at=None, published_date=NOTICE_DATE,
+    )
+    with pytest.raises(DataError):
+        verify_kdk_scope_receipt(**(args | {"documents": (*docs[:2], dated_order)}))
