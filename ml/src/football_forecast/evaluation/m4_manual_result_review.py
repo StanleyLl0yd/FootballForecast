@@ -328,3 +328,48 @@ def assess_manual_result_review(
         ],
     }, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
     return ManualResultReview(fixture.fixture_key, state, manifest, sha256(manifest).hexdigest())
+
+
+def make_manual_review_template() -> dict:
+    """Blank all-cohort checklist, deliberately invalid until actually reviewed.
+
+    No real match scores, review clocks or clearance claims are prefilled.
+    A reviewer may delete any unreviewed row or witness rather than invent facts.
+    """
+    rows = []
+    for key, (slot, (home, away)) in sorted(_FIXTURES.items()):
+        routes = _routes(key)
+        sources = routes[0] if routes else {CLUB_REPORTS[key]}
+        documents = []
+        if key in PENDING_KDK_FIXTURES:
+            documents = [
+                {
+                    "locator": RFS_ROUND15_KDK_AGENDA, "kind": "AGENDA",
+                    "publishedDate": "2026-11-23", "disposition": "AMBIGUOUS",
+                },
+                {
+                    "locator": NOTICE_URL, "kind": "DECISION",
+                    "publishedDate": NOTICE_DATE.isoformat(), "disposition": "AMBIGUOUS",
+                },
+            ]
+        rows.append({
+            "fixtureKey": key, "season": "2026/27", "round": 15,
+            "kickoffAt": slot, "homeClub": home, "awayClub": away,
+            "publisherProvenance": "UNRESOLVED",
+            "witnesses": [
+                {
+                    "publisher": publisher, "locator": locator, "reviewedAt": None,
+                    "status": "UNKNOWN", "score": None, "events": [], "goals": [],
+                }
+                for publisher, locator in sorted(sources)
+            ],
+            "discipline": {
+                "scopeFrom": slot, "scopeThrough": None, "reviewedAt": None,
+                "archive": RFS_KDK_ARCHIVE, "appealArchive": RFS_APPEAL_ARCHIVE,
+                "coverage": "INCOMPLETE", "documents": documents,
+            },
+        })
+    return {
+        "schema": SCHEMA, "method": "MANUAL_DIRECT_REVIEW",
+        "reviewerConfirmed": False, "reviews": rows,
+    }

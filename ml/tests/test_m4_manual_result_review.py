@@ -18,6 +18,7 @@ from football_forecast.evaluation.m4_manual_result_review import (
     CANDIDATE,
     RFS_APPEAL_ARCHIVE,
     assess_manual_result_review,
+    make_manual_review_template,
     parse_manual_review_batch,
 )
 from football_forecast.evaluation.m4_postmatch_sources import MATCHTV_MATCH_IDS
@@ -198,3 +199,21 @@ def test_duplicate_oversized_unknown_or_forged_evidence_fields_refused():
     bad["discipline"]["documents"][1]["publishedDate"] = "2026-11-25"
     with pytest.raises(DataError):
         parse_manual_review_batch(_batch(bad), NOW)
+
+
+def test_template_covers_fixed_cohort_without_inventing_facts():
+    template = make_manual_review_template()
+    assert template == make_manual_review_template()
+    assert template["reviewerConfirmed"] is False
+    assert {row["fixtureKey"] for row in template["reviews"]} == set(MATCHTV_MATCH_IDS)
+    for row in template["reviews"]:
+        assert row["publisherProvenance"] == "UNRESOLVED"
+        assert all(w["score"] is None and w["reviewedAt"] is None
+                   and w["status"] == "UNKNOWN" for w in row["witnesses"])
+        assert row["discipline"]["coverage"] == "INCOMPLETE"
+        assert row["discipline"]["reviewedAt"] is None
+    with pytest.raises(DataError):
+        parse_manual_review_batch(dumps(template), NOW)
+    template["reviewerConfirmed"] = True
+    with pytest.raises(DataError):
+        parse_manual_review_batch(dumps(template), NOW)

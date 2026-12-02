@@ -104,3 +104,37 @@ review count, candidate count and forecast candidate/exclusion counts, never
 individual scores, record hashes, keys or tokens. Manual candidates are not
 settled or scored, including the two original ABSTAIN entries. No live run is
 authorized by code preparation alone.
+
+
+### Local review checklist and private submission
+
+Use a local trusted checkout of the released code, not a feature branch.
+Generate a deliberately incomplete checklist outside the public repository.
+In a Bash-compatible terminal:
+
+```bash
+python -m pip install -e ./ml
+umask 077
+python scripts/m4-manual-review.py template > "$HOME/ff-manual-review.json"
+# Review the pinned references manually and edit the private local file.
+python scripts/m4-manual-review.py validate < "$HOME/ff-manual-review.json"
+gh secret set M4_MANUAL_REVIEW_JSON --env m1-source-import \
+  --repo StanleyLl0yd/FootballForecast < "$HOME/ff-manual-review.json"
+```
+
+The blank checklist has all eight frozen fixture slots and known reference
+locators, but no real scores, review times or affirmative dispositions. A
+reviewer must fill actual facts from lawful direct review, including UTC
+timestamps in YYYY-MM-DDTHH:MM:SSZ, exact directed scores and counted running
+goals. Delete unreviewed fixture rows; never fill blank scores/times by guessing.
+Incomplete evidence can be represented by an empty witnesses list or null
+discipline; it remains excluded. Mark reviewerConfirmed only after actual
+review. Check both archive windows and any later decisions. Local validate
+checks only schema/identity, not match truth, completeness or eligibility.
+It does not print private rows. The CLI has no network or upload functionality.
+
+After the protected release, the owner can explicitly dispatch the above
+manual read-only mode. Review its aggregate exclusions, and delete the
+temporary environment secret when no longer needed. Keep the local file
+private; no public commit, comment or artifact. This is not a permanent
+immutable ledger or scoring authorization.
