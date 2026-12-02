@@ -241,17 +241,33 @@ WITH facts AS (
   select c.id as capture_id,p.id as p_id,m.id as m_id,p.code_sha,
     jsonb_build_object(
       'schema','ff-m4-manual-review-v1','method','MANUAL_DIRECT_REVIEW',
-      'classification','PRIVATE_MANUAL_WITNESS_INCOMPLETE',
+      'classification',case when :run=988800014 then 'PRIVATE_MANUAL_KDK_ADVERSE'
+        when :run in (988800013,988800015) then 'PRIVATE_MANUAL_RESULT_REVIEW_CANDIDATE'
+        else 'PRIVATE_MANUAL_WITNESS_INCOMPLETE' end,
       'sourceMatchId',t.source_match_id,'inspectedAt',clock_timestamp(),
       'manualFacts',jsonb_build_object('fixtureKey',c.fixture_key,'season',c.season,
         'round',15,'kickoffAt',c.kickoff_at,'homeClub',c.home_club_key,
-        'awayClub',c.away_club_key,'publisherProvenance','UNRESOLVED',
-        'witnesses','[]'::jsonb,'discipline',case when :run=988800007 then null
+        'awayClub',c.away_club_key,'publisherProvenance',case when :run>=988800013
+          then 'REVIEWED_INDEPENDENT' else 'UNRESOLVED' end,
+        'witnesses',case when :run>=988800013 then (
+          select jsonb_agg(jsonb_build_object('publisher',club,
+            'locator','https://synthetic.invalid/'||club,'reviewedAt',statement_timestamp(),
+            'status','PLAYED_FULL_TIME','score',array[2,1],
+            'events',jsonb_build_array('KICKOFF','HALF_TIME','SECOND_HALF','FULL_TIME'),
+            'goals',jsonb_build_array(jsonb_build_array(c.home_club_key,1,0),
+              jsonb_build_array(c.away_club_key,1,1),jsonb_build_array(c.home_club_key,2,1))) order by club)
+          from unnest(array[c.home_club_key,c.away_club_key]) as w(club))
+          else '[]'::jsonb end,
+        'discipline',case when :run=988800007 then null
           else jsonb_build_object('scopeFrom',c.kickoff_at,
             'scopeThrough',statement_timestamp(),'reviewedAt',statement_timestamp(),
             'archive','https://www.rfs.ru/archive?tags=16',
             'appealArchive','https://www.rfs.ru/archive?tags=22',
-            'coverage','INCOMPLETE','documents','[]'::jsonb) end),
+            'coverage',case when :run>=988800013 then 'COMPLETE_AS_OF_REVIEW' else 'INCOMPLETE' end,
+            'documents',case when :run=988800014 then jsonb_build_array(jsonb_build_object(
+              'locator','https://www.rfs.ru/news/999999999999','kind','DECISION',
+              'publishedDate',(statement_timestamp() at time zone 'UTC')::date,
+              'disposition','ADVERSE')) else '[]'::jsonb end) end),
       'providerClaims',jsonb_build_array(
         jsonb_build_object('issuer',p.source_issuer,'sourceFixtureRef',p.source_fixture_ref,
           'bodySha256',p.source_response_sha256,'observedAt',p.source_issued_at,
@@ -340,3 +356,67 @@ if manual a6-stale-manual 988800005 988800012 0 > "$work/stale-manual" 2>&1; the
 fi
 grep -q 'M4 manual review lacks current provider pair' "$work/stale-manual"
 echo 'PASS: cross-route serial ordinals, stale automatic candidate and stale manual provider refusal'
+
+# Structural positive hybrid path on the same entirely synthetic fixture.
+# No source authentication or settlement authority is granted.
+cat > "$work/hybrid.sql" <<'SQL'
+BEGIN;
+INSERT INTO ff_private.ff_m4_result_candidate_settlements (
+  capture_id,shadow_entry_id,primary_observation_id,corroboration_observation_id,
+  manual_review_id,revision,previous_settlement_id,home_goals,away_goals)
+SELECT m.capture_id,previous.shadow_entry_id,m.primary_observation_id,
+  m.corroboration_observation_id,m.id,previous.revision+1,previous.id,2,1
+FROM ff_private.ff_m4_manual_result_reviews m
+JOIN LATERAL (select * from ff_private.ff_m4_result_candidate_settlements c
+  where c.capture_id=m.capture_id order by revision desc limit 1) previous on true
+WHERE m.github_run_id=:manual_run;
+COMMIT;
+SQL
+hybrid() {
+  pg -v manual_run="$1" < "$work/hybrid.sql"
+}
+manual a6-hybrid-positive 988800011 988800013 0 >/dev/null
+hybrid 988800013 >/dev/null
+pg -At <<'SQL' | grep -qx 1
+select 1 / case when exists (
+  select 1 from ff_private.ff_m4_result_candidate_settlements c
+  join ff_private.ff_m4_manual_result_reviews m on m.id=c.manual_review_id
+  where c.revision=2 and c.evidence_cutoff_revision=12 and m.evidence_revision=12
+    and c.official_observation_id is null and c.kdk_observation_id is null
+    and not c.played_final_attested and not c.kdk_clearance_attested
+    and not c.scoring_authorized and not c.settlement_authorized
+) then 1 else 0 end;
+SQL
+# An adverse manual revision is inserted while a candidate tries old evidence.
+manual a6-hybrid-adverse 988800011 988800014 4 > "$work/hybrid-adverse" 2>&1 &
+child=$!
+await_hold a6-hybrid-adverse
+if hybrid 988800013 > "$work/hybrid-stale" 2>&1; then
+  echo 'FAIL: stale hybrid candidate committed'; exit 2
+fi
+finish_child
+grep -q 'M4 hybrid candidate lacks current manual/provider evidence' "$work/hybrid-stale"
+# A new positive manual declaration does not erase the earlier adverse facts.
+manual a6-hybrid-new-positive 988800011 988800015 0 >/dev/null
+if hybrid 988800015 > "$work/hybrid-prior-adverse" 2>&1; then
+  echo 'FAIL: prior adverse manual result cleared itself'; exit 2
+fi
+grep -q 'M4 hybrid prior adverse or contradictory evidence' "$work/hybrid-prior-adverse"
+pg <<'SQL'
+insert into ff_private.ff_m4_result_candidate_settlements (
+  capture_id,shadow_entry_id,manual_review_id,revision,previous_settlement_id,state,blocking_reason)
+select c.capture_id,c.shadow_entry_id,m.id,3,c.id,'PRIVATE_RESULT_BLOCKED','OFFICIAL_CHANGE'
+from ff_private.ff_m4_result_candidate_settlements c
+join ff_private.ff_m4_manual_result_reviews m on m.capture_id=c.capture_id
+where c.revision=2 and m.github_run_id=988800014;
+SQL
+pg -At <<'SQL' | grep -qx 1
+select 1 / case when
+  (select count(*) from ff_private.ff_m4_result_candidate_settlements)=3
+  and exists (select 1 from ff_private.ff_m4_result_candidate_settlements c
+    where c.revision=3 and c.evidence_cutoff_revision=14
+      and c.state='PRIVATE_RESULT_BLOCKED' and c.home_goals is null
+      and not c.scoring_authorized and not c.settlement_authorized)
+then 1 else 0 end;
+SQL
+echo 'PASS: synthetic hybrid admission, stale adverse race and fail-closed revision lineage'

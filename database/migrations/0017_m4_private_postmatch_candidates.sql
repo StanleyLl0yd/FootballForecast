@@ -412,8 +412,10 @@ create table ff_private.ff_m4_result_candidate_settlements (
   check (
     (state='PRIVATE_RESULT_CANDIDATE_UNATTESTED' and blocking_reason is null and
      primary_observation_id is not null and corroboration_observation_id is not null and
-     official_observation_id is not null and kdk_observation_id is not null and
-     home_goals is not null and away_goals is not null)
+     home_goals is not null and away_goals is not null and (
+       (manual_review_id is null and official_observation_id is not null and kdk_observation_id is not null)
+       or (manual_review_id is not null and official_observation_id is null
+         and second_official_observation_id is null and kdk_observation_id is null)))
     or
     (state='PRIVATE_RESULT_BLOCKED' and blocking_reason is not null and
      home_goals is null and away_goals is null)
@@ -768,6 +770,18 @@ declare
   v_now timestamptz;
   v_context jsonb;
   v_peer_context jsonb;
+  v_manual ff_private.ff_m4_manual_result_reviews%rowtype;
+  v_manual_facts jsonb;
+  v_manual_discipline jsonb;
+  v_manual_witness jsonb;
+  v_manual_goal jsonb;
+  v_manual_doc jsonb;
+  v_manual_goals jsonb;
+  v_manual_home integer;
+  v_manual_away integer;
+  v_manual_publishers text[] := array[]::text[];
+  v_manual_locators text[] := array[]::text[];
+  v_manual_known_pending boolean;
 begin
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'M4 result evidence requires read committed';
@@ -818,21 +832,146 @@ begin
                 v_previous.state='PRIVATE_RESULT_BLOCKED')))) then
     raise exception 'M4 result revision lineage invalid';
   end if;
-  if new.manual_review_id is not null and not exists (
-    select 1 from ff_private.ff_m4_manual_result_reviews m
-    where m.id=new.manual_review_id and m.capture_id=new.capture_id) then
+  select * into v_manual from ff_private.ff_m4_manual_result_reviews
+    where id=new.manual_review_id;
+  if new.manual_review_id is not null and v_manual.capture_id is distinct from new.capture_id then
     raise exception 'M4 manual review capture mismatch';
   end if;
-  -- Fail closed until separately reviewed hybrid admission is implemented.
-  if new.state<>'PRIVATE_RESULT_BLOCKED' and
-      (new.manual_review_id is not null or exists (
-        select 1 from ff_private.ff_m4_manual_result_reviews m
-        where m.capture_id=new.capture_id)) then
+  -- A manual record, even incomplete or adverse, precludes routing around it
+  -- via the older automatic-only admission path.
+  if new.state<>'PRIVATE_RESULT_BLOCKED' and new.manual_review_id is null and exists (
+    select 1 from ff_private.ff_m4_manual_result_reviews m where m.capture_id=new.capture_id) then
     raise exception 'M4 manual evidence requires hybrid candidate review';
   end if;
   -- A blocked revision is not a result: no score and no authority. It may
   -- preserve missing/contradictory evidence or a superseded FORECAST.
   if new.state='PRIVATE_RESULT_BLOCKED' then return new; end if;
+  if new.manual_review_id is not null then
+    -- Exact current manual route, not a forged automatic official observation.
+    -- The protected caller must additionally validate the canonical bytes,
+    -- exact allowlisted publisher locators, actor and actual provider receipts.
+    if new.state is distinct from 'PRIVATE_RESULT_CANDIDATE_UNATTESTED'
+       or v_manual.classification is distinct from 'PRIVATE_MANUAL_RESULT_REVIEW_CANDIDATE'
+       or v_manual.evidence_revision<>new.evidence_cutoff_revision
+       or v_manual.primary_observation_id is distinct from new.primary_observation_id
+       or v_manual.corroboration_observation_id is distinct from new.corroboration_observation_id
+       or v_primary.id is null or v_other.id is null
+       or new.official_observation_id is not null or new.second_official_observation_id is not null
+       or new.kdk_observation_id is not null
+       or new.home_goals is distinct from v_primary.home_goals
+       or new.away_goals is distinct from v_primary.away_goals
+       or new.home_goals is distinct from v_other.home_goals
+       or new.away_goals is distinct from v_other.away_goals
+       or v_manual.imported_at<v_now-interval '20 minutes'
+       or v_primary.source_issued_at<v_now-interval '20 minutes'
+       or v_other.source_issued_at<v_now-interval '20 minutes'
+       or v_manual.scope_through is null or v_manual.scope_through<v_now-interval '24 hours'
+       or exists (select 1 from ff_private.ff_m4_shadow_entries e
+         where e.fixture_key=v_cap.fixture_key and e.model_id=v_entry.model_id
+           and e.revision>v_entry.revision) then
+      raise exception 'M4 hybrid candidate lacks current manual/provider evidence';
+    end if;
+    v_manual_facts := convert_from(v_manual.manifest_bytes,'UTF8')::jsonb->'manualFacts';
+    v_manual_discipline := v_manual_facts->'discipline';
+    if v_manual_facts->>'publisherProvenance' is distinct from 'REVIEWED_INDEPENDENT'
+       or jsonb_array_length(v_manual_facts->'witnesses') not between 1 and 2
+       or v_manual_discipline->>'coverage' is distinct from 'COMPLETE_AS_OF_REVIEW' then
+      raise exception 'M4 hybrid witness or discipline incomplete';
+    end if;
+    for v_manual_witness in select value from jsonb_array_elements(v_manual_facts->'witnesses') loop
+      if v_manual_witness->>'status' is distinct from 'PLAYED_FULL_TIME'
+         or v_manual_witness->'events' is distinct from
+           jsonb_build_array('KICKOFF','HALF_TIME','SECOND_HALF','FULL_TIME')
+         or v_manual_witness->'score' is distinct from to_jsonb(array[new.home_goals,new.away_goals])
+         or (v_manual_witness->>'reviewedAt')::timestamptz>v_manual.scope_through
+         or (v_manual_goals is not null and v_manual_goals is distinct from v_manual_witness->'goals') then
+        raise exception 'M4 hybrid full-time witness contradiction';
+      end if;
+      v_manual_home := 0;
+      v_manual_away := 0;
+      for v_manual_goal in select value from jsonb_array_elements(v_manual_witness->'goals') loop
+        if v_manual_goal->>0=v_primary.home_club_key then v_manual_home:=v_manual_home+1;
+        elsif v_manual_goal->>0=v_primary.away_club_key then v_manual_away:=v_manual_away+1;
+        else raise exception 'M4 hybrid counted-goal contradiction'; end if;
+        if v_manual_goal->1 is distinct from to_jsonb(v_manual_home)
+           or v_manual_goal->2 is distinct from to_jsonb(v_manual_away) then
+          raise exception 'M4 hybrid counted-goal contradiction';
+        end if;
+      end loop;
+      if v_manual_home<>new.home_goals or v_manual_away<>new.away_goals then
+        raise exception 'M4 hybrid counted-goal contradiction';
+      end if;
+      v_manual_goals := v_manual_witness->'goals';
+      v_manual_publishers := array_append(v_manual_publishers,v_manual_witness->>'publisher');
+      v_manual_locators := array_append(v_manual_locators,v_manual_witness->>'locator');
+    end loop;
+    if not (
+      (cardinality(v_manual_publishers)=2
+        and v_primary.home_club_key=any(v_manual_publishers)
+        and v_primary.away_club_key=any(v_manual_publishers)
+        and v_manual_locators[1]<>v_manual_locators[2])
+      or (cardinality(v_manual_publishers)=1
+        and v_cap.fixture_key='rpl-2026-27-r15-20261122-1330'
+        and v_manual_publishers[1]='rpl_protocol:114'
+        and v_manual_locators[1]='https://dinamo-mx.ru/wp-content/uploads/2026/11/rpl_2026-2027_md15_dmh-spa_fr_ru.pdf')) then
+      raise exception 'M4 hybrid independent witness route mismatch';
+    end if;
+    v_manual_known_pending := v_cap.fixture_key in (
+      'rpl-2026-27-r15-20261121-1000','rpl-2026-27-r15-20261121-1215',
+      'rpl-2026-27-r15-20261121-1645','rpl-2026-27-r15-20261122-1100');
+    if (select count(distinct value->>'locator')
+          from jsonb_array_elements(v_manual_discipline->'documents'))
+          <>jsonb_array_length(v_manual_discipline->'documents') then
+      raise exception 'M4 hybrid duplicate discipline documents';
+    end if;
+    for v_manual_doc in select value from jsonb_array_elements(v_manual_discipline->'documents') loop
+      if v_manual_doc->>'disposition' in ('PENDING','ADVERSE','AMBIGUOUS')
+         or (v_manual_doc->>'kind'='AGENDA' and v_manual_doc->>'disposition'
+             not in ('HEARING_ANNOUNCED','UNRELATED'))
+         or (v_manual_doc->>'disposition'='HEARING_ANNOUNCED' and (
+             v_manual_doc->>'kind'<>'AGENDA' or not v_manual_known_pending
+             or v_manual_doc->>'locator'<>'https://www.rfs.ru/news/225644'))
+         or (v_manual_doc->>'locator'='https://www.rfs.ru/news/225644' and (
+             v_manual_doc->>'kind'<>'AGENDA' or v_manual_doc->>'publishedDate'<>'2026-11-23'))
+         or (v_manual_doc->>'locator'='https://www.rfs.ru/news/225665' and (
+             v_manual_doc->>'kind'<>'DECISION' or v_manual_doc->>'publishedDate'<>'2026-11-26')) then
+        raise exception 'M4 hybrid discipline unresolved';
+      end if;
+    end loop;
+    if v_manual_known_pending and (
+      not (v_manual_discipline->'documents' @> jsonb_build_array(jsonb_build_object(
+        'locator','https://www.rfs.ru/news/225644','kind','AGENDA','disposition','HEARING_ANNOUNCED')))
+      or not (v_manual_discipline->'documents' @> jsonb_build_array(jsonb_build_object(
+        'locator','https://www.rfs.ru/news/225665','kind','DECISION','disposition','SANCTIONS_ONLY')))) then
+      raise exception 'M4 hybrid issued decision required';
+    end if;
+    -- Conservative v1: no clearing past adverse/contradictory claims by
+    -- changing route. Prior unresolved automatic KDK records also require a
+    -- separately reviewed resolution mechanism; fresh manual scope is not it.
+    if exists (select 1 from ff_private.ff_m4_result_observations o
+      where o.capture_id=new.capture_id and (
+        (o.home_goals is not null and (o.home_goals<>new.home_goals or o.away_goals<>new.away_goals))
+        or (o.source_issuer in ('official_club','rpl_protocol') and (
+          o.status<>'on_field_full_time_claim' or o.counted_goal_clubs is distinct from
+            array(select value->>0 from jsonb_array_elements(v_manual_goals))))
+        or (o.source_issuer='rfs_kdk' and (
+          o.status<>'kdk_reviewed_no_adverse_claim' or o.kdk_scope_through>v_manual.scope_through))))
+      or exists (select 1 from ff_private.ff_m4_manual_result_reviews prior
+        where prior.capture_id=new.capture_id and prior.evidence_revision<v_manual.evidence_revision
+          and (prior.classification in ('PRIVATE_MANUAL_WITNESS_CONTRADICTORY','PRIVATE_MANUAL_KDK_ADVERSE')
+          or exists (select 1 from jsonb_array_elements(
+              convert_from(prior.manifest_bytes,'UTF8')::jsonb#>'{manualFacts,witnesses}') w(value)
+            where w.value->>'status' in ('AWARDED','ABANDONED','REVISED')
+              or w.value->'score' is distinct from to_jsonb(array[new.home_goals,new.away_goals])
+              or (w.value->>'status'='PLAYED_FULL_TIME'
+                and w.value->'goals' is distinct from v_manual_goals))
+          or exists (select 1 from jsonb_array_elements(coalesce(
+              convert_from(prior.manifest_bytes,'UTF8')::jsonb#>'{manualFacts,discipline,documents}',
+              '[]'::jsonb)) d(value) where d.value->>'disposition'='ADVERSE'))) then
+      raise exception 'M4 hybrid prior adverse or contradictory evidence';
+    end if;
+    return new;
+  end if;
   if new.state is distinct from 'PRIVATE_RESULT_CANDIDATE_UNATTESTED'
      or v_primary.id is null or v_other.id is null or v_official.id is null or v_kdk.id is null
      or v_official.status is distinct from 'on_field_full_time_claim'
