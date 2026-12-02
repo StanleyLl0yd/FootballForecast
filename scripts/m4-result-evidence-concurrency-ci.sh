@@ -24,6 +24,7 @@ select 1 / case when
   and (select count(*) from ff_private.ff_m4_shadow_entries)=1
   and (select count(*) from ff_private.ff_m4_time_proofs)=0
   and (select count(*) from ff_private.ff_m4_result_observations)=0
+  and (select count(*) from ff_private.ff_m4_manual_result_reviews)=0
   and (select count(*) from ff_private.ff_m4_result_candidate_settlements)=0
 then 1 else 0 end;
 SQL
@@ -232,3 +233,110 @@ select 1 / case when
 then 1 else 0 end;
 SQL
 echo 'PASS: parallel A6 observations, stale candidate refusal and no revision fork'
+
+# Shared manual/automatic cutoff tests. Synthetic incomplete facts only.
+cat > "$work/manual.sql" <<'SQL'
+BEGIN;
+WITH facts AS (
+  select c.id as capture_id,p.id as p_id,m.id as m_id,p.code_sha,
+    jsonb_build_object(
+      'schema','ff-m4-manual-review-v1','method','MANUAL_DIRECT_REVIEW',
+      'classification','PRIVATE_MANUAL_WITNESS_INCOMPLETE',
+      'sourceMatchId',t.source_match_id,'inspectedAt',clock_timestamp(),
+      'manualFacts',jsonb_build_object('fixtureKey',c.fixture_key,'season',c.season,
+        'round',15,'kickoffAt',c.kickoff_at,'homeClub',c.home_club_key,
+        'awayClub',c.away_club_key,'publisherProvenance','UNRESOLVED',
+        'witnesses','[]'::jsonb,'discipline',case when :run=988800007 then null
+          else jsonb_build_object('scopeFrom',c.kickoff_at,
+            'scopeThrough',statement_timestamp(),'reviewedAt',statement_timestamp(),
+            'archive','https://www.rfs.ru/archive?tags=16',
+            'appealArchive','https://www.rfs.ru/archive?tags=22',
+            'coverage','INCOMPLETE','documents','[]'::jsonb) end),
+      'providerClaims',jsonb_build_array(
+        jsonb_build_object('issuer',p.source_issuer,'sourceFixtureRef',p.source_fixture_ref,
+          'bodySha256',p.source_response_sha256,'observedAt',p.source_issued_at,
+          'status',p.status,'resultKind',p.result_kind,'score',array[p.home_goals,p.away_goals]),
+        jsonb_build_object('issuer',m.source_issuer,'sourceFixtureRef',m.source_fixture_ref,
+          'bodySha256',m.source_response_sha256,'observedAt',m.source_issued_at,
+          'status',m.status,'resultKind',m.result_kind,'score',array[m.home_goals,m.away_goals]))) as manifest
+  from ff_private.ff_m4_result_observations p
+  join ff_private.ff_m4_result_observations m on m.capture_id=p.capture_id
+  join ff_private.ff_m4_future_captures c on c.id=p.capture_id
+  join ff_private.ff_m4_time_proofs t on t.capture_id=c.id
+  where p.github_run_id=:p_run and m.github_run_id=988800002
+)
+insert into ff_private.ff_m4_manual_result_reviews (
+  capture_id,primary_observation_id,corroboration_observation_id,manifest_bytes,
+  manifest_sha256,classification,import_actor,import_actor_id,github_run_id,
+  github_run_attempt,code_sha)
+select capture_id,p_id,m_id,convert_to(manifest::text,'UTF8'),
+  encode(sha256(convert_to(manifest::text,'UTF8')),'hex'),
+  manifest->>'classification','StanleyLl0yd',131160519,:run,1,code_sha
+from facts;
+SELECT pg_sleep(:hold);
+COMMIT;
+SQL
+manual() {
+  docker exec -i -e PGAPPNAME="$1" "$container" \
+    psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres \
+    -v p_run="$2" -v run="$3" -v hold="$4" < "$work/manual.sql"
+}
+# A manual append holding the lock must invalidate a racing automatic candidate.
+manual a6-manual-first 988800005 988800007 4 > "$work/manual-first" 2>&1 &
+child=$!
+await_hold a6-manual-first
+if pg > "$work/manual-race-candidate" 2>&1 <<'SQL'
+insert into ff_private.ff_m4_result_candidate_settlements (
+  capture_id,shadow_entry_id,primary_observation_id,corroboration_observation_id,
+  official_observation_id,kdk_observation_id,revision,previous_settlement_id,
+  home_goals,away_goals)
+select capture_id,shadow_entry_id,primary_observation_id,corroboration_observation_id,
+  official_observation_id,kdk_observation_id,2,id,home_goals,away_goals
+from ff_private.ff_m4_result_candidate_settlements where revision=1;
+SQL
+then
+  echo 'FAIL: automatic candidate bypassed concurrent manual evidence'; exit 2
+fi
+finish_child
+grep -q 'M4 manual evidence requires hybrid candidate review' "$work/manual-race-candidate"
+pg -At <<'SQL' | grep -qx 1
+select 1 / case when
+  exists (select 1 from ff_private.ff_m4_manual_result_reviews
+    where github_run_id=988800007 and evidence_revision=7)
+  and (select count(*) from ff_private.ff_m4_result_candidate_settlements)=1
+  and exists (select 1 from ff_private.ff_m4_result_candidate_settlements c
+    where c.evidence_cutoff_revision=6
+    and ff_private.ff_m4_current_evidence_revision(c.capture_id)=7)
+then 1 else 0 end;
+SQL
+# Automatic first, then manual; unrelated KDK append doesn't change provider IDs.
+observe a6-auto-before-manual rfs_kdk rfs scope-synthetic k3 988800008 4 > "$work/auto-before-manual" 2>&1 &
+child=$!
+await_hold a6-auto-before-manual
+manual a6-manual-second 988800005 988800009 0 > "$work/manual-second" 2>&1
+finish_child
+# Manual first, then a different automatic source; both must commit.
+manual a6-manual-third 988800005 988800010 4 > "$work/manual-third" 2>&1 &
+child=$!
+await_hold a6-manual-third
+observe a6-auto-after-manual openfoot openfoot match-synthetic-a6 p3 988800011 0 > "$work/auto-after-manual" 2>&1
+finish_child
+pg -At <<'SQL' | grep -qx 1
+select 1 / case when
+  exists (select 1 from ff_private.ff_m4_result_observations
+    where github_run_id=988800008 and observation_revision=8)
+  and exists (select 1 from ff_private.ff_m4_manual_result_reviews
+    where github_run_id=988800009 and evidence_revision=9)
+  and exists (select 1 from ff_private.ff_m4_manual_result_reviews
+    where github_run_id=988800010 and evidence_revision=10)
+  and exists (select 1 from ff_private.ff_m4_result_observations
+    where github_run_id=988800011 and observation_revision=11)
+  and (select count(*) from ff_private.ff_m4_manual_result_reviews)=3
+  and (select count(*) from ff_private.ff_m4_result_observations)=8
+then 1 else 0 end;
+SQL
+if manual a6-stale-manual 988800005 988800012 0 > "$work/stale-manual" 2>&1; then
+  echo 'FAIL: manual review accepted superseded provider link'; exit 2
+fi
+grep -q 'M4 manual review lacks current provider pair' "$work/stale-manual"
+echo 'PASS: cross-route serial ordinals, stale automatic candidate and stale manual provider refusal'

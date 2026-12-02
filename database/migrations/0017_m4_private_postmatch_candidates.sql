@@ -196,6 +196,8 @@ declare
   v_facts jsonb;
   v_discipline jsonb;
   v_claim jsonb;
+  v_doc jsonb;
+  v_goal jsonb;
   v_index integer;
   v_observed timestamptz;
   v_reviewed timestamptz;
@@ -278,9 +280,47 @@ begin
       raise exception 'M4 manual review provider manifest mismatch';
     end if;
   end loop;
+  -- Bounded structured facts only; no extra fields for prose, raw bytes or JWTs.
+  for v_claim in select value from jsonb_array_elements(v_facts->'witnesses') loop
+    v_reviewed := (v_claim->>'reviewedAt')::timestamptz;
+    if jsonb_typeof(v_claim) is distinct from 'object'
+       or (select count(*) from jsonb_object_keys(v_claim))<>7
+       or (v_claim->>'publisher' ~ '^[a-z0-9_:-]{2,160}$') is distinct from true
+       or (v_claim->>'locator' ~ '^https://[A-Za-z0-9.-]+/[^[:space:]#]+$') is distinct from true
+       or length(v_claim->>'locator')>2048
+       or v_reviewed is null or v_reviewed<v_cap.kickoff_at+interval '90 minutes'
+       or v_reviewed>new.inspected_at
+       or (v_claim->>'status' in ('PLAYED_FULL_TIME','UNKNOWN','AWARDED','ABANDONED','REVISED'))
+         is distinct from true
+       or jsonb_typeof(v_claim->'score') is distinct from 'array'
+       or jsonb_array_length(v_claim->'score')<>2
+       or exists (select 1 from jsonb_array_elements(v_claim->'score') s(value)
+          where jsonb_typeof(s.value) is distinct from 'number'
+             or (s.value::text ~ '^([0-9]|1[0-9]|20)$') is distinct from true)
+       or jsonb_typeof(v_claim->'events') is distinct from 'array'
+       or jsonb_array_length(v_claim->'events')>4
+       or exists (select 1 from jsonb_array_elements(v_claim->'events') e(value)
+          where e.value not in ('"KICKOFF"'::jsonb,'"HALF_TIME"'::jsonb,
+            '"SECOND_HALF"'::jsonb,'"FULL_TIME"'::jsonb))
+       or jsonb_typeof(v_claim->'goals') is distinct from 'array'
+       or jsonb_array_length(v_claim->'goals')>40 then
+      raise exception 'M4 manual review witness shape mismatch';
+    end if;
+    for v_goal in select value from jsonb_array_elements(v_claim->'goals') loop
+      if jsonb_typeof(v_goal) is distinct from 'array' or jsonb_array_length(v_goal)<>3
+         or (v_goal->>0 in (v_cap.home_club_key,v_cap.away_club_key)) is distinct from true
+         or jsonb_typeof(v_goal->1) is distinct from 'number'
+         or jsonb_typeof(v_goal->2) is distinct from 'number'
+         or (v_goal->>1 ~ '^([0-9]|1[0-9]|20)$') is distinct from true
+         or (v_goal->>2 ~ '^([0-9]|1[0-9]|20)$') is distinct from true then
+        raise exception 'M4 manual review goal shape mismatch';
+      end if;
+    end loop;
+  end loop;
   if v_discipline is distinct from 'null'::jsonb then
     v_reviewed := (v_discipline->>'reviewedAt')::timestamptz;
     if jsonb_typeof(v_discipline) is distinct from 'object'
+       or (select count(*) from jsonb_object_keys(v_discipline))<>7
        or (v_discipline->>'scopeFrom')::timestamptz is distinct from v_cap.kickoff_at
        or new.scope_through is null or new.scope_through<v_cap.kickoff_at
        or v_reviewed is null or v_reviewed<new.scope_through
@@ -293,6 +333,19 @@ begin
        or jsonb_array_length(v_discipline->'documents')>32 then
       raise exception 'M4 manual review discipline scope mismatch';
     end if;
+    for v_doc in select value from jsonb_array_elements(v_discipline->'documents') loop
+      if jsonb_typeof(v_doc) is distinct from 'object'
+         or (select count(*) from jsonb_object_keys(v_doc))<>4
+         or (v_doc->>'locator' ~ '^https://www[.]rfs[.]ru/news/[0-9]{1,12}$') is distinct from true
+         or (v_doc->>'kind' in ('AGENDA','DECISION','APPEAL')) is distinct from true
+         or (v_doc->>'publishedDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$') is distinct from true
+         or (v_doc->>'publishedDate')::date < (v_cap.kickoff_at at time zone 'UTC')::date
+         or (v_doc->>'publishedDate')::date > (new.scope_through at time zone 'UTC')::date
+         or (v_doc->>'disposition' in ('HEARING_ANNOUNCED','SANCTIONS_ONLY','NO_RESULT_CHANGE',
+             'UNRELATED','PENDING','ADVERSE','AMBIGUOUS')) is distinct from true then
+        raise exception 'M4 manual review discipline document mismatch';
+      end if;
+    end loop;
   end if;
   if new.classification='PRIVATE_MANUAL_RESULT_REVIEW_CANDIDATE' and (
       new.scope_through is null or new.scope_through<new.inspected_at-interval '24 hours'
