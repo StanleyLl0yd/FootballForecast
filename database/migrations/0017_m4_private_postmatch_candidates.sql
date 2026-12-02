@@ -133,6 +133,199 @@ create table ff_private.ff_m4_result_observations (
 create index ff_m4_result_observation_capture_idx
   on ff_private.ff_m4_result_observations(capture_id,recorded_at);
 
+-- Independent trust domain: the digest covers manual structured facts only.
+-- Neither the owner identity claim nor the manifest proves publisher content.
+create table ff_private.ff_m4_manual_result_reviews (
+  id uuid primary key default gen_random_uuid(),
+  capture_id uuid not null references ff_private.ff_m4_future_captures(id),
+  evidence_revision integer not null check (evidence_revision>0),
+  primary_observation_id uuid not null references ff_private.ff_m4_result_observations(id),
+  corroboration_observation_id uuid not null references ff_private.ff_m4_result_observations(id),
+  manifest_bytes bytea not null check (octet_length(manifest_bytes) between 2 and 32768),
+  manifest_sha256 text not null check (manifest_sha256=encode(sha256(manifest_bytes),'hex')),
+  facts_replay_sha256 text not null check (facts_replay_sha256 ~ '^[a-f0-9]{64}$'),
+  classification text not null check (classification in (
+    'PRIVATE_MANUAL_RESULT_REVIEW_CANDIDATE',
+    'PRIVATE_MANUAL_WITNESS_INCOMPLETE','PRIVATE_MANUAL_PLAY_UNRESOLVED',
+    'PRIVATE_MANUAL_WITNESS_CONTRADICTORY','PRIVATE_MANUAL_KDK_UNRESOLVED',
+    'PRIVATE_MANUAL_KDK_ADVERSE','PRIVATE_MANUAL_KDK_STALE')),
+  inspected_at timestamptz not null,
+  scope_through timestamptz,
+  imported_at timestamptz not null default clock_timestamp(),
+  import_actor text not null check (import_actor='StanleyLl0yd'),
+  import_actor_id bigint not null check (import_actor_id=131160519),
+  github_run_id bigint not null check (github_run_id>0),
+  github_run_attempt integer not null check (github_run_attempt>0),
+  code_sha text not null check (code_sha ~ '^[a-f0-9]{40}$'),
+  publisher_authenticated boolean not null default false check (not publisher_authenticated),
+  github_digest_time_attested boolean not null default false check (not github_digest_time_attested),
+  played_final_attested boolean not null default false check (not played_final_attested),
+  kdk_clearance_attested boolean not null default false check (not kdk_clearance_attested),
+  settlement_authorized boolean not null default false check (not settlement_authorized),
+  scoring_authorized boolean not null default false check (not scoring_authorized),
+  model_approved boolean not null default false check (not model_approved),
+  publication_allowed boolean not null default false check (not publication_allowed),
+  holdout_2025_26_read boolean not null default false check (not holdout_2025_26_read),
+  unique (capture_id,evidence_revision),
+  unique (capture_id,manifest_sha256),
+  unique (capture_id,facts_replay_sha256),
+  unique (capture_id,github_run_id,github_run_attempt),
+  check (primary_observation_id<>corroboration_observation_id)
+);
+
+-- Used only under the capture-row lock in READ COMMITTED; a volatile query
+-- sees both routes' committed predecessors, not a stale outer snapshot.
+create function ff_private.ff_m4_current_evidence_revision(p_capture uuid)
+returns integer language sql volatile set search_path = '' as $m4$
+  select greatest(
+    coalesce((select max(observation_revision)
+      from ff_private.ff_m4_result_observations where capture_id=p_capture),0),
+    coalesce((select max(evidence_revision)
+      from ff_private.ff_m4_manual_result_reviews where capture_id=p_capture),0))
+$m4$;
+
+create function ff_private.ff_m4_manual_review_insert_guard()
+returns trigger language plpgsql set search_path = '' as $m4$
+declare
+  v_cap record;
+  v_proof record;
+  v_primary ff_private.ff_m4_result_observations%rowtype;
+  v_other ff_private.ff_m4_result_observations%rowtype;
+  v_observation ff_private.ff_m4_result_observations%rowtype;
+  v_manifest jsonb;
+  v_facts jsonb;
+  v_discipline jsonb;
+  v_claim jsonb;
+  v_index integer;
+  v_observed timestamptz;
+  v_reviewed timestamptz;
+begin
+  if current_setting('transaction_isolation') <> 'read committed' then
+    raise exception 'M4 result evidence requires read committed';
+  end if;
+  select fixture_key,competition,season,kickoff_at,home_club_key,away_club_key,captured_at
+    into v_cap from ff_private.ff_m4_future_captures where id=new.capture_id for update;
+  select source_match_id,committed_at into v_proof
+    from ff_private.ff_m4_time_proofs where capture_id=new.capture_id for share;
+  new.imported_at := clock_timestamp();
+  v_manifest := convert_from(new.manifest_bytes,'UTF8')::jsonb;
+  v_facts := v_manifest->'manualFacts';
+  v_discipline := v_facts->'discipline';
+  new.inspected_at := (v_manifest->>'inspectedAt')::timestamptz;
+  new.scope_through := (v_discipline->>'scopeThrough')::timestamptz;
+  new.facts_replay_sha256 := encode(sha256(convert_to(v_facts::text,'UTF8')),'hex');
+  if v_cap.fixture_key is null or v_proof.source_match_id is null
+     or v_cap.competition<>'RPL' or v_cap.season<>'2026/27'
+     or v_cap.captured_at>=v_cap.kickoff_at-interval '15 minutes'
+     or v_proof.committed_at>=v_cap.kickoff_at-interval '15 minutes'
+     or jsonb_typeof(v_manifest) is distinct from 'object'
+     or (select count(*) from jsonb_object_keys(v_manifest))<>6
+     or v_manifest->>'schema' is distinct from 'ff-m4-manual-review-v1'
+     or v_manifest->>'method' is distinct from 'MANUAL_DIRECT_REVIEW'
+     or v_manifest->>'classification' is distinct from new.classification
+     or v_manifest->>'sourceMatchId' is distinct from v_proof.source_match_id
+     or (v_facts @> jsonb_build_object('fixtureKey',v_cap.fixture_key,
+       'season','2026/27','round',15,'homeClub',v_cap.home_club_key,
+       'awayClub',v_cap.away_club_key)) is distinct from true
+     or jsonb_typeof(v_facts) is distinct from 'object'
+     or (select count(*) from jsonb_object_keys(v_facts))<>9
+     or (v_facts->>'kickoffAt')::timestamptz is distinct from v_cap.kickoff_at
+     or (v_facts->>'publisherProvenance' in ('REVIEWED_INDEPENDENT','UNRESOLVED'))
+       is distinct from true
+     or jsonb_typeof(v_facts->'witnesses') is distinct from 'array'
+     or jsonb_array_length(v_facts->'witnesses')>2
+     or not (v_facts ? 'discipline')
+     or new.inspected_at is null or new.inspected_at<v_cap.kickoff_at+interval '90 minutes'
+     or new.inspected_at>new.imported_at or new.inspected_at<new.imported_at-interval '20 minutes'
+     or jsonb_typeof(v_manifest->'providerClaims') is distinct from 'array'
+     or jsonb_array_length(v_manifest->'providerClaims')<>2 then
+    raise exception 'M4 manual review identity or clock mismatch';
+  end if;
+  select * into v_primary from ff_private.ff_m4_result_observations where id=new.primary_observation_id;
+  select * into v_other from ff_private.ff_m4_result_observations where id=new.corroboration_observation_id;
+  if v_primary.capture_id is distinct from new.capture_id
+     or v_other.capture_id is distinct from new.capture_id
+     or v_primary.source_issuer is distinct from 'openfoot'
+     or v_other.source_issuer is distinct from 'matchtv'
+     or v_primary.source_response_sha256=v_other.source_response_sha256
+     or v_primary.home_goals is distinct from v_other.home_goals
+     or v_primary.away_goals is distinct from v_other.away_goals
+     or v_primary.source_issued_at<new.imported_at-interval '20 minutes'
+     or v_other.source_issued_at<new.imported_at-interval '20 minutes'
+     or v_primary.code_sha is distinct from new.code_sha
+     or v_other.code_sha is distinct from new.code_sha
+     or exists (select 1 from ff_private.ff_m4_result_observations o
+       where o.capture_id=new.capture_id and (
+         (o.source_issuer='openfoot' and o.observation_revision>v_primary.observation_revision)
+         or (o.source_issuer='matchtv' and o.observation_revision>v_other.observation_revision))) then
+    raise exception 'M4 manual review lacks current provider pair';
+  end if;
+  for v_index in 0..1 loop
+    v_claim := v_manifest->'providerClaims'->v_index;
+    if v_index=0 then v_observation := v_primary;
+    else v_observation := v_other; end if;
+    v_observed := (v_claim->>'observedAt')::timestamptz;
+    if (v_claim @> jsonb_build_object('issuer',v_observation.source_issuer,
+        'sourceFixtureRef',v_observation.source_fixture_ref,
+        'bodySha256',v_observation.source_response_sha256,
+        'status',v_observation.status,'resultKind',v_observation.result_kind,
+        'score',to_jsonb(array[v_observation.home_goals,v_observation.away_goals]))) is distinct from true
+       or (select count(*) from jsonb_object_keys(v_claim))<>7
+       or v_observed is null or v_observed<v_cap.kickoff_at+interval '90 minutes'
+       or date_trunc('second',v_observed)>v_observation.source_issued_at
+       or v_observed<v_observation.source_issued_at-interval '5 minutes'
+       or v_observed>new.inspected_at then
+      raise exception 'M4 manual review provider manifest mismatch';
+    end if;
+  end loop;
+  if v_discipline is distinct from 'null'::jsonb then
+    v_reviewed := (v_discipline->>'reviewedAt')::timestamptz;
+    if jsonb_typeof(v_discipline) is distinct from 'object'
+       or (v_discipline->>'scopeFrom')::timestamptz is distinct from v_cap.kickoff_at
+       or new.scope_through is null or new.scope_through<v_cap.kickoff_at
+       or v_reviewed is null or v_reviewed<new.scope_through
+       or v_reviewed>new.inspected_at or v_reviewed>new.scope_through+interval '5 minutes'
+       or v_discipline->>'archive' is distinct from 'https://www.rfs.ru/archive?tags=16'
+       or v_discipline->>'appealArchive' is distinct from 'https://www.rfs.ru/archive?tags=22'
+       or (v_discipline->>'coverage' in ('COMPLETE_AS_OF_REVIEW','INCOMPLETE'))
+         is distinct from true
+       or jsonb_typeof(v_discipline->'documents') is distinct from 'array'
+       or jsonb_array_length(v_discipline->'documents')>32 then
+      raise exception 'M4 manual review discipline scope mismatch';
+    end if;
+  end if;
+  if new.classification='PRIVATE_MANUAL_RESULT_REVIEW_CANDIDATE' and (
+      new.scope_through is null or new.scope_through<new.inspected_at-interval '24 hours'
+      or v_discipline->>'coverage' is distinct from 'COMPLETE_AS_OF_REVIEW'
+      or exists (select 1 from ff_private.ff_m4_manual_result_reviews prior
+        where prior.capture_id=new.capture_id and prior.scope_through>=new.scope_through)) then
+    raise exception 'M4 manual candidate review scope did not advance';
+  end if;
+  -- Classification is a supplied claim, not SQL or publisher attestation.
+  new.evidence_revision := ff_private.ff_m4_current_evidence_revision(new.capture_id)+1;
+  return new;
+end;
+$m4$;
+
+revoke all on function ff_private.ff_m4_current_evidence_revision(uuid),
+  ff_private.ff_m4_manual_review_insert_guard()
+  from public,anon,authenticated,service_role;
+create trigger ff_m4_manual_review_server_clock before insert
+  on ff_private.ff_m4_manual_result_reviews for each row
+  execute function ff_private.ff_m4_manual_review_insert_guard();
+alter table ff_private.ff_m4_manual_result_reviews enable row level security;
+alter table ff_private.ff_m4_manual_result_reviews force row level security;
+revoke all on ff_private.ff_m4_manual_result_reviews
+  from public,anon,authenticated,service_role;
+create trigger ff_m4_manual_reviews_immutable before update or delete
+  on ff_private.ff_m4_manual_result_reviews for each row
+  execute function ff_private.ff_reject_ingest_mutation();
+create trigger ff_m4_manual_reviews_no_truncate before truncate
+  on ff_private.ff_m4_manual_result_reviews for each statement
+  execute function ff_private.ff_reject_ingest_mutation();
+comment on table ff_private.ff_m4_manual_result_reviews is
+ 'Private append-only manual structured claims; not publisher authentication or settlement authority.';
+
 create table ff_private.ff_m4_result_candidate_settlements (
   id uuid primary key default gen_random_uuid(),
   capture_id uuid not null references ff_private.ff_m4_future_captures(id),
@@ -142,6 +335,7 @@ create table ff_private.ff_m4_result_candidate_settlements (
   official_observation_id uuid references ff_private.ff_m4_result_observations(id),
   second_official_observation_id uuid references ff_private.ff_m4_result_observations(id),
   kdk_observation_id uuid references ff_private.ff_m4_result_observations(id),
+  manual_review_id uuid references ff_private.ff_m4_manual_result_reviews(id),
   revision integer not null check (revision between 1 and 100),
   previous_settlement_id uuid references ff_private.ff_m4_result_candidate_settlements(id),
   -- Set by DB under the same capture lock as observation insertion. Any later
@@ -501,8 +695,7 @@ begin
       raise exception 'M4 KDK review scope regressed';
     end if;
   end if;
-  select coalesce(max(observation_revision),0)+1 into new.observation_revision
-    from ff_private.ff_m4_result_observations where capture_id=new.capture_id;
+  new.observation_revision := ff_private.ff_m4_current_evidence_revision(new.capture_id)+1;
   return new;
 end;
 $m4$;
@@ -532,8 +725,7 @@ begin
     from ff_private.ff_m4_shadow_entries where id=new.shadow_entry_id for share;
   v_now := clock_timestamp();
   new.recorded_at := v_now;
-  select coalesce(max(observation_revision),0) into new.evidence_cutoff_revision
-    from ff_private.ff_m4_result_observations where capture_id=new.capture_id;
+  new.evidence_cutoff_revision := ff_private.ff_m4_current_evidence_revision(new.capture_id);
   if v_cap.fixture_key is null or v_entry.fixture_key is null
      or v_entry.capture_id <> new.capture_id or v_entry.fixture_key <> v_cap.fixture_key
      or v_entry.entry_kind <> 'FORECAST'
@@ -572,6 +764,18 @@ begin
            and (new.state<>'PRIVATE_RESULT_BLOCKED' or
                 v_previous.state='PRIVATE_RESULT_BLOCKED')))) then
     raise exception 'M4 result revision lineage invalid';
+  end if;
+  if new.manual_review_id is not null and not exists (
+    select 1 from ff_private.ff_m4_manual_result_reviews m
+    where m.id=new.manual_review_id and m.capture_id=new.capture_id) then
+    raise exception 'M4 manual review capture mismatch';
+  end if;
+  -- Fail closed until separately reviewed hybrid admission is implemented.
+  if new.state<>'PRIVATE_RESULT_BLOCKED' and
+      (new.manual_review_id is not null or exists (
+        select 1 from ff_private.ff_m4_manual_result_reviews m
+        where m.capture_id=new.capture_id)) then
+    raise exception 'M4 manual evidence requires hybrid candidate review';
   end if;
   -- A blocked revision is not a result: no score and no authority. It may
   -- preserve missing/contradictory evidence or a superseded FORECAST.
@@ -702,4 +906,4 @@ create trigger ff_m4_candidate_results_no_truncate before truncate
 comment on table ff_private.ff_m4_result_observations is
  'Private unverified source claims, raw-body digest and runner token; UNKNOWN is not played-final.';
 comment on table ff_private.ff_m4_result_candidate_settlements is
- 'Append-only UNATTESTED candidates/blocks. Any later observation supersedes the evidence cutoff. No settlement, scoring or publication authority.';
+ 'Append-only UNATTESTED candidates/blocks. Any later automated or manual evidence supersedes the shared cutoff. No settlement, scoring or publication authority.';
