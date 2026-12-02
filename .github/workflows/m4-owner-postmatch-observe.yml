@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: 'M4_RESULT_READONLY only; no writes, no scoring'
+        description: 'M4_RESULT_READONLY or M4_RESULT_MANUAL_REVIEW_READONLY; no writes, no scoring'
         required: true
         type: string
   issue_comment:
@@ -22,7 +22,8 @@ jobs:
       github.triggering_actor == 'StanleyLl0yd' &&
       (
         (github.event_name == 'workflow_dispatch' &&
-         inputs.confirmation == 'M4_RESULT_READONLY') ||
+         (inputs.confirmation == 'M4_RESULT_READONLY' ||
+          inputs.confirmation == 'M4_RESULT_MANUAL_REVIEW_READONLY')) ||
         (github.event_name == 'issue_comment' &&
          github.event.action == 'created' &&
          github.event.issue.number == 304 &&
@@ -30,7 +31,8 @@ jobs:
          github.event.comment.user.id == 131160519 &&
          github.event.comment.user.login == 'StanleyLl0yd' &&
          github.event.comment.author_association == 'OWNER' &&
-         github.event.comment.body == '/m4-result-readonly')
+         (github.event.comment.body == '/m4-result-readonly' ||
+          github.event.comment.body == '/m4-result-manual-review-readonly'))
       )
     permissions: {contents: read, id-token: write}
     runs-on: ubuntu-latest
@@ -47,7 +49,8 @@ jobs:
         shell: bash
         env:
           M4_RESULT_READONLY_GATE: 'true'
-          M4_RESULT_READONLY_MODE: M4_RESULT_READONLY
+          M4_RESULT_READONLY_MODE: ${{ (inputs.confirmation == 'M4_RESULT_MANUAL_REVIEW_READONLY' || github.event.comment.body == '/m4-result-manual-review-readonly') && 'M4_RESULT_MANUAL_REVIEW_READONLY' || 'M4_RESULT_READONLY' }}
+          M4_MANUAL_REVIEW_JSON: ${{ (inputs.confirmation == 'M4_RESULT_MANUAL_REVIEW_READONLY' || github.event.comment.body == '/m4-result-manual-review-readonly') && secrets.M4_MANUAL_REVIEW_JSON || '' }}
           OPENFOOT_API_KEY: ${{ secrets.OPENFOOT_API_KEY }}
           PGHOST: ${{ secrets.M1_PGHOST }}
           PGUSER: ${{ secrets.M1_PGUSER }}
@@ -66,7 +69,8 @@ jobs:
           [[ "$GITHUB_ACTOR_ID" == '131160519' ]]
           [[ "$GITHUB_TRIGGERING_ACTOR" == 'StanleyLl0yd' ]]
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
-          [[ "$M4_RESULT_READONLY_MODE" == 'M4_RESULT_READONLY' ]]
+          [[ "$M4_RESULT_READONLY_MODE" == 'M4_RESULT_READONLY' ||
+             "$M4_RESULT_READONLY_MODE" == 'M4_RESULT_MANUAL_REVIEW_READONLY' ]]
           [[ -n "${OPENFOOT_API_KEY:-}" ]]
           for name in PGHOST PGUSER PGDATABASE PGPASSWORD; do
             [[ -n "${!name:-}" ]] || { echo 'FAIL: protected private credential absent'; exit 2; }
@@ -89,10 +93,12 @@ jobs:
           import json,os,re,sys
           from pathlib import Path
           raw=Path(sys.argv[1]).read_bytes()
-          if not 350<=len(raw)<=1200:
+          if not 350<=len(raw)<=1500:
               raise SystemExit('FAIL: bounded postmatch readonly receipt invalid')
           row=json.loads(raw)
           exact={'kind','runId','codeSha','fixtures','forecasts','abstentions',
+                 'manualReviewMode','manualReviewedFixtures','manualCandidateFixtures',
+                 'manualForecastCandidates','manualExcludedForecasts',
                  'candidates','batchTokenDigestSha256',
                  'openfootExplicitPlayedFieldCount',
                  'openfootUnknownPlayedFieldCount',
@@ -104,6 +110,18 @@ jobs:
               row['kind']!='M4_PRIVATE_POSTMATCH_UNATTESTED_READONLY' or
               row['runId']!=os.environ['GITHUB_RUN_ID'] or
               row['codeSha']!=os.environ['GITHUB_SHA'] or
+              row['manualReviewMode'] is not
+                  (os.environ['M4_RESULT_READONLY_MODE']=='M4_RESULT_MANUAL_REVIEW_READONLY') or
+              any(type(row[k]) is not int for k in (
+                  'manualReviewedFixtures','manualCandidateFixtures',
+                  'manualForecastCandidates','manualExcludedForecasts')) or
+              not 0 <= row['manualForecastCandidates'] <= 6 or
+              not row['manualForecastCandidates'] <= row['manualCandidateFixtures']
+                  <= row['manualReviewedFixtures'] <= 8 or
+              row['manualCandidateFixtures']-row['manualForecastCandidates'] > 2 or
+              row['manualExcludedForecasts'] != 6-row['manualForecastCandidates'] or
+              (row['manualReviewMode'] and not 1<=row['manualReviewedFixtures']<=8) or
+              (not row['manualReviewMode'] and row['manualReviewedFixtures']!=0) or
               any(type(row[k]) is not int for k in
                   ('fixtures','forecasts','abstentions','candidates')) or
               (row['fixtures'],row['forecasts'],row['abstentions'],row['candidates'])
@@ -125,6 +143,11 @@ jobs:
                   'publicationAuthorized','holdout2025_26Read'))):
               raise SystemExit('FAIL: postmatch readonly receipt had an unauthorized claim')
           print('M4_A6_POSTMATCH_STATE='+row['kind'])
+          if row['manualReviewMode']:
+              print('M4_A6_MANUAL_REVIEWED_FIXTURES='+str(row['manualReviewedFixtures']))
+              print('M4_A6_MANUAL_CANDIDATE_FIXTURES='+str(row['manualCandidateFixtures']))
+              print('M4_A6_MANUAL_FORECAST_CANDIDATES='+str(row['manualForecastCandidates']))
+              print('M4_A6_MANUAL_EXCLUDED_FORECASTS='+str(row['manualExcludedForecasts']))
           print('M4_A6_TOKEN_RECEIPT_SHA256='+row['batchTokenDigestSha256'])
           print('M4_A6_OPENFOOT_EXPLICIT_PLAYED_FIELD_COUNT='+
                 str(row['openfootExplicitPlayedFieldCount']))
@@ -141,6 +164,11 @@ jobs:
                         str(row['openfootUnknownPlayedFieldCount'])+
                         '/8. All MatchTV calendar played statuses UNKNOWN.\n')
               out.write('This is source-schema information, never certified truth.\n')
+              if row['manualReviewMode']:
+                  out.write('Manual structured review: '+str(row['manualReviewedFixtures'])+
+                            '/8 reviewed; '+str(row['manualForecastCandidates'])+
+                            '/6 forecast candidates; '+str(row['manualExcludedForecasts'])+
+                            '/6 excluded. Not publisher/played/KDK attestation.\n')
               out.write('No verified played-final truth, DB writes, scoring, ')
               out.write('holdout access or public forecasts.\n')
           PY

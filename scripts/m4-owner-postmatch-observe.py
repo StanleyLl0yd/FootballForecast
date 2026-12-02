@@ -21,6 +21,11 @@ from urllib.request import (
 )
 
 from football_forecast.data.contracts import DataError
+from football_forecast.evaluation.m4_manual_result_review import (
+    CANDIDATE,
+    assess_manual_result_review,
+    parse_manual_review_batch,
+)
 from football_forecast.evaluation.m4_postmatch_sources import (
     A5PostmatchAnchor, MATCHTV_MATCH_IDS,
     parse_matchtv_result_candidate, parse_openfoot_score_observation,
@@ -42,6 +47,8 @@ from football_forecast.research.m4_github_time_attestation import (
 )
 
 STAGE = "OWNER_GATE"
+READONLY_MODE = "M4_RESULT_READONLY"
+MANUAL_MODE = "M4_RESULT_MANUAL_REVIEW_READONLY"
 MAX_JSON = 150_000
 MAX_HTML = 8_000_000
 FROZEN_MODEL_SHA = "b3eeb4cf950c38507572c6c6b4e3db7f133cf7cc2ee0593b2d940c66394b0a0c"
@@ -69,9 +76,9 @@ def _gate():
         "GITHUB_ACTOR_ID": "131160519",
         "GITHUB_TRIGGERING_ACTOR": "StanleyLl0yd",
         "M4_RESULT_READONLY_GATE": "true",
-        "M4_RESULT_READONLY_MODE": "M4_RESULT_READONLY",
     }
     if (any(os.getenv(k) != v for k, v in expected.items())
+            or os.getenv("M4_RESULT_READONLY_MODE") not in (READONLY_MODE, MANUAL_MODE)
             or os.getenv("GITHUB_EVENT_NAME") not in ("issue_comment", "workflow_dispatch")
             or not os.getenv("GITHUB_RUN_ID", "").isdigit()
             or not os.getenv("GITHUB_RUN_ATTEMPT", "").isdigit()
@@ -84,6 +91,43 @@ def _gate():
         if not os.getenv(name):
             _deny()
     return key
+
+
+def _manual_input():
+    # Consume the private owner-supplied record, never workflow/event payload
+    # or a repository file. Reject malformed input before DB/network access.
+    mode = os.getenv("M4_RESULT_READONLY_MODE")
+    raw = os.environ.pop("M4_MANUAL_REVIEW_JSON", "")
+    if mode == MANUAL_MODE:
+        return parse_manual_review_batch(raw, datetime.now(UTC))
+    if mode != READONLY_MODE or raw:
+        _deny()
+    return {}
+
+
+def _manual_review_counts(anchors, kinds, reviews):
+    # Counts are only private-candidate coverage, never scored outcomes.
+    if len(anchors) != 8 or len(kinds) != 8:
+        _deny()
+    anchor_keys = {anchor.fixture.fixture_key for anchor in anchors}
+    if set(reviews) - anchor_keys:
+        _deny()
+    submitted = candidates = forecast_candidates = 0
+    for anchor, kind in zip(anchors, kinds, strict=True):
+        review = reviews.get(anchor.fixture.fixture_key)
+        if review is None:
+            continue
+        submitted += 1
+        if review.classification == CANDIDATE:
+            candidates += 1
+            if kind == "FORECAST":
+                forecast_candidates += 1
+    return {
+        "manualReviewedFixtures": submitted,
+        "manualCandidateFixtures": candidates,
+        "manualForecastCandidates": forecast_candidates,
+        "manualExcludedForecasts": 6 - forecast_candidates,
+    }
 
 
 def _connection():
@@ -188,6 +232,10 @@ def _source_status_capability(claim: ProviderResultClaim) -> str:
 def main():
     global STAGE
     key = _gate()
+    STAGE = "MANUAL_INPUT"
+    manual_mode = os.getenv("M4_RESULT_READONLY_MODE") == MANUAL_MODE
+    manual_input = _manual_input()
+    manual_reviews = {}
     STAGE = "IMMUTABLE_A5_READ"
     anchors, kinds = _read_immutable_a5()
     opener = build_opener(_NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
@@ -260,6 +308,28 @@ def main():
                 or evidence.model_approved
                 or evidence.holdout_2025_26_read):
             _deny()
+        # The manual route reuses the already verified provider comparison;
+        # it never fetches a club or RFS document and cannot sign its bytes.
+        if fixture.fixture_key in manual_input:
+            STAGE = "MANUAL_COMPARE_" + str(ordinal)
+            review = assess_manual_result_review(
+                fixture, primary, corroboration,
+                manual_input[fixture.fixture_key], datetime.now(UTC),
+            )
+            if (
+                sha256(review.manifest_bytes).hexdigest() != review.manifest_sha256
+                or review.publisher_authenticated
+                or review.github_digest_time_attested
+                or review.played_final_attested
+                or review.kdk_clearance_attested
+                or review.settlement_authorized
+                or review.scoring_authorized
+                or review.model_approved
+                or review.publication_authorized
+                or review.holdout_2025_26_read
+            ):
+                _deny()
+            manual_reviews[fixture.fixture_key] = review
         # Only digest-derived opaque proof, never scores or match details.
         digests.append(sha256(
             (evidence.primary_token_sha256 +
@@ -269,8 +339,13 @@ def main():
     if (len(digests) != 8 or
             openfoot_played_field_count + openfoot_unknown_field_count != 8):
         _deny()
+    if set(manual_input) != set(manual_reviews):
+        _deny()
+    manual_counts = _manual_review_counts(anchors, kinds, manual_reviews)
     print(dumps({
         "kind": "M4_PRIVATE_POSTMATCH_UNATTESTED_READONLY",
+        "manualReviewMode": manual_mode,
+        **manual_counts,
         "runId": os.environ["GITHUB_RUN_ID"],
         "codeSha": os.environ["GITHUB_SHA"],
         "fixtures": len(anchors),

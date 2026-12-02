@@ -78,3 +78,35 @@ release, source-use, result-quality, KDK or authorization gates.
 No new source fetch, live migration/write, model approval, settlement,
 scoring, publication, multi-season collection or sealed 2025/26 access
 is authorized by this decision. M4 remains 5/8; #304 and #333 OPEN.
+
+## Owner-approved hybrid route (2026-12-02)
+
+The owner explicitly approved lawful manual direct review of official match
+protocols or independently authored opposing-club reports and KDK/appeal
+scope, supplementing existing bounded provider comparison. Automated access,
+raw HTML/PDF and publisher/raw-body OIDC receipts are not prerequisites for
+**manual** official evidence. The automated provider receipt contract and
+actual access restrictions remain unchanged; the old club worker stays paused.
+
+Use a separate MANUAL_DIRECT_REVIEW record: fixed A5 fixture identity, exact
+reviewed official locators, reviewer-declared UTC review time, full-time and
+directed counted goals, reviewer-confirmed independent provenance, and dated
+[KDK](https://www.rfs.ru/archive?tags=16) and [appeal](https://www.rfs.ru/archive?tags=22)
+review with relevant documents and dispositions. Never pretend that the
+canonical structured-record SHA is a source-body hash or publisher signature.
+Owner authentication at protected import identifies the submitter, not proof
+that the reviewer read the original. Record actual protected import UTC
+separately. Review both archive windows; a generic search is insufficient.
+Known agenda fixtures require the identified agenda and issued decision; any
+adverse, ambiguous, unresolved or stale review excludes the affected fixture.
+The initial dry-run limits positive review age to 24 hours; this is a
+conservative operational freshness bound, not a publisher guarantee.
+
+Partial coverage is allowed: keep 8 original fixtures, 6 FORECAST / 2 ABSTAIN,
+record exclusions, never score ABSTAIN, never retune or access the holdout.
+No public issue, workflow input, real committed data or logs of private facts.
+The pure preflight and optional protected read-only import compare submitted
+manual facts against fresh existing provider receipts. They do not persist
+actual evidence. The append-only schema extension requires further review.
+Separate owner approval for live migration/write and settlement/scoring remains.
+No publication, paid sources, TSA/CRL/TUF reopening or source-use bypass.

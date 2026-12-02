@@ -88,3 +88,12 @@ outstanding. A separate owner approval is required before applying 0017 to
 live Supabase, and separate authorization before any private settlement.
 
 M4 remains 5/8 ACCEPTED; A6–A8 OPEN.
+
+## Hybrid evidence boundary (owner approved 2026-12-02)
+
+See the [hybrid policy](M4_A6_PRACTICAL_RETENTION_POLICY.md#owner-approved-hybrid-route-2026-12-02).
+Do not populate existing raw-body/OIDC columns with a manual structured-record
+hash or fabricated receipt time. A reviewed schema extension must explicitly
+retain manual facts, provenance, owner/import identity and time, dated scope
+and immutable revisions. Existing automated evidence tests remain mandatory.
+No live migration/write or settlement authorized.
