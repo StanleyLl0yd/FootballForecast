@@ -14,7 +14,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   protected-current-season-club-readonly:
+    # Paused under the practical A6 source-use policy. The legacy eight-page
+    # probe includes explicitly restricted or unreviewed sources. Keep its
+    # path and historical owner gate; reactivation requires a reviewed PR.
     if: >-
+      false &&
       github.repository == 'StanleyLl0yd/FootballForecast' &&
       github.ref == 'refs/heads/main' &&
       github.actor == 'StanleyLl0yd' &&
