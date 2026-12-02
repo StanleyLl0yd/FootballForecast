@@ -22,7 +22,6 @@ _NAME = r"[А-ЯЁ][а-яё]+(?:-[А-ЯЁ][а-яё]+)? [А-ЯЁ][а-яё]+"
 _INITIALS = r"[А-ЯЁ][а-яё]+ [А-ЯЁ][.] ?[А-ЯЁ][.]"
 _DYNAMO = r'ФК «Динамо-Москва» г[.] Москва'
 _AKRON = r'ФК «Акрон» г[.] Тольятти'
-_PREFIX = re.compile(r"В соответствии с(?:о)? [^–—;]+")
 _DATE_LINE = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9], 26 ноября 2026")
 _UNEXPECTED = re.compile(
     r"присуд|аннулир|переигров|техническ(?:ое|ого) поражен|"
@@ -35,37 +34,65 @@ def _fine(recipient):
     return rf"оштрафовать {recipient} на {_AMOUNT} рублей[.]"
 
 
+def _ground(article, *, part=None, annex=None, reason=""):
+    """Match only the reviewed legal reference and reason, never free prose."""
+    reference = (
+        rf"с частью {part} статьи {article}" if part is not None
+        else rf"со стать[её]й {article}"
+    )
+    reference += " дисциплинарного регламента РФС"
+    if annex is not None:
+        reference += rf" и пунктом {annex} приложения № 1 дисциплинарного регламента РФС"
+    return "В соответствии " + reference + (" " + re.escape(reason) if reason else "")
+
+
+def _rule_violation(rule, regulation="регламента"):
+    return _ground(
+        111, part=1, annex=33,
+        reason=f"за иные нарушения регламента соревнования (пункт {rule}. {regulation})",
+    )
+
+
+_RULE_12_16 = _rule_violation("12.16")
+_RULE_4_7 = _rule_violation("4.7", "технического регламента")
+
+
 # Fixed section sequence from the published notice. A different notice or a
 # changed count/recipient/operative clause is not automatically equivalent.
 _GROUPS = (
     (
         "«Оренбург» – «Балтика»", "rpl-2026-27-r15-20261121-1000",
-        (_fine(r'ФК «Оренбург» г[.] Оренбург'),
-         _fine(r'ФК «Балтика» г[.] Калининград')),
+        ((_RULE_12_16, _fine(r'ФК «Оренбург» г[.] Оренбург')),
+         (_RULE_12_16, _fine(r'ФК «Балтика» г[.] Калининград'))),
     ),
     (
         "«Акрон» – «Факел»", "rpl-2026-27-r15-20261121-1215",
-        (_fine(_AKRON),),
+        ((_RULE_4_7, _fine(_AKRON)),),
     ),
     (
         "ПФК ЦСКА – «Ахмат»", "rpl-2026-27-r15-20261121-1645",
-        (_fine(rf'главного тренера РФК «Ахмат» г[.] Грозный {_INITIALS}'),),
+        ((_ground(90, annex=7, reason="за выход за пределы технической зоны"),
+          _fine(rf'главного тренера РФК «Ахмат» г[.] Грозный {_INITIALS}')),),
     ),
     (
         "«Динамо-Москва» – «Краснодар»", "rpl-2026-27-r15-20261122-1100",
-        (_fine(_DYNAMO),),
+        ((_ground(112, annex=34, reason="за скандирование зрителями оскорбительных выражений"),
+          _fine(_DYNAMO)),),
     ),
     (
         "Разное", None,
-        (rf"отказать {_DYNAMO} в удовлетворении заявления об отмене удаления, "
-         rf"примененного судьей к футболисту {_DYNAMO} {_NAME}[.]",),
+        ((_ground(52, part=1),
+          rf"отказать {_DYNAMO} в удовлетворении заявления об отмене удаления, "
+          rf"примененного судьей к футболисту {_DYNAMO} {_NAME}[.]"),),
     ),
     (
         "Дисциплинарные нарушения", None,
-        (rf"не применять в отношении футболиста {_AKRON} {_NAME} "
-         r"дополнительную дисквалификацию помимо автоматической[.]",
-         rf"дисквалифицировать футболиста {_DYNAMO} {_NAME} "
-         r"на [1-9][0-9]? матч(?:а|ей)? РПЛ[.]"),
+        ((_ground(16),
+          rf"не применять в отношении футболиста {_AKRON} {_NAME} "
+          r"дополнительную дисквалификацию помимо автоматической[.]"),
+         (_ground(94, part=1, reason="за лишение соперника явной возможности забить гол"),
+          rf"дисквалифицировать футболиста {_DYNAMO} {_NAME} "
+          r"на [1-9][0-9]? матч(?:а|ей)? РПЛ[.]")),
     ),
 )
 assert frozenset(key for _, key, _ in _GROUPS if key) == PENDING_KDK_FIXTURES
@@ -128,7 +155,7 @@ def parse_rfs_225665_visible_section(
         if section[cursor] != heading:
             _deny()
         cursor += 1
-        for pattern in patterns:
+        for ground, pattern in patterns:
             line = section[cursor]
             cursor += 1
             if len(line) > 2_000 or _UNEXPECTED.search(line):
@@ -136,7 +163,7 @@ def parse_rfs_225665_visible_section(
             parts = re.split(r" [–—] ", line)
             if (
                 len(parts) != 2 or not parts[0].startswith(("– ", "— "))
-                or not _PREFIX.fullmatch(parts[0][2:])
+                or not re.fullmatch(ground, parts[0][2:])
                 or not re.fullmatch(pattern, parts[1])
             ):
                 _deny()
