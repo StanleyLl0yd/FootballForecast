@@ -7,6 +7,7 @@ on:
 permissions: {contents: read}
 concurrency:
   group: m3-a8-whole-repo-audit
+  queue: max
   cancel-in-progress: false
 jobs:
   technical:
