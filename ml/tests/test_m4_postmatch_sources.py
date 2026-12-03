@@ -301,16 +301,67 @@ def test_openfoot_score_observation_rejects_administrative_award():
         parse_openfoot_score_observation(body, _anchor(), OBSERVED)
 
 
-def _ledger_preparation_case(*, signed_changes=None):
+def _ledger_preparation_case(*, signed_changes=None, route=None, disagree=False):
     """Local ephemeral synthetic signer only; never a real GitHub receipt."""
     now = datetime.now(UTC).replace(microsecond=0)
     anchor = _anchor()
-    body1, body2 = _openfoot_blob(), _matchtv_blob()
+    primary_row = _openfoot_row()
+    if route is not None:
+        slot, names, score = {
+            "clubs": ("2026-11-21T10:00:00Z", ("Оренбург", "Балтика"), (0, 2)),
+            "protocol": ("2026-11-22T13:30:00Z", ("Динамо Мх", "Спартак"), (1, 1)),
+        }[route]
+        kickoff = datetime.fromisoformat(slot.replace("Z", "+00:00"))
+        home, away = DIRECTED[slot]
+        fixture = FrozenFixtureIdentity(
+            "rpl-2026-27-r15-" + kickoff.strftime("%Y%m%d-%H%M"),
+            "synthetic:ledger." + route, kickoff, home, away,
+        )
+        anchor = A5PostmatchAnchor(fixture, "provider:" + home, "provider:" + away)
+        primary_row = primary_row | {
+            "id": fixture.source_match_id, "kickoffAt": slot,
+            "homeTeam": {"id": anchor.home_provider_id, "name": names[0]},
+            "awayTeam": {"id": anchor.away_provider_id, "name": names[1]},
+            "score": {"home": score[0], "away": score[1]},
+        }
+    if disagree:
+        primary_row["score"] = {"home": 9, "away": 9}
+    body1, body2 = _openfoot_blob(primary_row), _matchtv_blob()
     template = make_manual_review_template()
     row = next(r for r in template["reviews"]
                if r["fixtureKey"] == anchor.fixture.fixture_key)
-    row["witnesses"] = []
-    row["discipline"] = None
+    if route is None:
+        row["witnesses"] = []
+        row["discipline"] = None
+    else:
+        def clock(value):
+            return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        # Synthetic goal sequence only, consistent with the synthetic calendar.
+        credited = [row["homeClub"]] * score[0] + [row["awayClub"]] * score[1]
+        running = [0, 0]
+        goals = []
+        for club in credited:
+            running[int(club == row["awayClub"])] += 1
+            goals.append([club, *running])
+        row["publisherProvenance"] = "REVIEWED_INDEPENDENT"
+        for witness in row["witnesses"]:
+            witness.update({
+                "reviewedAt": clock(now - timedelta(minutes=2)),
+                "status": "PLAYED_FULL_TIME", "score": list(score),
+                "events": ["KICKOFF", "HALF_TIME", "SECOND_HALF", "FULL_TIME"],
+                "goals": goals,
+            })
+        discipline = row["discipline"]
+        through = clock(now - timedelta(minutes=1))
+        discipline.update({
+            "scopeThrough": through, "reviewedAt": through,
+            "coverage": "COMPLETE_AS_OF_REVIEW",
+        })
+        for document in discipline["documents"]:
+            document["disposition"] = (
+                "HEARING_ANNOUNCED" if document["kind"] == "AGENDA" else "SANCTIONS_ONLY"
+            )
     template["reviews"] = [row]
     template["reviewerConfirmed"] = True
     env = {
@@ -402,5 +453,47 @@ def test_ledger_preparation_refuses_changed_provider_body_or_manual_input():
         prepare_manual_ledger_record(**(args | {"primary_body": args["primary_body"] + b" "}))
     batch = loads(args["manual_batch"])
     batch["reviewerConfirmed"] = False
+    with pytest.raises(DataError):
+        prepare_manual_ledger_record(**(args | {"manual_batch": dumps(batch)}))
+
+
+@pytest.mark.parametrize("route,witness_count", [("clubs", 2), ("protocol", 1)])
+def test_ledger_preparation_complete_routes_remain_unattested(route, witness_count):
+    args = _ledger_preparation_case(route=route)
+    record = prepare_manual_ledger_record(**args)
+    assert record.manual.classification == "PRIVATE_MANUAL_RESULT_REVIEW_CANDIDATE"
+    manifest = loads(record.manual.manifest_bytes)
+    assert len(manifest["manualFacts"]["witnesses"]) == witness_count
+    assert record.manual.manifest_bytes == dumps(
+        manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+    ).encode("ascii")
+    assert record.manual.manifest_sha256 == sha256(record.manual.manifest_bytes).hexdigest()
+    for flag in (
+        "publisher_authenticated", "github_digest_time_attested",
+        "played_final_attested", "kdk_clearance_attested", "settlement_authorized",
+        "scoring_authorized", "model_approved", "publication_authorized",
+        "holdout_2025_26_read",
+    ):
+        assert getattr(record.manual, flag) is False
+
+
+def test_ledger_preparation_rejects_even_correctly_signed_disagreeing_providers():
+    with pytest.raises(DataError):
+        prepare_manual_ledger_record(**_ledger_preparation_case(disagree=True))
+
+
+def test_ledger_preparation_keeps_contradictory_manual_facts_as_exclusion():
+    args = _ledger_preparation_case(route="clubs")
+    batch = loads(args["manual_batch"])
+    batch["reviews"][0]["witnesses"][0]["score"] = [1, 2]
+    record = prepare_manual_ledger_record(**(args | {"manual_batch": dumps(batch)}))
+    assert record.manual.classification == "PRIVATE_MANUAL_WITNESS_CONTRADICTORY"
+    assert record.manual.settlement_authorized is False
+
+
+def test_ledger_preparation_refuses_unpinned_manual_locator():
+    args = _ledger_preparation_case(route="protocol")
+    batch = loads(args["manual_batch"])
+    batch["reviews"][0]["witnesses"][0]["locator"] = "https://synthetic.invalid/other"
     with pytest.raises(DataError):
         prepare_manual_ledger_record(**(args | {"manual_batch": dumps(batch)}))
