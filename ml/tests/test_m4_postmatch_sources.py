@@ -11,9 +11,7 @@ from jwt.algorithms import RSAAlgorithm
 
 from football_forecast.data.contracts import DataError
 from football_forecast.evaluation.m4_manual_ledger_prepare import prepare_manual_ledger_record
-from football_forecast.evaluation.m4_manual_result_review import (
-    make_manual_review_template,
-)
+from football_forecast.evaluation.m4_manual_result_review import make_manual_review_template
 from football_forecast.evaluation.m4_postmatch_sources import (
     MATCHTV_MATCH_IDS,
     A5PostmatchAnchor,
@@ -368,7 +366,8 @@ def test_ledger_preparation_binds_parsed_bytes_receipts_and_manual_manifest():
         slot = ("primary", "corroboration")[index]
         assert provider.claim.source_response_sha256 == sha256(args[slot + "_body"]).hexdigest()
         assert provider.source_token_sha256 == sha256(args[slot + "_token"].encode()).hexdigest()
-        assert manifest["providerClaims"][index]["bodySha256"] == provider.claim.source_response_sha256
+        assert (manifest["providerClaims"][index]["bodySha256"] ==
+                provider.claim.source_response_sha256)
         assert provider.source_oidc_jwt not in repr(provider)
         assert provider.source_oidc_jwt not in repr(record)
     assert record.manual.github_digest_time_attested is False
