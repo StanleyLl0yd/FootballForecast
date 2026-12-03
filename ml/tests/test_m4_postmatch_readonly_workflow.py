@@ -1,13 +1,32 @@
 """Synthetic-only M4-A6 owner read-only workflow authorization/side-effect tests."""
 import importlib.util
-from datetime import UTC, datetime
+import sys
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from json import dumps, loads
 from pathlib import Path
 from unittest.mock import MagicMock
+from urllib.parse import parse_qs, urlsplit
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
 
 from football_forecast.data.contracts import DataError
+from football_forecast.evaluation.m4_manual_result_review import make_manual_review_template
 from football_forecast.evaluation.m4_result_admission import ProviderResultClaim
+from football_forecast.research.m4_future_rpl_identity import DIRECTED
+from football_forecast.research.m4_future_rpl_independent import MATCHTV_DAYS, MATCHTV_NAMES
+from football_forecast.research.m4_github_time_attestation import (
+    ACTOR,
+    ACTOR_ID,
+    ENVIRONMENT,
+    ISSUER,
+    POSTMATCH_WORKFLOW,
+    REPO,
+    REPO_ID,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/m4-owner-postmatch-observe.py"
@@ -255,3 +274,230 @@ def test_manual_coverage_never_counts_abstain_as_forecast():
     }
     with pytest.raises(DataError):
         module._manual_review_counts(anchors, kinds, {"not-a-fixture": reviews["0"]})
+
+@pytest.fixture
+def synthetic_readonly_run(monkeypatch):
+    """Actual worker, with only external I/O replaced by synthetic fixtures."""
+    env = _owner_env(monkeypatch)
+    monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://synthetic.invalid/oidc")
+    monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "synthetic-only")
+    monkeypatch.delenv("M4_MANUAL_REVIEW_JSON", raising=False)
+    module = _load()
+    now = datetime.now(UTC).replace(microsecond=0)
+    provider_names = MATCHTV_NAMES | {"dynamo_moscow": "Динамо Москва"}
+    rows, responses, scores = [], {}, {}
+    for i, (slot, (home, away)) in enumerate(sorted(DIRECTED.items())):
+        kickoff = datetime.fromisoformat(slot.replace("Z", "+00:00"))
+        key = "rpl-2026-27-r15-" + kickoff.strftime("%Y%m%d-%H%M")
+        source_id = "synthetic:round15." + str(i)
+        home_id, away_id = "synthetic:" + home, "synthetic:" + away
+        committed = kickoff - timedelta(hours=2)
+        kind = "FORECAST" if i < 6 else "ABSTAIN"
+        rows.append((
+            key, kickoff, home, away, source_id, home_id, away_id,
+            committed, committed, kind, "PRIVATE_SHADOW_UNAPPROVED",
+            committed, False, False, 1, module.FROZEN_MODEL_SHA,
+            "SHADOW_CANDIDATE_UNAPPROVED", False, False, False,
+        ))
+        score = (4 + i % 3, 3 + i % 2)
+        scores[slot] = score
+        match = {
+            "id": source_id, "competitionId": module.COMPETITION,
+            "season": "2026/27", "kickoffAt": slot, "status": "finished",
+            "homeTeam": {"id": home_id, "name": provider_names[home]},
+            "awayTeam": {"id": away_id, "name": provider_names[away]},
+            "score": {"home": score[0], "away": score[1]},
+        }
+        if i % 2 == 0:
+            match["resultKind"] = "played"
+        responses[home_id] = match
+
+    calendar = ["<h3>Тур 15</h3>"]
+    for marker, day in MATCHTV_DAYS:
+        calendar.append("<h4>" + marker + "</h4>")
+        for slot, (home, away) in sorted(DIRECTED.items()):
+            if slot.startswith(day):
+                h, a = scores[slot]
+                calendar.append(
+                    f"<a>{MATCHTV_NAMES[home]} {h} {MATCHTV_NAMES[away]} {a}</a>"
+                )
+    calendar_body = (
+        "<html><body>" + "".join(calendar) + "<h3>Тур 16</h3>"
+        + "x" * 2048 + "</body></html>"
+    ).encode()
+
+    driver = MagicMock()
+    connection = driver.connect.return_value.__enter__.return_value
+    cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchall.return_value = rows
+    monkeypatch.setitem(sys.modules, "psycopg", driver)
+    opener = MagicMock()
+    requests, tokens = [], []
+    fault = {"kind": None}
+
+    def open_response(request, timeout):
+        assert timeout == 15
+        url = request.full_url
+        requests.append(url)
+        if url == module.MATCHTV_URL:
+            body, content_type = calendar_body, "text/html"
+        else:
+            parts = urlsplit(url)
+            assert parts.scheme == "https"
+            assert parts.netloc == "openfootapi.com"
+            assert parts.path == "/v1/matches"
+            query = parse_qs(parts.query, strict_parsing=True)
+            match = responses[query["team"][0]]
+            assert query == {
+                "competition": [module.COMPETITION], "season": ["2026/27"],
+                "date": [match["kickoffAt"][:10]], "team": [match["homeTeam"]["id"]],
+            }
+            assert request.get_header("Authorization") == "Bearer " + env["OPENFOOT_API_KEY"]
+            if fault["kind"] == "disagreement" and len(requests) == 15:
+                match = match | {"score": {"home": 19, "away": 19}}
+            body = dumps({
+                "data": [match], "meta": {"count": 1, "access": {"authenticated": True}},
+            }).encode()
+            content_type = "application/json"
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.headers = {"Content-Type": content_type}
+        response.read.side_effect = lambda limit: body[:limit]
+        return response
+
+    opener.open.side_effect = open_response
+    monkeypatch.setattr(module, "build_opener", lambda *args: opener)
+    signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = loads(RSAAlgorithm.to_jwk(signer.public_key()))
+    jwk.update({"kid": "synthetic-readonly-e2e", "alg": "RS256", "use": "sig"})
+    monkeypatch.setattr(module, "_keys_from_github", lambda: (jwk,))
+
+    def issue_token(audience, github_env):
+        assert github_env["GITHUB_SHA"] == env["GITHUB_SHA"]
+        issued = int(datetime.now(UTC).timestamp())
+        claims = {
+            "iss": ISSUER, "aud": audience, "iat": issued, "nbf": issued,
+            "exp": issued + 300, "jti": "synthetic-readonly-" + str(len(tokens)),
+            "sub": f"repo:{REPO}:environment:{ENVIRONMENT}",
+            "repository": REPO, "repository_id": REPO_ID, "actor": ACTOR,
+            "actor_id": ACTOR_ID, "ref": "refs/heads/main", "sha": env["GITHUB_SHA"],
+            "run_id": env["GITHUB_RUN_ID"], "run_attempt": env["GITHUB_RUN_ATTEMPT"],
+            "environment": ENVIRONMENT, "workflow_ref": POSTMATCH_WORKFLOW,
+            "event_name": env["GITHUB_EVENT_NAME"],
+        }
+        if fault["kind"] == "signed_identity" and len(tokens) == 15:
+            claims["run_attempt"] = "2"
+        token = jwt.encode(claims, signer, algorithm="RS256", headers={"kid": jwk["kid"]})
+        tokens.append(token)
+        return token
+
+    monkeypatch.setattr(module, "_token_for_audience", issue_token)
+
+    def private_batch(state):
+        template = make_manual_review_template()
+        selected = []
+        for i in ((1, 3, 6) if state == "mixed" else (6,)):
+            row = template["reviews"][i]
+            if i == 3:
+                row["witnesses"] = []
+                row["discipline"] = None
+                selected.append(row)
+                continue
+            score = scores[row["kickoffAt"]]
+            home, away = row["homeClub"], row["awayClub"]
+            goals, running = [], [0, 0]
+            for credited in [home] * score[0] + [away] * score[1]:
+                running[int(credited == away)] += 1
+                goals.append([credited, *running])
+            row["publisherProvenance"] = (
+                "REVIEWED_INDEPENDENT" if state == "mixed" else "UNRESOLVED"
+            )
+            for witness in row["witnesses"]:
+                witness.update({
+                    "reviewedAt": (now - timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                    "status": "PLAYED_FULL_TIME", "score": list(score),
+                    "events": ["KICKOFF", "HALF_TIME", "SECOND_HALF", "FULL_TIME"],
+                    "goals": goals,
+                })
+            through = (now - timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            row["discipline"].update({
+                "scopeThrough": through, "reviewedAt": through,
+                "coverage": "COMPLETE_AS_OF_REVIEW" if state == "mixed" else "INCOMPLETE",
+            })
+            for document in row["discipline"]["documents"]:
+                document["disposition"] = (
+                    "HEARING_ANNOUNCED" if document["kind"] == "AGENDA" else "SANCTIONS_ONLY"
+                )
+            selected.append(row)
+        template.update({"reviewerConfirmed": True, "reviews": selected})
+        return dumps(template)
+
+    return module, driver, connection, cursor, requests, tokens, fault, private_batch
+
+
+@pytest.mark.parametrize("state,expected", [
+    ("ordinary", (0, 0, 0, 6)),
+    ("mixed", (3, 2, 1, 5)),
+    ("unresolved", (1, 0, 0, 6)),
+])
+def test_actual_readonly_main_aggregate_and_privacy(
+    synthetic_readonly_run, monkeypatch, capsys, state, expected,
+):
+    module, driver, connection, cursor, requests, tokens, _, batch = synthetic_readonly_run
+    if state != "ordinary":
+        monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.MANUAL_MODE)
+        monkeypatch.setenv("M4_MANUAL_REVIEW_JSON", batch(state))
+    module.main()
+    output = capsys.readouterr()
+    assert output.err == ""
+    receipt = loads(output.out)
+    assert receipt["manualReviewMode"] is (state != "ordinary")
+    assert tuple(receipt[k] for k in (
+        "manualReviewedFixtures", "manualCandidateFixtures",
+        "manualForecastCandidates", "manualExcludedForecasts",
+    )) == expected
+    assert (receipt["fixtures"], receipt["forecasts"], receipt["abstentions"]) == (8, 6, 2)
+    assert receipt["openfootExplicitPlayedFieldCount"] == 4
+    assert receipt["openfootUnknownPlayedFieldCount"] == 4
+    assert receipt["matchtvUnknownPlayedFieldCount"] == 8
+    assert receipt["githubDigestTimeVerified"] is True
+    assert receipt["sourceStatusSchemaOnly"] is True
+    assert all(receipt[key] is False for key in (
+        "publisherAuthenticityAttested", "playedFinalAttested", "databaseWrite",
+        "settlementAuthorized", "scoringAuthorized", "publicationAuthorized",
+        "holdout2025_26Read",
+    ))
+    assert len(requests) == len(tokens) == len(set(tokens)) == 16
+    digests = [sha256(token.encode()).hexdigest() for token in tokens]
+    pairs = [sha256((digests[i] + digests[i + 1]).encode()).hexdigest()
+             for i in range(0, 16, 2)]
+    assert receipt["batchTokenDigestSha256"] == sha256("|".join(pairs).encode()).hexdigest()
+    assert not any(token in output.out for token in tokens)
+    assert "synthetic:round15" not in output.out
+    assert "synthetic-only" not in output.out
+    assert "manualFacts" not in output.out
+    assert "M4_MANUAL_REVIEW_JSON" not in __import__("os").environ
+    assert "default_transaction_read_only=on" in driver.connect.call_args.kwargs["options"]
+    assert cursor.execute.call_count == 2
+    assert cursor.execute.call_args_list[0].args[0] == (
+        "set transaction isolation level REPEATABLE READ READ ONLY"
+    )
+    assert cursor.execute.call_args_list[1].args[0].lstrip().startswith("select ")
+    connection.rollback.assert_called_once_with()
+
+
+@pytest.mark.parametrize("failure", ["disagreement", "signed_identity"])
+def test_actual_readonly_main_late_failure_emits_no_partial_receipt(
+    synthetic_readonly_run, monkeypatch, capsys, failure,
+):
+    module, _, _, _, requests, tokens, fault, batch = synthetic_readonly_run
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.MANUAL_MODE)
+    monkeypatch.setenv("M4_MANUAL_REVIEW_JSON", batch("mixed"))
+    fault["kind"] = failure
+    with pytest.raises(DataError):
+        module.main()
+    assert len(requests) == len(tokens) == 16
+    output = capsys.readouterr()
+    assert output.out == output.err == ""
+    assert "M4_MANUAL_REVIEW_JSON" not in __import__("os").environ
