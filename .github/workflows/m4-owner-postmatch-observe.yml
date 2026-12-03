@@ -95,7 +95,21 @@ jobs:
           raw=Path(sys.argv[1]).read_bytes()
           if not 350<=len(raw)<=1500:
               raise SystemExit('FAIL: bounded postmatch readonly receipt invalid')
-          row=json.loads(raw)
+          def unique_pairs(pairs):
+              row={}
+              for key,value in pairs:
+                  if key in row:
+                      raise ValueError('duplicate key')
+                  row[key]=value
+              return row
+          try:
+              row=json.loads(raw.decode('ascii'),object_pairs_hook=unique_pairs)
+          except (ValueError,RecursionError):
+              raise SystemExit('FAIL: malformed postmatch readonly receipt') from None
+          mode=os.environ.get('M4_RESULT_READONLY_MODE')
+          if type(row) is not dict or mode not in (
+                  'M4_RESULT_READONLY','M4_RESULT_MANUAL_REVIEW_READONLY'):
+              raise SystemExit('FAIL: invalid postmatch readonly receipt context')
           exact={'kind','runId','codeSha','fixtures','forecasts','abstentions',
                  'manualReviewMode','manualReviewedFixtures','manualCandidateFixtures',
                  'manualForecastCandidates','manualExcludedForecasts',
@@ -111,7 +125,7 @@ jobs:
               row['runId']!=os.environ['GITHUB_RUN_ID'] or
               row['codeSha']!=os.environ['GITHUB_SHA'] or
               row['manualReviewMode'] is not
-                  (os.environ['M4_RESULT_READONLY_MODE']=='M4_RESULT_MANUAL_REVIEW_READONLY') or
+                  (mode=='M4_RESULT_MANUAL_REVIEW_READONLY') or
               any(type(row[k]) is not int for k in (
                   'manualReviewedFixtures','manualCandidateFixtures',
                   'manualForecastCandidates','manualExcludedForecasts')) or
@@ -136,6 +150,7 @@ jobs:
               row['matchtvUnknownPlayedFieldCount']!=8 or
               row['sourceStatusSchemaOnly'] is not True or
               row['githubDigestTimeVerified'] is not True or
+              type(row['batchTokenDigestSha256']) is not str or
               not re.fullmatch(r'[a-f0-9]{64}',row['batchTokenDigestSha256']) or
               any(row[k] is not False for k in (
                   'publisherAuthenticityAttested','playedFinalAttested',
