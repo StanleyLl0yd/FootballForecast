@@ -2,11 +2,16 @@
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
 from hashlib import sha256
-from json import dumps
+from json import dumps, loads
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
 
 from football_forecast.data.contracts import DataError
+from football_forecast.evaluation.m4_manual_ledger_prepare import prepare_manual_ledger_record
+from football_forecast.evaluation.m4_manual_result_review import make_manual_review_template
 from football_forecast.evaluation.m4_postmatch_sources import (
     MATCHTV_MATCH_IDS,
     A5PostmatchAnchor,
@@ -18,10 +23,23 @@ from football_forecast.evaluation.m4_result_admission import (
     FrozenFixtureIdentity,
     compare_provisional_played_claims,
 )
+from football_forecast.evaluation.m4_result_oidc import (
+    CORROBORATION_AUDIENCE,
+    PRIMARY_AUDIENCE,
+)
 from football_forecast.research.m4_future_rpl_identity import DIRECTED
 from football_forecast.research.m4_future_rpl_independent import (
     MATCHTV_DAYS,
     MATCHTV_NAMES,
+)
+from football_forecast.research.m4_github_time_attestation import (
+    ACTOR,
+    ACTOR_ID,
+    ENVIRONMENT,
+    ISSUER,
+    POSTMATCH_WORKFLOW,
+    REPO,
+    REPO_ID,
 )
 
 KICKOFF = datetime(2026, 11, 21, 14, 30, tzinfo=UTC)
@@ -281,3 +299,201 @@ def test_openfoot_score_observation_rejects_administrative_award():
     })
     with pytest.raises(DataError):
         parse_openfoot_score_observation(body, _anchor(), OBSERVED)
+
+
+def _ledger_preparation_case(*, signed_changes=None, route=None, disagree=False):
+    """Local ephemeral synthetic signer only; never a real GitHub receipt."""
+    now = datetime.now(UTC).replace(microsecond=0)
+    anchor = _anchor()
+    primary_row = _openfoot_row()
+    if route is not None:
+        slot, names, score = {
+            "clubs": ("2026-11-21T10:00:00Z", ("Оренбург", "Балтика"), (0, 2)),
+            "protocol": ("2026-11-22T13:30:00Z", ("Динамо Мх", "Спартак"), (1, 1)),
+        }[route]
+        kickoff = datetime.fromisoformat(slot.replace("Z", "+00:00"))
+        home, away = DIRECTED[slot]
+        fixture = FrozenFixtureIdentity(
+            "rpl-2026-27-r15-" + kickoff.strftime("%Y%m%d-%H%M"),
+            "synthetic:ledger." + route, kickoff, home, away,
+        )
+        anchor = A5PostmatchAnchor(fixture, "provider:" + home, "provider:" + away)
+        primary_row = primary_row | {
+            "id": fixture.source_match_id, "kickoffAt": slot,
+            "homeTeam": {"id": anchor.home_provider_id, "name": names[0]},
+            "awayTeam": {"id": anchor.away_provider_id, "name": names[1]},
+            "score": {"home": score[0], "away": score[1]},
+        }
+    if disagree:
+        primary_row["score"] = {"home": 9, "away": 9}
+    body1, body2 = _openfoot_blob(primary_row), _matchtv_blob()
+    template = make_manual_review_template()
+    row = next(r for r in template["reviews"]
+               if r["fixtureKey"] == anchor.fixture.fixture_key)
+    if route is None:
+        row["witnesses"] = []
+        row["discipline"] = None
+    else:
+        def clock(value):
+            return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        # Synthetic goal sequence only, consistent with the synthetic calendar.
+        credited = [row["homeClub"]] * score[0] + [row["awayClub"]] * score[1]
+        running = [0, 0]
+        goals = []
+        for club in credited:
+            running[int(club == row["awayClub"])] += 1
+            goals.append([club, *running])
+        row["publisherProvenance"] = "REVIEWED_INDEPENDENT"
+        for witness in row["witnesses"]:
+            witness.update({
+                "reviewedAt": clock(now - timedelta(minutes=2)),
+                "status": "PLAYED_FULL_TIME", "score": list(score),
+                "events": ["KICKOFF", "HALF_TIME", "SECOND_HALF", "FULL_TIME"],
+                "goals": goals,
+            })
+        discipline = row["discipline"]
+        through = clock(now - timedelta(minutes=1))
+        discipline.update({
+            "scopeThrough": through, "reviewedAt": through,
+            "coverage": "COMPLETE_AS_OF_REVIEW",
+        })
+        for document in discipline["documents"]:
+            document["disposition"] = (
+                "HEARING_ANNOUNCED" if document["kind"] == "AGENDA" else "SANCTIONS_ONLY"
+            )
+    template["reviews"] = [row]
+    template["reviewerConfirmed"] = True
+    env = {
+        "GITHUB_REPOSITORY": REPO, "GITHUB_REF": "refs/heads/main",
+        "GITHUB_ACTOR": ACTOR, "GITHUB_ACTOR_ID": ACTOR_ID,
+        "GITHUB_TRIGGERING_ACTOR": ACTOR, "GITHUB_EVENT_NAME": "issue_comment",
+        "GITHUB_SHA": "a" * 40, "GITHUB_RUN_ID": "45123456789",
+        "GITHUB_RUN_ATTEMPT": "1",
+    }
+    signer = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = loads(RSAAlgorithm.to_jwk(signer.public_key()))
+    jwk.update({"kid": "synthetic-ledger-preparation", "alg": "RS256", "use": "sig"})
+
+    def token(audience):
+        issued = int(now.timestamp())
+        claims = {
+            "iss": ISSUER, "aud": audience, "iat": issued, "nbf": issued,
+            "exp": issued + 300, "jti": "synthetic-ledger-" + audience[-24:],
+            "sub": f"repo:{REPO}:environment:{ENVIRONMENT}",
+            "repository": REPO, "repository_id": REPO_ID,
+            "actor": ACTOR, "actor_id": ACTOR_ID, "ref": "refs/heads/main",
+            "sha": env["GITHUB_SHA"], "run_id": env["GITHUB_RUN_ID"],
+            "run_attempt": env["GITHUB_RUN_ATTEMPT"], "environment": ENVIRONMENT,
+            "workflow_ref": POSTMATCH_WORKFLOW, "event_name": "issue_comment",
+        }
+        claims.update(signed_changes or {})
+        return jwt.encode(claims, signer, algorithm="RS256", headers={"kid": jwk["kid"]})
+
+    return {
+        "anchor": anchor, "manual_batch": dumps(template),
+        "primary_body": body1, "corroboration_body": body2,
+        "primary_observed_at": now - timedelta(seconds=3),
+        "corroboration_observed_at": now - timedelta(seconds=2),
+        "primary_token": token(PRIMARY_AUDIENCE + sha256(body1).hexdigest()),
+        "corroboration_token": token(CORROBORATION_AUDIENCE + sha256(body2).hexdigest()),
+        "trusted_github_jwks": (jwk,), "github_env": env,
+        "verified_at": now + timedelta(seconds=1),
+    }
+
+
+def test_ledger_preparation_binds_parsed_bytes_receipts_and_manual_manifest():
+    args = _ledger_preparation_case()
+    record = prepare_manual_ledger_record(**args)
+    assert record.import_actor == ACTOR
+    assert record.import_actor_id == int(ACTOR_ID)
+    assert record.github_run_id == 45123456789
+    assert record.github_run_attempt == 1
+    assert record.manual.classification == "PRIVATE_MANUAL_WITNESS_INCOMPLETE"
+    assert record.manual.manifest_sha256 == sha256(record.manual.manifest_bytes).hexdigest()
+    manifest = loads(record.manual.manifest_bytes)
+    assert manifest["manualFacts"]["witnesses"] == []
+    for index, provider in enumerate((record.primary, record.corroboration)):
+        slot = ("primary", "corroboration")[index]
+        assert provider.claim.source_response_sha256 == sha256(args[slot + "_body"]).hexdigest()
+        assert provider.source_token_sha256 == sha256(args[slot + "_token"].encode()).hexdigest()
+        assert (manifest["providerClaims"][index]["bodySha256"] ==
+                provider.claim.source_response_sha256)
+        assert provider.source_oidc_jwt not in repr(provider)
+        assert provider.source_oidc_jwt not in repr(record)
+    assert record.manual.github_digest_time_attested is False
+    assert record.manual.settlement_authorized is False
+    assert record.manual.scoring_authorized is False
+    assert record.manual.publication_authorized is False
+
+
+@pytest.mark.parametrize("change", [
+    {"actor_id": "0"}, {"actor": "other"}, {"run_attempt": "2"},
+    {"run_id": "1"}, {"sha": "b" * 40}, {"environment": "other"},
+])
+def test_ledger_preparation_refuses_wrong_signed_owner_or_run(change):
+    with pytest.raises(DataError):
+        prepare_manual_ledger_record(**_ledger_preparation_case(signed_changes=change))
+
+
+@pytest.mark.parametrize("change", [
+    {"GITHUB_ACTOR_ID": "0"}, {"GITHUB_TRIGGERING_ACTOR": "other"},
+    {"GITHUB_RUN_ID": "0"}, {"GITHUB_RUN_ATTEMPT": "2147483648"},
+])
+def test_ledger_preparation_refuses_wrong_local_owner_or_id_range(change):
+    args = _ledger_preparation_case()
+    args["github_env"] = args["github_env"] | change
+    with pytest.raises(DataError):
+        prepare_manual_ledger_record(**args)
+
+
+def test_ledger_preparation_refuses_changed_provider_body_or_manual_input():
+    args = _ledger_preparation_case()
+    with pytest.raises(DataError):
+        prepare_manual_ledger_record(**(args | {"primary_body": args["primary_body"] + b" "}))
+    batch = loads(args["manual_batch"])
+    batch["reviewerConfirmed"] = False
+    with pytest.raises(DataError):
+        prepare_manual_ledger_record(**(args | {"manual_batch": dumps(batch)}))
+
+
+@pytest.mark.parametrize("route,witness_count", [("clubs", 2), ("protocol", 1)])
+def test_ledger_preparation_complete_routes_remain_unattested(route, witness_count):
+    args = _ledger_preparation_case(route=route)
+    record = prepare_manual_ledger_record(**args)
+    assert record.manual.classification == "PRIVATE_MANUAL_RESULT_REVIEW_CANDIDATE"
+    manifest = loads(record.manual.manifest_bytes)
+    assert len(manifest["manualFacts"]["witnesses"]) == witness_count
+    assert record.manual.manifest_bytes == dumps(
+        manifest, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
+    ).encode("ascii")
+    assert record.manual.manifest_sha256 == sha256(record.manual.manifest_bytes).hexdigest()
+    for flag in (
+        "publisher_authenticated", "github_digest_time_attested",
+        "played_final_attested", "kdk_clearance_attested", "settlement_authorized",
+        "scoring_authorized", "model_approved", "publication_authorized",
+        "holdout_2025_26_read",
+    ):
+        assert getattr(record.manual, flag) is False
+
+
+def test_ledger_preparation_rejects_even_correctly_signed_disagreeing_providers():
+    with pytest.raises(DataError):
+        prepare_manual_ledger_record(**_ledger_preparation_case(disagree=True))
+
+
+def test_ledger_preparation_keeps_contradictory_manual_facts_as_exclusion():
+    args = _ledger_preparation_case(route="clubs")
+    batch = loads(args["manual_batch"])
+    batch["reviews"][0]["witnesses"][0]["score"] = [1, 2]
+    record = prepare_manual_ledger_record(**(args | {"manual_batch": dumps(batch)}))
+    assert record.manual.classification == "PRIVATE_MANUAL_WITNESS_CONTRADICTORY"
+    assert record.manual.settlement_authorized is False
+
+
+def test_ledger_preparation_refuses_unpinned_manual_locator():
+    args = _ledger_preparation_case(route="protocol")
+    batch = loads(args["manual_batch"])
+    batch["reviews"][0]["witnesses"][0]["locator"] = "https://synthetic.invalid/other"
+    with pytest.raises(DataError):
+        prepare_manual_ledger_record(**(args | {"manual_batch": dumps(batch)}))
