@@ -138,3 +138,28 @@ manual read-only mode. Review its aggregate exclusions, and delete the
 temporary environment secret when no longer needed. Keep the local file
 private; no public commit, comment or artifact. This is not a permanent
 immutable ledger or scoring authorization.
+
+
+### Pure ledger record preparation (not an operational writer)
+
+`m4_manual_ledger_prepare.prepare_manual_ledger_record` is a disconnected,
+in-memory preparation layer. It consumes a strict private manual batch and
+the two actual provider bodies, reparses both bodies against the frozen A5
+identity, verifies both existing protected READONLY workflow receipts against
+caller-supplied trusted GitHub issuer keys, checks numeric owner/run/attempt
+identity and recomputes the canonical manual record. It retains only the
+typed claims, actual provider receipt material and manual structured bytes;
+raw provider bodies are not retained, and private record repr is disabled.
+It does not accept a preconstructed "verified" receipt as authority.
+
+This helper is not called by a deployed workflow. It does not allocate DB
+identifiers, check the current DB cutoff or FORECAST lineage, grant access,
+authenticate publishers, or write a row. Its return value is not a capability.
+Before an operational writer, verify the entire original cohort and model
+again inside the write transaction, lock the exact capture, verify the
+current ledger revision and provider uniqueness, append provider then manual
+records atomically, and derive any BLOCKED/UNATTESTED candidate from current
+DB state. ABSTAIN remains ineligible for candidates. No separate workflow
+identity, credential, grants, production migration or live run is approved
+here. Existing source permissions and the protected owner gate remain
+mandatory.
