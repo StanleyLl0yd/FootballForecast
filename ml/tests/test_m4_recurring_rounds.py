@@ -6,17 +6,22 @@ from test_m4_future_rpl_identity import _RU, _encode
 
 from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_future_rpl_identity import (
-    DIRECTED, verify_directed_future_identities,
+    DIRECTED,
+    verify_directed_future_identities,
 )
 from football_forecast.research.m4_future_rpl_independent import (
-    MATCHTV_NAMES, verify_live_matchtv_calendar,
+    MATCHTV_NAMES,
+    verify_live_matchtv_calendar,
 )
 from football_forecast.research.m4_future_rpl_source import (
-    COMPETITION, inspect_future_rpl_source,
+    COMPETITION,
+    inspect_future_rpl_source,
 )
 from football_forecast.research.m4_future_shadow import future_fixtures_from_validated_source
 from football_forecast.research.m4_rpl_rounds import (
-    round_calendar, round_directed, round_first_kickoff,
+    round_calendar,
+    round_directed,
+    round_first_kickoff,
 )
 
 OBSERVED = datetime(2026, 12, 4, 12, tzinfo=UTC)

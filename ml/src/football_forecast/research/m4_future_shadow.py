@@ -15,12 +15,12 @@ from football_forecast.research.m4_future_rpl_identity import (
     verify_directed_future_identities,
 )
 from football_forecast.research.m4_future_rpl_source import _json, _utc
-from football_forecast.research.m4_rpl_rounds import round_directed
 from football_forecast.research.m4_private_candidate import (
     MODEL_VERSION,
     PrivateCandidate,
     private_candidate_distribution,
 )
+from football_forecast.research.m4_rpl_rounds import round_directed
 
 FROZEN_MODEL_SHA256 = "b3eeb4cf950c38507572c6c6b4e3db7f133cf7cc2ee0593b2d940c66394b0a0c"
 TRAINING_SCOPE = "2018/19-2024/25-development-only"

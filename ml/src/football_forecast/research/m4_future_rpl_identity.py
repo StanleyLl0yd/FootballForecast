@@ -1,7 +1,7 @@
-"""Strict directed identity corroboration for future 2026/27 RPL round 15.
+"""Strict directed identity corroboration for reviewed future 2026/27 RPL rounds.
 
-The eight canonical pairs and UTC slots were predeclared from independently
-published Championat and Sport-Express schedules (observed 12 Nov 2026).
+The canonical pairs and UTC slots are predeclared from independent published
+schedules; the original round-15 identity mapping is retained.
 A provider name match is NOT independent proof of the provider's club ID,
 original serving time, receipt signature, or permission to write forecasts.
 Unknown names fail closed. No I/O, model, database, public API or 2025/26 reads.
@@ -14,7 +14,7 @@ from football_forecast.research.m4_future_rpl_source import _json, _utc
 from football_forecast.research.m4_rpl_rounds import round_calendar, round_directed
 
 # Original first-cohort compatibility export; later rounds never replace it.
-DIRECTED = round_directed(15)
+DIRECTED = dict(round_directed(15))
 
 # Explicit, reviewable aliases only. No fuzzy names or guessing city identity.
 _NAMES = {

@@ -134,7 +134,8 @@ def test_round_selection_preserves_owner_only_write_boundary(monkeypatch):
     from football_forecast.data.contracts import DataError
 
     runner = run_path(str(ROOT / "scripts/m4-owner-prospective-capture.py"))
-    workflow = (ROOT / ".github/workflows/m4-owner-prospective-capture.yml").read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/m4-owner-prospective-capture.yml"
+                ).read_text(encoding="utf-8")
     assert "github.event.comment.body == '/m4-private-capture-round-17-once'" in workflow
     assert "github.event.comment.body == '/m4-private-capture-round-17-dry-run'" in workflow
     assert "M4_CAPTURE_ROUND" in workflow

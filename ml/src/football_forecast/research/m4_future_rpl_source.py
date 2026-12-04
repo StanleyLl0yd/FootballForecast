@@ -1,7 +1,7 @@
 """M4-A5 read-only prospective fixture-source observation, never forecasting.
 
-Strict, *predeclared* 15th-round RPL 2026/27 calendar based on independent
-public schedules verified 11 Nov 2026 (MatchTV, Championat). No 2025/26.
+Strict, predeclared full-round RPL 2026/27 calendars based on independent
+public schedules (MatchTV, Championat). No 2025/26.
 A positive source probe only proves that a response was observed after M4
 began. It does NOT certify the provider's first-serving UTC, the captured
 data's independence or authorization to write a private forecast.

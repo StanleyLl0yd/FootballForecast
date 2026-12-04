@@ -28,7 +28,6 @@ from football_forecast.research.m4_future_rpl_source import (
     M4_START,
     inspect_future_rpl_source,
 )
-from football_forecast.research.m4_rpl_rounds import round_calendar, round_first_kickoff
 from football_forecast.research.m4_future_shadow import (
     FROZEN_MODEL_SHA256,
     entry_idempotency_sha256,
@@ -40,6 +39,7 @@ from football_forecast.research.m4_github_time_attestation import (
     PROSPECTIVE_WORKFLOW,
     attest_future_source_digests,
 )
+from football_forecast.research.m4_rpl_rounds import round_calendar, round_first_kickoff
 
 STAGE = "OWNER_GATE"
 COMMIT_MARKER = "M4_PRIVATE_CAPTURE_COMMIT"
@@ -171,6 +171,13 @@ def _insert_private_batch(cursor, fixtures, decisions, model_id, proof,
     )
     if cursor.fetchone() is not None:
         raise DataError("M4: original private prospective capture already exists")
+    cursor.execute(
+        """select 1 from ff_private.ff_m4_time_proofs
+           where source_match_id = any(%s) limit 1""",
+        ([f.source_match_id for f in fixtures],),
+    )
+    if cursor.fetchone() is not None:
+        raise DataError("M4: source match already captured in another cohort")
 
     run_id = int(os.environ["GITHUB_RUN_ID"])
     attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
