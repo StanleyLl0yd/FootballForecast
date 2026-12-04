@@ -145,3 +145,82 @@ def test_round_selection_preserves_owner_only_write_boundary(monkeypatch):
     monkeypatch.setenv("M4_CAPTURE_ROUND", "18")
     with pytest.raises(DataError):
         runner["_round_number"]()
+
+
+def test_prospective_same_day_retry_only_after_valid_authenticated_empty():
+    from json import dumps
+    from runpy import run_path
+    from unittest.mock import MagicMock
+    from urllib.parse import parse_qs, urlparse
+
+    import pytest
+
+    from football_forecast.data.contracts import DataError
+    from football_forecast.research.m4_future_rpl_source import MAX_BYTES_PER_DAY
+
+    fetch = run_path(str(ROOT / "scripts/m4-owner-prospective-capture.py"))["_fetch_openfoot_day"]
+    day = "2026-12-04"
+    key = "synthetic-credential"
+
+    def body(rows, *, count=None, authenticated=True):
+        return dumps({
+            "data": rows,
+            "meta": {"count": len(rows) if count is None else count,
+                     "access": {"authenticated": authenticated}},
+        }).encode()
+
+    empty = body([])
+    present = body([{"id": "synthetic-fixture"}])
+    invalid = (
+        body([], count=1), body([], authenticated=False),
+        b'{"data":[],"data":[]}', b'not-json', body([{}] * 9),
+    )
+
+    def client_for(*bodies):
+        client = MagicMock()
+        responses = []
+        for raw in bodies:
+            response = MagicMock()
+            response.__enter__.return_value = response
+            response.status = 200
+            response.headers = {"Content-Type": "application/json"}
+            response.read.return_value = raw
+            responses.append(response)
+        client.open.side_effect = responses
+        return client, responses
+
+    client, responses = client_for(empty, present)
+    assert fetch(client, key, day, retry_empty=True) == present
+    requests = [call.args[0] for call in client.open.call_args_list]
+    assert len(requests) == 2
+    exact, fallback = [parse_qs(urlparse(req.full_url).query) for req in requests]
+    assert exact == {"competition": ["comp_premier_league_rus"], "date": [day]}
+    assert fallback == {"competition": exact["competition"], "season": ["2026/27"],
+                        "date_from": [day], "date_to": [day]}
+    assert all(urlparse(req.full_url).netloc == "openfootapi.com" for req in requests)
+    assert all(req.get_header("Authorization") == "Bearer " + key for req in requests)
+    for response in responses:
+        response.read.assert_called_once_with(MAX_BYTES_PER_DAY + 1)
+
+    for raw, retry_empty in [(present, True), (present, False)]:
+        client, _ = client_for(raw)
+        assert fetch(client, key, day, retry_empty=retry_empty) == present
+        assert client.open.call_count == 1
+
+    for raw in invalid:
+        client, _ = client_for(raw)
+        with pytest.raises(DataError):
+            fetch(client, key, day, retry_empty=True)
+        assert client.open.call_count == 1
+
+    client, _ = client_for(empty)
+    with pytest.raises(DataError):
+        fetch(client, key, day, retry_empty=False)
+    assert client.open.call_count == 1
+    assert fetch.__globals__["STAGE"] == "OPENFOOT_EMPTY"
+
+    client, _ = client_for(empty, empty)
+    with pytest.raises(DataError):
+        fetch(client, key, day, retry_empty=True)
+    assert client.open.call_count == 2
+    assert fetch.__globals__["STAGE"] == "OPENFOOT_EMPTY"
