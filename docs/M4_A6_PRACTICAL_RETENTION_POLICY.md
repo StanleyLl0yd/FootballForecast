@@ -110,3 +110,45 @@ manual facts against fresh existing provider receipts. They do not persist
 actual evidence. The append-only schema extension requires further review.
 Separate owner approval for live migration/write and settlement/scoring remains.
 No publication, paid sources, TSA/CRL/TUF reopening or source-use bypass.
+
+## Owner-approved delegated review (2026-12-04)
+
+The owner explicitly authorized delegation of ordinary A6 source review and
+structured evidence preparation to the project assistant. The owner is not
+required to personally read match reports, inspect disciplinary archives or
+manually transcribe JSON. This supersedes that operational expectation in
+prior checklists and issue comments; it does not lower factual acceptance
+requirements or authorize prohibited automated extraction.
+
+- The delegated reviewer may examine lawfully accessible original official
+  materials through supported ordinary reference access, check provenance,
+  compare directed fixture facts and review the bounded KDK/appeal scope.
+  Record actual reviewer/method and observation time truthfully. The owner
+  authorizes delegation, not an assertion that the owner personally reviewed
+  a document. Indexed text and snippets are discovery only; inaccessible,
+  incomplete, stale or contradictory material remains excluded. Do not
+  retry blocked routes through mirrors, proxies or disabled workers.
+- Prepare private structured evidence and run offline validation only for
+  actually reviewed facts. Preserve the frozen eight-fixture cohort, provider
+  receipt checks, scope and freshness rules, and all adverse/pending vetoes.
+  The existing v1 `reviewerConfirmed` field means actual direct review, not
+  owner delegation alone. Do not set it solely because this policy exists.
+- Keep reviewer provenance distinct from authenticated submitter identity.
+  Before accepting assistant-prepared positive records through a protected
+  workflow, review an explicit provenance contract and an authorized private
+  transfer mechanism. Preserve existing v1 semantics and immutable historical
+  records; do not silently relabel assistant input as human review or relax
+  the owner-only workflow identity. No private payload in public comments,
+  PRs, dispatch inputs, artifacts or logs. If a secure submission capability
+  is unavailable, report that technical blocker instead of requesting the
+  owner to repeat the factual research or inventing an alternative channel.
+- The owner retains separate approval of live migrations, live DB writes,
+  settlement/scoring, model approval and publication. A6-A8 remain open;
+  the sealed 2025/26 holdout and source-use restrictions remain unchanged.
+
+Reference-access checkpoint (2026-12-04): direct access to the pinned RFS
+KDK and appeal archives, agenda/issued notice, and protocol 114 was unavailable
+through the review interface. Indexed material points to an additional KDK
+meeting on 2 December (RFS archive), but does not establish its complete scope
+or a result disposition for any A5 fixture. No new direct-review confirmation,
+provider receipt, eligible candidate, or complete archive clearance is claimed.

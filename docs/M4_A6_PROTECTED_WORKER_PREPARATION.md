@@ -79,6 +79,8 @@ process environment before DB/network use. Never put actual facts in public
 GitHub comments, PRs, dispatch inputs, artifacts or logs. Ordinary mode does
 not consume the secret. No automatic dispatch and no new DB permissions.
 
+> **2026-12-04 delegated review:** [Current owner decision](M4_A6_PRACTICAL_RETENTION_POLICY.md#owner-approved-delegated-review-2026-12-04). The assistant may do the factual review and private preparation; the owner need not personally research or transcribe results. Existing v1 is unchanged. Review truthful reviewer provenance and secure submission before accepting delegated positive records; owner authentication is not evidence of personal reading. No new source-use or live-write authority.
+
 The input schema is `ff-m4-manual-review-v1` with `method=MANUAL_DIRECT_REVIEW`,
 `reviewerConfirmed=true`, and 1–8 reviewed fixture records. Exact field and
 type contract is in `m4_manual_result_review.py`; test records are synthetic,
@@ -107,6 +109,8 @@ authorized by code preparation alone.
 
 
 ### Local review checklist and private submission
+
+The existing human-operated submission instructions below remain a fallback, not a requirement for the owner to perform factual research. A delegated reviewer must use actual permitted direct review; a private transfer mechanism must retain the protected submitter gate.
 
 Use a local trusted checkout of the released code, not a feature branch.
 Generate a deliberately incomplete checklist outside the public repository.
