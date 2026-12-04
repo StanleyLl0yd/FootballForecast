@@ -78,3 +78,20 @@ Known four unresolved KDK slots remain excluded, so at most four of six
 forecasts can contribute; zero eligible forecasts refuses without writing.
 After reviewed release and migration, the exact owner command in #304 is
 `/m4-preliminary-metrics-store`. No routine manual JSON required.
+
+## First live attempt and provider recovery (2026-12-04)
+
+The protected #397 release was verified on exact main; independent release
+integrity run 47333434431 succeeded. Only migration
+`20261204122128_m4_private_preliminary_metrics` was applied to live PG17.
+Verified FORCE RLS, three active protection triggers, zero client grants,
+no strict 0017 tables. First authorized aggregate run 47333563807 refused
+before storage at preliminary computation; ordinary read-only diagnostic
+47333743498 refused at the first primary provider stage. No aggregates
+were stored. Do not claim a result or provider outage: exact reason was not
+observable from the previous coarse stage. The new preliminary path uses
+the documented date-scoped current-season OpenFoot match filter (same
+endpoint and fixed dates) with exact immutable source ID selection, strict
+scope, distinct provider raw-body receipt verification and fixed safe
+failure categories. Strict/manual modes keep the one-row source contract.
+No alternate access credentials, increased privilege or source expansion.
