@@ -21,6 +21,7 @@ from urllib.request import (
 )
 
 from football_forecast.data.contracts import DataError
+from football_forecast.evaluation.m4_club_report_review import PENDING_KDK_FIXTURES
 from football_forecast.evaluation.m4_manual_result_review import (
     CANDIDATE,
     assess_manual_result_review,
@@ -29,6 +30,14 @@ from football_forecast.evaluation.m4_manual_result_review import (
 from football_forecast.evaluation.m4_postmatch_sources import (
     A5PostmatchAnchor, MATCHTV_MATCH_IDS,
     parse_matchtv_result_candidate, parse_openfoot_score_observation,
+)
+from football_forecast.evaluation.m4_preliminary_provider_evaluation import (
+    ProviderPair,
+    summarize_provider_agreement,
+)
+from football_forecast.evaluation.m4_private_prospective import (
+    UNIFORM_1X2_BASELINE,
+    ShadowVersion,
 )
 from football_forecast.evaluation.m4_result_admission import (
     FrozenFixtureIdentity,
@@ -49,6 +58,7 @@ from football_forecast.research.m4_github_time_attestation import (
 STAGE = "OWNER_GATE"
 READONLY_MODE = "M4_RESULT_READONLY"
 MANUAL_MODE = "M4_RESULT_MANUAL_REVIEW_READONLY"
+PRELIMINARY_MODE = "M4_PRELIMINARY_METRICS_READONLY"
 MAX_JSON = 150_000
 MAX_HTML = 8_000_000
 FROZEN_MODEL_SHA = "b3eeb4cf950c38507572c6c6b4e3db7f133cf7cc2ee0593b2d940c66394b0a0c"
@@ -78,7 +88,9 @@ def _gate():
         "M4_RESULT_READONLY_GATE": "true",
     }
     if (any(os.getenv(k) != v for k, v in expected.items())
-            or os.getenv("M4_RESULT_READONLY_MODE") not in (READONLY_MODE, MANUAL_MODE)
+            or os.getenv("M4_RESULT_READONLY_MODE") not in (
+                READONLY_MODE, MANUAL_MODE, PRELIMINARY_MODE,
+            )
             or os.getenv("GITHUB_EVENT_NAME") not in ("issue_comment", "workflow_dispatch")
             or not os.getenv("GITHUB_RUN_ID", "").isdigit()
             or not os.getenv("GITHUB_RUN_ATTEMPT", "").isdigit()
@@ -100,7 +112,7 @@ def _manual_input():
     raw = os.environ.pop("M4_MANUAL_REVIEW_JSON", "")
     if mode == MANUAL_MODE:
         return parse_manual_review_batch(raw, datetime.now(UTC))
-    if mode != READONLY_MODE or raw:
+    if mode not in (READONLY_MODE, PRELIMINARY_MODE) or raw:
         _deny()
     return {}
 
@@ -141,7 +153,14 @@ def _connection():
     )
 
 
-def _read_immutable_a5():
+def _read_immutable_a5(*, preliminary=False):
+    # Only the separate preliminary mode reads probabilities.
+    extra = (
+        ",e.fixture_key,e.previous_entry_id,e.idempotency_sha256,"
+        "e.home_win,e.draw,e.away_win,e.abstention_reason,"
+        "greatest(c.source_observed_at,c.kickoff_observed_at)"
+        if preliminary else ""
+    )
     with _connection() as conn, conn.cursor() as cur:
         cur.execute("set transaction isolation level REPEATABLE READ READ ONLY")
         cur.execute(
@@ -151,7 +170,8 @@ def _read_immutable_a5():
                       e.entry_kind,e.entry_state,e.committed_at,
                       e.publication_allowed,e.holdout_2025_26_read,e.revision,
                       m.model_sha256,m.model_state,m.production_approved,
-                      m.public_release_allowed,m.holdout_2025_26_read
+                      m.public_release_allowed,m.holdout_2025_26_read"""
+            + extra + """
                from ff_private.ff_m4_future_captures c
                join ff_private.ff_m4_time_proofs p on p.capture_id=c.id
                join ff_private.ff_m4_shadow_entries e on e.capture_id=c.id
@@ -166,11 +186,12 @@ def _read_immutable_a5():
         _deny()
     anchors = []
     kinds = []
+    versions = []
     seen_ids = set()
     for row in rows:
         (key, kickoff, home, away, source_id, home_id, away_id, captured,
          proof_committed, kind, state, shadow_committed, publication, holdout,
-         revision, model_sha, model_state, approved, public_model, holdout_model) = row
+         revision, model_sha, model_state, approved, public_model, holdout_model) = row[:20]
         if (type(key) is not str or key in seen_ids
                 or not isinstance(kickoff, datetime)
                 or kickoff.utcoffset() != timedelta(0)
@@ -197,10 +218,28 @@ def _read_immutable_a5():
             away_provider_id=away_id,
         ))
         kinds.append(kind)
+        if preliminary:
+            (entry_key, previous_id, input_sha, h, draw, a, reason, observed) = row[20:]
+            if entry_key != key or previous_id is not None:
+                _deny()
+            if kind == "ABSTAIN" and any(v is not None for v in (h, draw, a)):
+                _deny()
+            if not isinstance(observed, datetime) or not observed <= captured <= proof_committed:
+                _deny()
+            versions.append(ShadowVersion(
+                fixture_key=key, revision=revision, kickoff_at=kickoff,
+                observed_at=observed, committed_at=shadow_committed,
+                model_sha256=model_sha, input_sha256=input_sha, kind=kind,
+                probs=(h, draw, a) if kind == "FORECAST" else None,
+                prior=UNIFORM_1X2_BASELINE if kind == "FORECAST" else None,
+                abstention_reason=reason,
+            ))
     if set(seen_ids) != set(MATCHTV_MATCH_IDS):
         _deny()
     if kinds.count("FORECAST") != 6 or kinds.count("ABSTAIN") != 2:
         _deny()
+    if preliminary:
+        return tuple(anchors), tuple(kinds), tuple(versions)
     return tuple(anchors), tuple(kinds)
 
 
@@ -233,11 +272,22 @@ def main():
     global STAGE
     key = _gate()
     STAGE = "MANUAL_INPUT"
-    manual_mode = os.getenv("M4_RESULT_READONLY_MODE") == MANUAL_MODE
+    mode = os.getenv("M4_RESULT_READONLY_MODE")
+    manual_mode = mode == MANUAL_MODE
+    preliminary_mode = mode == PRELIMINARY_MODE
     manual_input = _manual_input()
     manual_reviews = {}
     STAGE = "IMMUTABLE_A5_READ"
-    anchors, kinds = _read_immutable_a5()
+    versions = ()
+    preliminary_pairs = []
+    if preliminary_mode:
+        anchors, kinds, versions = _read_immutable_a5(preliminary=True)
+        # Validate all original forecasts, including excluded slots, before I/O.
+        summarize_provider_agreement(
+            versions, (), tuple(sorted(PENDING_KDK_FIXTURES)), datetime.now(UTC),
+        )
+    else:
+        anchors, kinds = _read_immutable_a5()
     opener = build_opener(_NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
     STAGE = "TRUSTED_GITHUB_KEY_DISCOVERY"
     jwks = _keys_from_github()
@@ -248,6 +298,10 @@ def main():
     github_env = {name: os.environ[name] for name in GH_ENV_KEYS}
     for ordinal, anchor in enumerate(anchors, 1):
         fixture = anchor.fixture
+        if preliminary_mode and (
+            kinds[ordinal - 1] == "ABSTAIN" or fixture.fixture_key in PENDING_KDK_FIXTURES
+        ):
+            continue
         STAGE = "POSTMATCH_SOURCE_" + str(ordinal)
         query = urlencode({
             "competition": COMPETITION,
@@ -262,9 +316,14 @@ def main():
             "application/json", MAX_JSON,
         )
         primary_observed = datetime.now(UTC)
-        primary = parse_openfoot_score_observation(
-            primary_body, anchor, primary_observed,
-        )
+        try:
+            primary = parse_openfoot_score_observation(
+                primary_body, anchor, primary_observed,
+            )
+        except DataError:
+            if preliminary_mode:
+                continue
+            raise
         # Aggregate ONLY the presence of the explicit source status field.
         # This is NOT authentication of real played/technical final status.
         status_bucket = _source_status_capability(primary)
@@ -283,9 +342,18 @@ def main():
             "text/html", MAX_HTML,
         )
         corroboration_observed = datetime.now(UTC)
-        corroboration = parse_matchtv_result_candidate(
-            corroboration_body, anchor, corroboration_observed,
-        )
+        try:
+            corroboration = parse_matchtv_result_candidate(
+                corroboration_body, anchor, corroboration_observed,
+            )
+        except DataError:
+            if preliminary_mode:
+                continue
+            raise
+        if preliminary_mode and (primary.home_goals, primary.away_goals) != (
+            corroboration.home_goals, corroboration.away_goals
+        ):
+            continue
         STAGE = "POSTMATCH_GITHUB_DIGEST_" + str(ordinal)
         primary_token = _token_for_audience(
             PRIMARY_AUDIENCE + primary.source_response_sha256, github_env,
@@ -294,10 +362,11 @@ def main():
             CORROBORATION_AUDIENCE + corroboration.source_response_sha256,
             github_env,
         )
+        compared_at = datetime.now(UTC)
         evidence = verify_unattested_postmatch_score_digests(
             fixture, primary, corroboration, primary_body,
             corroboration_body, primary_token, corroboration_token,
-            jwks, github_env, datetime.now(UTC),
+            jwks, github_env, compared_at,
         )
         if (not evidence.github_digest_time_attested
                 or evidence.publisher_authenticity_attested
@@ -308,6 +377,9 @@ def main():
                 or evidence.model_approved
                 or evidence.holdout_2025_26_read):
             _deny()
+        if preliminary_mode:
+            preliminary_pairs.append(ProviderPair(fixture, primary, corroboration, compared_at))
+            continue
         # The manual route reuses the already verified provider comparison;
         # it never fetches a club or RFS document and cannot sign its bytes.
         if fixture.fixture_key in manual_input:
@@ -335,6 +407,29 @@ def main():
             (evidence.primary_token_sha256 +
              evidence.corroboration_token_sha256).encode()
         ).hexdigest())
+    if preliminary_mode:
+        STAGE = "PRELIMINARY_PRIVATE_COMPUTATION"
+        summary = summarize_provider_agreement(
+            versions, tuple(preliminary_pairs), tuple(sorted(PENDING_KDK_FIXTURES)),
+            datetime.now(UTC),
+        )
+        # Public repository: no metrics, count of included outcomes, per-fixture
+        # labels or reversible metric digest in the receipt. This is a rehearsal
+        # of protected computation, not a private delivery channel.
+        if summary.preliminary_scored == 0:
+            _deny()
+        print(dumps({
+            "kind": "M4_PRIVATE_PRELIMINARY_COMPUTED_NOT_EXPORTED",
+            "runId": os.environ["GITHUB_RUN_ID"],
+            "codeSha": os.environ["GITHUB_SHA"],
+            "databaseWrite": False,
+            "playedFinalAttested": False,
+            "settlementAuthorized": False,
+            "publicationAuthorized": False,
+            "holdout2025_26Read": False,
+        }, sort_keys=True, separators=(",", ":")))
+        return
+
     STAGE = "FINAL_READONLY_RECEIPT"
     if (len(digests) != 8 or
             openfoot_played_field_count + openfoot_unknown_field_count != 8):
