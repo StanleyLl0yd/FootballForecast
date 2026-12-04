@@ -6,6 +6,12 @@ on:
         description: 'M4_PRIVATE_CAPTURE_DRY_RUN or M4_PRIVATE_CAPTURE_COMMIT'
         required: true
         type: string
+      round:
+        description: 'Reviewed prospective RPL round'
+        required: true
+        type: choice
+        default: '15'
+        options: ['15', '17']
   issue_comment:
     types: [created]
 permissions: {contents: read}
@@ -22,6 +28,7 @@ jobs:
       github.triggering_actor == 'StanleyLl0yd' &&
       (
         (github.event_name == 'workflow_dispatch' &&
+         (inputs.round == '15' || inputs.round == '17') &&
          (inputs.confirmation == 'M4_PRIVATE_CAPTURE_DRY_RUN' ||
           inputs.confirmation == 'M4_PRIVATE_CAPTURE_COMMIT')) ||
         (github.event_name == 'issue_comment' &&
@@ -32,7 +39,9 @@ jobs:
          github.event.comment.user.login == 'StanleyLl0yd' &&
          github.event.comment.author_association == 'OWNER' &&
          (github.event.comment.body == '/m4-private-capture-dry-run' ||
-          github.event.comment.body == '/m4-private-capture-once'))
+          github.event.comment.body == '/m4-private-capture-once' ||
+          github.event.comment.body == '/m4-private-capture-round-17-dry-run' ||
+          github.event.comment.body == '/m4-private-capture-round-17-once'))
       )
     permissions: {contents: read, id-token: write}
     runs-on: ubuntu-latest
@@ -48,7 +57,8 @@ jobs:
       - name: Live independent source, GitHub signatures, frozen model and PG capture
         shell: bash
         env:
-          M4_CAPTURE_GATED: ${{ (github.event_name == 'issue_comment' && github.event.comment.body == '/m4-private-capture-once') || (github.event_name == 'workflow_dispatch' && inputs.confirmation == 'M4_PRIVATE_CAPTURE_COMMIT') }}
+          M4_CAPTURE_GATED: ${{ (github.event_name == 'issue_comment' && (github.event.comment.body == '/m4-private-capture-once' || github.event.comment.body == '/m4-private-capture-round-17-once')) || (github.event_name == 'workflow_dispatch' && inputs.confirmation == 'M4_PRIVATE_CAPTURE_COMMIT') }}
+          M4_CAPTURE_ROUND: ${{ (github.event_name == 'workflow_dispatch' && inputs.round) || ((github.event.comment.body == '/m4-private-capture-round-17-dry-run' || github.event.comment.body == '/m4-private-capture-round-17-once') && '17') || '15' }}
           OPENFOOT_API_KEY: ${{ secrets.OPENFOOT_API_KEY }}
           PGHOST: ${{ secrets.M1_PGHOST }}
           PGUSER: ${{ secrets.M1_PGUSER }}
@@ -68,6 +78,7 @@ jobs:
           [[ "$GITHUB_TRIGGERING_ACTOR" == 'StanleyLl0yd' ]]
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           [[ "$M4_CAPTURE_GATED" == true || "$M4_CAPTURE_GATED" == false ]]
+          [[ "$M4_CAPTURE_ROUND" == 15 || "$M4_CAPTURE_ROUND" == 17 ]]
           [[ -n "$OPENFOOT_API_KEY" ]]
           for name in PGHOST PGUSER PGDATABASE PGPASSWORD; do
             [[ -n "${!name:-}" ]] || { echo 'FAIL: missing protected DB credential'; exit 2; }
@@ -100,7 +111,7 @@ jobs:
           row=json.loads(raw)
           exact={'kind','runId','codeSha','sourceSha256','calendarSha256',
                  'sourceOidcTokenSha256','kickoffOidcTokenSha256','modelSha256',
-                 'fixtures','forecasts','abstentions','persisted',
+                 'round','fixtures','forecasts','abstentions','persisted',
                  'publicForecastsWritten','modelApproved','holdoutRead'}
           store=os.environ['M4_CAPTURE_GATED']=='true'
           kind=('M4_PRIVATE_PROSPECTIVE_COMMITTED' if store
@@ -110,6 +121,7 @@ jobs:
               row['codeSha']!=os.environ['GITHUB_SHA'] or
               row['modelSha256']!=
                 'b3eeb4cf950c38507572c6c6b4e3db7f133cf7cc2ee0593b2d940c66394b0a0c' or
+              type(row['round']) is not int or str(row['round'])!=os.environ['M4_CAPTURE_ROUND'] or
               row['fixtures']!=8 or type(row['forecasts']) is not int or
               type(row['abstentions']) is not int or
               row['forecasts']+row['abstentions']!=8 or
@@ -125,7 +137,7 @@ jobs:
           print('M4_PRIVATE_PROSPECTIVE_CALENDAR_SHA256='+row['calendarSha256'])
           with open(os.environ['GITHUB_STEP_SUMMARY'],'a',encoding='utf-8') as out:
               out.write('## M4 future private shadow; no public forecasts\n')
-              out.write('2026/27 RPL round 15: '+str(row['fixtures'])+
+              out.write('2026/27 RPL round '+str(row['round'])+': '+str(row['fixtures'])+
                         ' prospective fixtures; '+str(row['forecasts'])+
                         ' private forecasts, '+str(row['abstentions'])+
                         ' identity abstentions.\n')

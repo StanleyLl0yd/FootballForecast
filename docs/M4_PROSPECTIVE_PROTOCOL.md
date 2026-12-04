@@ -492,3 +492,25 @@ availability issue without broadening URL discovery or reading historic H2H.
 ## Latest owner-approved A6 preliminary tier (2026-12-04)
 
 The [preliminary evaluation policy](M4_A6_PRELIMINARY_EVALUATION.md) supersedes older blanket scoring prohibitions only for explicitly preliminary, closed provider-agreement metrics. UNKNOWN played status remains UNKNOWN. No strict A6 settlement or acceptance, source-use expansion, live write, model approval or publication is authorized.
+
+## P0 repeatable full-round capture (2026-12-04)
+
+The first A5 cohort remains round 15; round 17 is separately reviewed against
+[MatchTV](https://matchtv.ru/football/rpl/calendar/2026-27) and
+[Championat](https://www.championat.com/football/_russiapl/tournament/7096/calendar/).
+All eight directed fixtures and UTC kickoff minutes agree in the displayed
+4–6 December schedule. Round 17 starts 2026-12-04 16:30 UTC; the existing
+15-minute lead applies to source observation, signed proof and DB commit.
+The round registry is a scope constraint only, not a live receipt. A5 original
+keys, evaluation scope, model bytes, owner gate and private DB protections are
+unchanged. No forecast can be backdated; once the first kickoff margin has
+passed, refuse the entire reviewed full round before source I/O.
+
+The protected existing workflow accepts an explicit reviewed round selection
+(15 or 17) for manual dispatch; the exact owner issue commands for round 17 are
+`/m4-private-capture-round-17-dry-run` and
+`/m4-private-capture-round-17-once`. The original round-15 commands do not
+switch scope. Unknown rounds refuse, including TBA-only future fixtures.
+Synthetic validation is not evidence of live source access or a committed
+forecast; verify exact-head, exact-main and release before any live capture.
+Round 17 evaluation and recurring scheduling remain separate follow-up work.

@@ -11,11 +11,11 @@ from json import dumps, loads
 
 from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_future_rpl_identity import (
-    DIRECTED,
     _club,
     verify_directed_future_identities,
 )
 from football_forecast.research.m4_future_rpl_source import _json, _utc
+from football_forecast.research.m4_rpl_rounds import round_directed
 from football_forecast.research.m4_private_candidate import (
     MODEL_VERSION,
     PrivateCandidate,
@@ -76,10 +76,11 @@ def _id(value: object):
 
 
 def future_fixtures_from_validated_source(
-    day_bytes: dict[str, bytes],
+    day_bytes: dict[str, bytes], *, round_number: int = 15,
 ) -> tuple[FutureFixture, ...]:
     """Requires the independently pinned named fixture ID mapping."""
-    verify_directed_future_identities(day_bytes)
+    directed = round_directed(round_number)
+    verify_directed_future_identities(day_bytes, round_number=round_number)
     fixtures = []
     seen_match: set[str] = set()
     for day in sorted(day_bytes):
@@ -87,7 +88,7 @@ def future_fixtures_from_validated_source(
         for row in doc["data"]:
             kickoff = _utc(row["kickoffAt"])
             slot = kickoff.strftime("%Y-%m-%dT%H:%M:%SZ")
-            home, away = DIRECTED[slot]
+            home, away = directed[slot]
             if (row["status"] != "scheduled"
                     or _club(row["homeTeam"]["name"]) != home
                     or _club(row["awayTeam"]["name"]) != away):
@@ -99,7 +100,7 @@ def future_fixtures_from_validated_source(
                 _deny()
             seen_match.add(match)
             fixtures.append(FutureFixture(
-                fixture_key="rpl-2026-27-r15-" + kickoff.strftime("%Y%m%d-%H%M"),
+                fixture_key=f"rpl-2026-27-r{round_number}-" + kickoff.strftime("%Y%m%d-%H%M"),
                 source_match_id=match,
                 kickoff=kickoff,
                 home_slug=home,
