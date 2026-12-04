@@ -85,6 +85,12 @@ jobs:
         run: |
           python -m pip install 'psycopg[binary]==3.3.6'
           python tests/m2-private-rpl-pg17-roundtrip.py
+      - name: Round-trip canonical Python A6 records against disposable PostgreSQL 17
+        env:
+          PGPASSWORD: ci-only-postgres-password
+          PYTHONPATH: ml/src
+          M4_DISPOSABLE_CI: '1'
+        run: python tests/m4-private-result-pg17-roundtrip.py
       - name: Promote synthetic M1 fixtures with stable links and no invented kickoffs
         shell: bash
         run: |
