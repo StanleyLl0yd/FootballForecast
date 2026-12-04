@@ -152,3 +152,7 @@ through the review interface. Indexed material points to an additional KDK
 meeting on 2 December (RFS archive), but does not establish its complete scope
 or a result disposition for any A5 fixture. No new direct-review confirmation,
 provider receipt, eligible candidate, or complete archive clearance is claimed.
+
+## Latest owner-approved preliminary evaluation (2026-12-04)
+
+See [the separate preliminary evaluation policy](M4_A6_PRELIMINARY_EVALUATION.md). Matching permitted provider scores may support private preliminary metrics without official played-final/KDK clearance; known adverse results remain excluded. All earlier strict settlement, final verification and authorization requirements remain for the final tier. The official archive, private manual JSON and writer are no longer preliminary prerequisites.

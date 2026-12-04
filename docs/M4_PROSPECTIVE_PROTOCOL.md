@@ -488,3 +488,7 @@ The full eight-source batch still fails closed for any individual failure,
 and even a successful fetch authenticates no on-field played result or
 disciplinary clearance. Future work must correct the actual source
 availability issue without broadening URL discovery or reading historic H2H.
+
+## Latest owner-approved A6 preliminary tier (2026-12-04)
+
+The [preliminary evaluation policy](M4_A6_PRELIMINARY_EVALUATION.md) supersedes older blanket scoring prohibitions only for explicitly preliminary, closed provider-agreement metrics. UNKNOWN played status remains UNKNOWN. No strict A6 settlement or acceptance, source-use expansion, live write, model approval or publication is authorized.
