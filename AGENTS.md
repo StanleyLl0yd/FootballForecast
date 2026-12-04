@@ -10,7 +10,8 @@ GitHub is authoritative across ChatGPT conversations and Windows/macOS.
 Verify actual tools, protected main, active PRs, CI, deployments, ROADMAP
 and [M4 checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304) before acting.
 Do not assume local execution, persistent checkout, credentials or browser.
-M0–M3 are accepted; M4 is 5/8 with real immutable pre-match A5 forecasts.
+M0 accepted 2026-10-29, M1 accepted 2026-11-02, M2 accepted 2026-11-09,
+and M3 accepted 2026-11-11; M4 is 5/8 with real immutable pre-match A5 forecasts.
 A6 preliminary metrics and strict final acceptance are separate tiers.
 
 ## Product priorities and autonomy

@@ -40,9 +40,11 @@ test('accepted M2/M3 and private-only M4 preserve sealed holdout and preregistra
   assert.match(m2Protocol,/Protocol version: \`m2-independent-poisson-v1\`/);
   assert.match(m2Protocol,/2025\/26.*sealed/i);
   assert.match(m2Protocol,/No production model, database write or public forecast/);
-  assert.match(agents,/M0\/M1\/M2\/M3 ACCEPTED; M4 OPEN for PRIVATE prospective preparation only/);
+  assert.match(agents,/M3 accepted 2026-11-11; M4 is 5\/8 with real immutable pre-match A5 forecasts/);
   assert.match(roadmap,/M3 - Calibration & Evaluation \(ACCEPTED 8\/8, 2026-11-11/);
-  assert.match(agents,/no trusted live capture, production model, private ledger or public forecasts/);
+  assert.match(agents,/No public forecasts, production model approval/);
+  assert.match(agents,/Never reuse, refetch, retune on or re-evaluate the consumed 2025\/26/);
+  assert.match(agents,/A6 preliminary metrics and strict final acceptance are separate tiers/);
   assert.match(roadmap,/Consumed 2025\/26 holdout is permanently off limits/);
   assert.match(operations,/M2 opened 2026-11-02; accepted 2026-11-09/);
 });
@@ -89,8 +91,8 @@ test('M1 backtesting and licensing distinguish historical M0 research from live 
 test('accepted M1 milestone is consistently represented in current operational surfaces',()=>{
   assert.match(roadmap,/M1 — RPL data foundation \(ACCEPTED 2026-11-02\)/);
   assert.match(changelog,/M1 data foundation accepted — 2026-11-02/);
-  assert.match(agents,/M1 ACCEPTED 2026-11-02/);
-  assert.match(agents,/M2 was OPEN from the 2026-11-02 authorization, ACCEPTED by owner 2026-11-09/);
+  assert.match(agents,/M1 accepted 2026-11-02/);
+  assert.match(agents,/M2 accepted 2026-11-09/);
   assert.match(readme,/M2 ACCEPTED \(09\.11\.2026\)/);
   assert.match(limitations,/M1 ACCEPTED on 2026-11-02/);
   assert.match(sourceRegister,/M0, M1 and M2 ACCEPTED/);
