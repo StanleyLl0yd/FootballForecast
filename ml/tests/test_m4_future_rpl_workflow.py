@@ -1,5 +1,8 @@
 """M4 bounded owner-only future fixture probe workflow contracts."""
+from datetime import UTC, datetime
 from pathlib import Path
+
+from football_forecast.research.m4_future_rpl_source import FIRST_KICKOFF
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -81,8 +84,8 @@ def test_future_probe_cannot_claim_prospective_forecast_or_model_release():
         "forecast_written: bool = False",
         "public_forecasts_written: bool = False",
         "holdout_2025_26_read: bool = False",
-        "FIRST_KICKOFF = datetime(2026, 11, 20, 16, 30, tzinfo=UTC)",
     ):
         assert snippet in code
+    assert FIRST_KICKOFF == datetime(2026, 11, 20, 16, 30, tzinfo=UTC)
     assert "M4_SOURCE_ENVELOPES_SHA256=" in workflow
     assert "no prediction/DB write" in workflow

@@ -1,7 +1,7 @@
-"""Strict directed identity corroboration for future 2026/27 RPL round 15.
+"""Strict directed identity corroboration for reviewed future 2026/27 RPL rounds.
 
-The eight canonical pairs and UTC slots were predeclared from independently
-published Championat and Sport-Express schedules (observed 12 Nov 2026).
+The canonical pairs and UTC slots are predeclared from independent published
+schedules; the original round-15 identity mapping is retained.
 A provider name match is NOT independent proof of the provider's club ID,
 original serving time, receipt signature, or permission to write forecasts.
 Unknown names fail closed. No I/O, model, database, public API or 2025/26 reads.
@@ -11,20 +11,10 @@ import unicodedata
 
 from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_future_rpl_source import _json, _utc
+from football_forecast.research.m4_rpl_rounds import round_calendar, round_directed
 
-# Independent fixture names and Moscow-to-UTC times, fixed before live capture:
-# https://www.championat.com/football/_russiapl/tournament/7096/calendar/
-# https://www.sport-express.ru/football/rfpl/stories/rpl-15-y-tur-raspisanie-rezultaty-novosti-obzory-matchi-20-22-noyabrya-chempionat-rossii-2026-27-2459710/
-DIRECTED = {
-    "2026-11-20T16:30:00Z": ("rostov", "krylya"),
-    "2026-11-21T10:00:00Z": ("orenburg", "baltika"),
-    "2026-11-21T12:15:00Z": ("akron", "fakel"),
-    "2026-11-21T14:30:00Z": ("rubin", "zenit"),
-    "2026-11-21T16:45:00Z": ("cska", "akhmat"),
-    "2026-11-22T11:00:00Z": ("dynamo_moscow", "krasnodar"),
-    "2026-11-22T13:30:00Z": ("dynamo_makhachkala", "spartak"),
-    "2026-11-22T16:00:00Z": ("rodina", "lokomotiv"),
-}
+# Original first-cohort compatibility export; later rounds never replace it.
+DIRECTED = dict(round_directed(15))
 
 # Explicit, reviewable aliases only. No fuzzy names or guessing city identity.
 _NAMES = {
@@ -86,11 +76,12 @@ def _club(name):
     return canonical
 
 
-def verify_directed_future_identities(days: dict[str, bytes]) -> None:
+def verify_directed_future_identities(
+    days: dict[str, bytes], *, round_number: int = 15,
+) -> None:
     """Fail closed on swapped, wrong, repeated, or ambiguous source club IDs."""
-    if type(days) is not dict or set(days) != {
-        "2026-11-20", "2026-11-21", "2026-11-22"
-    }:
+    directed = round_directed(round_number)
+    if type(days) is not dict or set(days) != set(round_calendar(round_number)):
         _deny()
     seen_slots: set[str] = set()
     slug_to_id: dict[str, str] = {}
@@ -103,7 +94,7 @@ def verify_directed_future_identities(days: dict[str, bytes]) -> None:
             if type(match) is not dict or type(match.get("kickoffAt")) is not str:
                 _deny()
             slot = _utc(match["kickoffAt"]).strftime("%Y-%m-%dT%H:%M:%SZ")
-            if slot in seen_slots or slot not in DIRECTED or not slot.startswith(day):
+            if slot in seen_slots or slot not in directed or not slot.startswith(day):
                 _deny()
             seen_slots.add(slot)
             home = match.get("homeTeam")
@@ -111,7 +102,7 @@ def verify_directed_future_identities(days: dict[str, bytes]) -> None:
             if type(home) is not dict or type(away) is not dict:
                 _deny()
             a, b = _club(home.get("name")), _club(away.get("name"))
-            if (a, b) != DIRECTED[slot]:
+            if (a, b) != directed[slot]:
                 _deny()
             for slug, team in ((a, home), (b, away)):
                 key = team.get("id")
@@ -121,5 +112,5 @@ def verify_directed_future_identities(days: dict[str, bytes]) -> None:
                     _deny()
                 slug_to_id[slug] = key
                 id_to_slug[key] = slug
-    if seen_slots != set(DIRECTED) or len(slug_to_id) != 16:
+    if seen_slots != set(directed) or len(slug_to_id) != 16:
         _deny()

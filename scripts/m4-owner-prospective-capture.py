@@ -10,21 +10,22 @@ All source bytes, team IDs, JWTs, model coefficients and scores stay PRIVATE.
 import os
 import ssl
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from json import dumps
 from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_future_rpl_independent import (
+    MATCHTV_SEASON_URL,
     MATCHTV_URL,
     MAX_CALENDAR_BYTES,
     verify_live_matchtv_calendar,
 )
 from football_forecast.research.m4_future_rpl_source import (
-    CALENDAR,
     COMPETITION,
     MAX_BYTES_PER_DAY,
+    M4_START,
     inspect_future_rpl_source,
 )
 from football_forecast.research.m4_future_shadow import (
@@ -38,6 +39,7 @@ from football_forecast.research.m4_github_time_attestation import (
     PROSPECTIVE_WORKFLOW,
     attest_future_source_digests,
 )
+from football_forecast.research.m4_rpl_rounds import round_calendar, round_first_kickoff
 
 STAGE = "OWNER_GATE"
 COMMIT_MARKER = "M4_PRIVATE_CAPTURE_COMMIT"
@@ -71,13 +73,22 @@ def _gate() -> bool:
     raise DataError("M4: mismatched owner command and write authorization")
 
 
-def _live_sources() -> tuple[dict[str, bytes], object, str, datetime]:
+def _round_number() -> int:
+    value = os.getenv("M4_CAPTURE_ROUND", "15")
+    if value not in ("15", "17"):
+        raise DataError("M4: unreviewed capture round")
+    return int(value)
+
+
+def _live_sources(round_number: int = 15) -> tuple[dict[str, bytes], object, str, datetime]:
+    if not M4_START < datetime.now(UTC) < round_first_kickoff(round_number) - timedelta(minutes=15):
+        raise DataError("M4: prospective capture window closed")
     key = os.getenv("OPENFOOT_API_KEY", "")
     if not key.startswith("of_live_") or not 16 <= len(key) <= 264:
         raise DataError("M4: authenticated source credential unavailable")
     client = build_opener(_NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
     days = {}
-    for day in CALENDAR:
+    for day in round_calendar(round_number):
         url = "https://openfootapi.com/v1/matches?competition=" + COMPETITION + "&date=" + day
         request = Request(
             url, headers={
@@ -92,9 +103,9 @@ def _live_sources() -> tuple[dict[str, bytes], object, str, datetime]:
             days[day] = response.read(MAX_BYTES_PER_DAY + 1)
             if not 2 <= len(days[day]) <= MAX_BYTES_PER_DAY:
                 raise DataError("M4: invalid source byte count")
-    receipt = inspect_future_rpl_source(days, datetime.now(UTC))
+    receipt = inspect_future_rpl_source(days, datetime.now(UTC), round_number=round_number)
     request = Request(
-        MATCHTV_URL, headers={
+        MATCHTV_URL if round_number == 15 else MATCHTV_SEASON_URL, headers={
             "Accept": "text/html",
             "User-Agent": "FootballForecast-M4-Private-Schedule-Corroboration/1",
         }, method="GET",
@@ -105,7 +116,7 @@ def _live_sources() -> tuple[dict[str, bytes], object, str, datetime]:
             raise DataError("M4: independent publisher unavailable")
         calendar = response.read(MAX_CALENDAR_BYTES + 1)
     observed = datetime.now(UTC)
-    digest = verify_live_matchtv_calendar(calendar, observed)
+    digest = verify_live_matchtv_calendar(calendar, observed, round_number=round_number)
     return days, receipt, digest, observed
 
 
@@ -160,6 +171,13 @@ def _insert_private_batch(cursor, fixtures, decisions, model_id, proof,
     )
     if cursor.fetchone() is not None:
         raise DataError("M4: original private prospective capture already exists")
+    cursor.execute(
+        """select 1 from ff_private.ff_m4_time_proofs
+           where source_match_id = any(%s) limit 1""",
+        ([f.source_match_id for f in fixtures],),
+    )
+    if cursor.fetchone() is not None:
+        raise DataError("M4: source match already captured in another cohort")
 
     run_id = int(os.environ["GITHUB_RUN_ID"])
     attempt = int(os.environ["GITHUB_RUN_ATTEMPT"])
@@ -227,10 +245,11 @@ def main():
     global STAGE
     STAGE = "OWNER_GATE"
     commit = _gate()
+    round_number = _round_number()
     STAGE = "SOURCE_AND_CALENDAR_FETCH"
-    days, receipt, calendar_digest, calendar_observed = _live_sources()
+    days, receipt, calendar_digest, calendar_observed = _live_sources(round_number)
     STAGE = "IDENTITY_VALIDATE"
-    fixtures = future_fixtures_from_validated_source(days)
+    fixtures = future_fixtures_from_validated_source(days, round_number=round_number)
     STAGE = "OIDC_ATTEST"
     source_observed = datetime.fromisoformat(
         receipt.observation_completed_utc.replace("Z", "+00:00"))
@@ -279,6 +298,7 @@ def main():
         "sourceOidcTokenSha256": proof.source_token_sha256,
         "kickoffOidcTokenSha256": proof.kickoff_token_sha256,
         "modelSha256": FROZEN_MODEL_SHA256,
+        "round": round_number,
         "fixtures": len(fixtures),
         "forecasts": sum(d.kind == "FORECAST" for d in decisions),
         "abstentions": sum(d.kind == "ABSTAIN" for d in decisions),

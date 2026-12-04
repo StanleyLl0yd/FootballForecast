@@ -1,7 +1,7 @@
 """M4-A5 read-only prospective fixture-source observation, never forecasting.
 
-Strict, *predeclared* 15th-round RPL 2026/27 calendar based on independent
-public schedules verified 11 Nov 2026 (MatchTV, Championat). No 2025/26.
+Strict, predeclared full-round RPL 2026/27 calendars based on independent
+public schedules (MatchTV, Championat). No 2025/26.
 A positive source probe only proves that a response was observed after M4
 began. It does NOT certify the provider's first-serving UTC, the captured
 data's independence or authorization to write a private forecast.
@@ -12,16 +12,13 @@ from hashlib import sha256
 from json import dumps, loads
 
 from football_forecast.data.contracts import DataError
+from football_forecast.research.m4_rpl_rounds import round_calendar, round_first_kickoff
 
 COMPETITION = "comp_premier_league_rus"
 SEASON = "2026/27"
 M4_START = datetime(2026, 11, 11, 11, 4, 56, tzinfo=UTC)
-CALENDAR = {
-    "2026-11-20": ("16:30",),
-    "2026-11-21": ("10:00", "12:15", "14:30", "16:45"),
-    "2026-11-22": ("11:00", "13:30", "16:00"),
-}
-FIRST_KICKOFF = datetime(2026, 11, 20, 16, 30, tzinfo=UTC)
+CALENDAR = round_calendar(15)
+FIRST_KICKOFF = round_first_kickoff(15)
 MAX_BYTES_PER_DAY = 150_000
 
 
@@ -88,18 +85,20 @@ def _utc(value):
 
 
 def inspect_future_rpl_source(
-    days: dict[str, bytes], observed_at: datetime,
+    days: dict[str, bytes], observed_at: datetime, *, round_number: int = 15,
 ) -> FutureSourceReceipt:
-    if type(days) is not dict or set(days) != set(CALENDAR):
+    calendar = round_calendar(round_number)
+    first_kickoff = round_first_kickoff(round_number)
+    if type(days) is not dict or set(days) != set(calendar):
         _reject("missing or unexpected source dates")
     if (not isinstance(observed_at, datetime) or observed_at.tzinfo != UTC
-            or not M4_START < observed_at < FIRST_KICKOFF
-            or (FIRST_KICKOFF - observed_at).total_seconds() < 900):
+            or not M4_START < observed_at < first_kickoff
+            or (first_kickoff - observed_at).total_seconds() < 900):
         _reject("not freshly observed before future first kickoff")
     match_ids: set[str] = set()
     club_ids: set[str] = set()
     fingerprints = []
-    for day, expected_times in CALENDAR.items():
+    for day, expected_times in calendar.items():
         raw = days[day]
         data = _json(raw)
         if type(data) is not dict or set(data) != {"data", "meta"}:
@@ -107,7 +106,8 @@ def inspect_future_rpl_source(
         rows = data["data"]
         meta = data["meta"]
         if (type(rows) is not list or len(rows) != len(expected_times)
-                or type(meta) is not dict or meta.get("count") != len(rows)
+                or type(meta) is not dict or type(meta.get("count")) is not int
+                or meta["count"] != len(rows)
                 or type(meta.get("access")) is not dict
                 or meta["access"].get("authenticated") is not True):
             _reject("source pagination or access mismatch")
@@ -136,7 +136,7 @@ def inspect_future_rpl_source(
                 ):
                     _reject("finished score in future fixture")
             kickoff = _utc(row.get("kickoffAt"))
-            if kickoff.date().isoformat() != day:
+            if kickoff.date().isoformat() != day or kickoff.second != 0:
                 _reject("unexpected UTC fixture day")
             observed_times.append(kickoff.strftime("%H:%M"))
             match_ids.add(row["id"])
@@ -153,5 +153,5 @@ def inspect_future_rpl_source(
         classification="UNAPPROVED_PRIVATE_FUTURE_SOURCE_OBSERVATION",
         observation_completed_utc=observed_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
         source_envelopes_sha256=digest,
-        days=3, fixtures=8, club_identities=16,
+        days=len(calendar), fixtures=len(match_ids), club_identities=len(club_ids),
     )

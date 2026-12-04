@@ -21,7 +21,9 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   No manual transcription. See [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
 - [ ] Extend the fixed first-cohort pipeline to new eligible future RPL
   fixtures, with bounded free source acquisition, exact directed identity,
-  pre-kickoff immutable writes and honest abstentions. Review secure recurring
+  pre-kickoff immutable writes and honest abstentions. Reviewed round 17
+  uses the same full-round validators; live capture and evaluation pending.
+  Review secure recurring
   execution; do not require routine owner commands if safely avoidable.
 - [ ] Repeat post-match preliminary evaluation; make results useful privately
   without adding unnecessary web privileges. Track corrections and exclusions.

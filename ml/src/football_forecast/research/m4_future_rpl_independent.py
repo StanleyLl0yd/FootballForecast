@@ -12,7 +12,8 @@ from html.parser import HTMLParser
 
 from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_future_rpl_identity import DIRECTED
-from football_forecast.research.m4_future_rpl_source import FIRST_KICKOFF, M4_START
+from football_forecast.research.m4_future_rpl_source import M4_START
+from football_forecast.research.m4_rpl_rounds import round_directed, round_first_kickoff
 
 CALENDAR_URL = "https://www.championat.com/football/_russiapl/tournament/7096/calendar/"
 MAX_CALENDAR_BYTES = 8_000_000
@@ -57,7 +58,9 @@ class VisibleText(HTMLParser):
             self.fragments.append(value)
 
 
-def verify_live_independent_calendar(raw: bytes, observed_at: datetime) -> str:
+def verify_live_independent_calendar(
+    raw: bytes, observed_at: datetime, *, round_number: int = 15,
+) -> str:
     """Require exactly the pinned directed *scheduled* public fixtures live.
 
     Return a source-byte SHA-256 only. An HTML page with one missing, revised,
@@ -68,7 +71,7 @@ def verify_live_independent_calendar(raw: bytes, observed_at: datetime) -> str:
     if len(raw) > MAX_CALENDAR_BYTES:
         raise DataError("M4_CALENDAR_BOUND_LARGE")
     if (not isinstance(observed_at, datetime) or observed_at.tzinfo != UTC or
-            not M4_START < observed_at < FIRST_KICKOFF - timedelta(minutes=15)):
+            not M4_START < observed_at < round_first_kickoff(round_number) - timedelta(minutes=15)):
         raise DataError("M4_CALENDAR_CLOCK")
     try:
         text = VisibleText()
@@ -76,17 +79,18 @@ def verify_live_independent_calendar(raw: bytes, observed_at: datetime) -> str:
         visible = re.sub(r"\s+", " ", " ".join(text.fragments))
     except (UnicodeError, ValueError) as exc:
         raise DataError("M4_CALENDAR_UTF8") from exc
+    directed = round_directed(round_number)
     # A literal static fixture list or a predeclared digest is insufficient:
     # all eight pairs must occur in this newly fetched *visible* response.
-    for slot_number, (slot, (home, away)) in enumerate(DIRECTED.items(), start=1):
+    for slot_number, (slot, (home, away)) in enumerate(directed.items(), start=1):
         dt = datetime.fromisoformat(slot.replace("Z", "+00:00"))
         msk = dt + timedelta(hours=3)
         expected = (msk.strftime("%d.%m.%Y"), msk.strftime("%H:%M"))
         # Championat calendar lists: DD.MM.YYYY HH:MM [Тур 15 DD.MM.YYYY HH:MM]
         # HOME – AWAY – : –. Require an unplayed scoreboard.
         pattern = re.compile(
-            r"(?P<date>\d{2}\.\d{2}\.2026)\s+(?P<time>\d{2}:\d{2})"
-            r"(?:\s+Тур\s+15\s+\d{2}\.\d{2}\.2026\s+\d{2}:\d{2})?"
+            r"(?P<date>\d{2}\.\d{2}\.202[67])\s+(?P<time>\d{2}:\d{2})"
+            rf"(?:\s+Тур\s+{round_number}\s+\d{{2}}\.\d{{2}}\.202[67]\s+\d{{2}}:\d{{2}})?"
             r"\s+" + PUBLIC_NAMES[home] + r"\s*[–—-]\s*" +
             PUBLIC_NAMES[away] + r"\s*[–—-]\s*:\s*[–—-]",
             re.IGNORECASE,
@@ -114,6 +118,7 @@ def verify_live_independent_calendar(raw: bytes, observed_at: datetime) -> str:
 # with the old fixed calendar or an archival article.
 MATCHTV_URL = ("https://matchtv.ru/football/rpl/calendar?tour="
                "f3c3dfaf-1c3a-5d5b-86f2-d9fc9eb059db")
+MATCHTV_SEASON_URL = "https://matchtv.ru/football/rpl/calendar/2026-27"
 MATCHTV_NAMES = {
     "rostov": "Ростов", "krylya": "Крылья Советов",
     "orenburg": "Оренбург", "baltika": "Балтика",
@@ -132,8 +137,10 @@ MATCHTV_DAYS = (
 )
 
 
-def verify_live_matchtv_calendar(raw: bytes, observed_at: datetime) -> str:
-    """Require every directed match with exact Moscow local time in LIVE round 15.
+def verify_live_matchtv_calendar(
+    raw: bytes, observed_at: datetime, *, round_number: int = 15,
+) -> str:
+    """Require every directed match with exact Moscow local time in the live round.
 
     No results, historical scores, odds, news, or bookmaker data are parsed.
     Absence, duplicate fixtures, TBA instead of time, revised kickoff,
@@ -144,7 +151,7 @@ def verify_live_matchtv_calendar(raw: bytes, observed_at: datetime) -> str:
     if len(raw) > MAX_CALENDAR_BYTES:
         raise DataError("M4_MATCHTV_BOUND_LARGE")
     if (not isinstance(observed_at, datetime) or observed_at.tzinfo != UTC or
-            not M4_START < observed_at < FIRST_KICKOFF - timedelta(minutes=15)):
+            not M4_START < observed_at < round_first_kickoff(round_number) - timedelta(minutes=15)):
         raise DataError("M4_MATCHTV_CLOCK")
     parser = VisibleText()
     try:
@@ -152,26 +159,38 @@ def verify_live_matchtv_calendar(raw: bytes, observed_at: datetime) -> str:
     except (UnicodeError, ValueError) as exc:
         raise DataError("M4_MATCHTV_UTF8") from exc
     visible = re.sub(r"\s+", " ", " ".join(parser.fragments))
-    section = re.search(r"\bТур\s+15\b(.*?)\bТур\s+16\b", visible,
-                        re.IGNORECASE)
-    if section is None or len(re.findall(
-        r"\bТур\s+15\b", visible, re.IGNORECASE
-    )) != 1:
+    directed = round_directed(round_number)
+    heading = rf"\bТур\s+{round_number}\b"
+    section = re.search(heading + rf"(.*?)\bТур\s+{round_number + 1}\b",
+                        visible, re.IGNORECASE)
+    if section is None or len(re.findall(heading, visible, re.IGNORECASE)) != 1:
         raise DataError("M4_MATCHTV_ROUND")
     round_text = section.group(1)
-    markers = [day[0] for day in MATCHTV_DAYS]
+    local_dates = sorted({
+        (datetime.fromisoformat(slot.replace("Z", "+00:00")) + timedelta(hours=3)).date()
+        for slot in directed
+    })
+    months = ("января", "февраля", "марта", "апреля", "мая", "июня",
+              "июля", "августа", "сентября", "октября", "ноября", "декабря")
+    weekdays = ("понедельник", "вторник", "среда", "четверг",
+                "пятница", "суббота", "воскресенье")
+    matchtv_days = tuple(
+        (f"{day.day:02d} {months[day.month - 1]} {weekdays[day.weekday()]}", day.isoformat())
+        for day in local_dates
+    )
+    markers = [day[0] for day in matchtv_days]
     if any(round_text.count(marker) != 1 for marker in markers):
         raise DataError("M4_MATCHTV_DAYS")
     day_segments = {}
     starts = [round_text.index(marker) for marker in markers]
     if starts != sorted(starts):
         raise DataError("M4_MATCHTV_DAY_ORDER")
-    for index, (_, day) in enumerate(MATCHTV_DAYS):
+    for index, (_, day) in enumerate(matchtv_days):
         day_segments[day] = round_text[
             starts[index] + len(markers[index]):
             starts[index + 1] if index + 1 < len(starts) else len(round_text)
         ]
-    for slot_index, (slot, (home, away)) in enumerate(DIRECTED.items(), start=1):
+    for slot_index, (slot, (home, away)) in enumerate(directed.items(), start=1):
         local = datetime.fromisoformat(slot.replace("Z", "+00:00")) + timedelta(hours=3)
         day_text = day_segments.get(local.strftime("%Y-%m-%d"), "")
         pattern = re.compile(

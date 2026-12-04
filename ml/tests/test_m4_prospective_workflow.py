@@ -124,3 +124,24 @@ def test_rerun_by_non_owner_and_actor_id_mismatch_refused(monkeypatch):
     monkeypatch.setenv("GITHUB_ACTOR_ID", "42")
     with pytest.raises(DataError):
         gate()
+
+
+def test_round_selection_preserves_owner_only_write_boundary(monkeypatch):
+    from runpy import run_path
+
+    import pytest
+
+    from football_forecast.data.contracts import DataError
+
+    runner = run_path(str(ROOT / "scripts/m4-owner-prospective-capture.py"))
+    workflow = (ROOT / ".github/workflows/m4-owner-prospective-capture.yml"
+                ).read_text(encoding="utf-8")
+    assert "github.event.comment.body == '/m4-private-capture-round-17-once'" in workflow
+    assert "github.event.comment.body == '/m4-private-capture-round-17-dry-run'" in workflow
+    assert "M4_CAPTURE_ROUND" in workflow
+    for value in ("15", "17"):
+        monkeypatch.setenv("M4_CAPTURE_ROUND", value)
+        assert runner["_round_number"]() == int(value)
+    monkeypatch.setenv("M4_CAPTURE_ROUND", "18")
+    with pytest.raises(DataError):
+        runner["_round_number"]()
