@@ -101,7 +101,7 @@ class OpenFootObservationRefused(DataError):
 
 
 OPENFOOT_REFUSAL_CATEGORIES = frozenset({
-    "JSON", "ENVELOPE", "ACCESS", "COUNT", "SCOPE", "IDENTITY", "STATUS", "SCORE",
+    "JSON", "ENVELOPE", "ACCESS", "COUNT", "EMPTY", "SCOPE", "IDENTITY", "STATUS", "SCORE",
 })
 
 
@@ -111,7 +111,7 @@ def _openfoot_refuse(category):
     raise OpenFootObservationRefused(category)
 
 
-def _openfoot_rows(body, max_rows):
+def _openfoot_rows(body, max_rows, *, distinguish_empty=False):
     try:
         envelope = _json(body)
     except DataError:
@@ -125,8 +125,10 @@ def _openfoot_rows(body, max_rows):
             or meta["access"].get("authenticated") is not True):
         _openfoot_refuse("ACCESS")
     if (type(meta.get("count")) is not int or meta["count"] != len(rows)
-            or not 1 <= len(rows) <= max_rows):
+            or len(rows) > max_rows):
         _openfoot_refuse("COUNT")
+    if not rows:
+        _openfoot_refuse("EMPTY" if distinguish_empty else "COUNT")
     return rows
 
 
@@ -199,7 +201,7 @@ def parse_openfoot_date_score_observation(
     seasons, competition, dates, duplicate IDs, or a guessed replacement ID.
     """
     fixture = _verify_anchor(anchor, observed_at)
-    rows = _openfoot_rows(body, 8)
+    rows = _openfoot_rows(body, 8, distinguish_empty=True)
     by_id = {}
     for row in rows:
         if (type(row) is not dict or row.get("competitionId") != COMPETITION

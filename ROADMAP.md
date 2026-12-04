@@ -16,8 +16,9 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   append-only triggers and zero client grants; 0017 absent.
 - [ ] Obtain actual preliminary metrics: first protected run 47333563807
   refused before storage; diagnostic 47333743498 refused at primary source.
-  Recover bounded OpenFoot date retrieval with exact A5 identity, verify
-  independent MatchTV agreement and retrieve only private aggregates.
+  #399 retry 47338165591 refused at OpenFoot COUNT; no aggregate stored.
+  Try the provider-documented same-day range only after valid empty data;
+  preserve exact A5 identity, independent MatchTV agreement and private aggregates.
   No manual transcription. See [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
 - [ ] Extend the fixed first-cohort pipeline to new eligible future RPL
   fixtures, with bounded free source acquisition, exact directed identity,

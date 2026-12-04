@@ -95,3 +95,18 @@ endpoint and fixed dates) with exact immutable source ID selection, strict
 scope, distinct provider raw-body receipt verification and fixed safe
 failure categories. Strict/manual modes keep the one-row source contract.
 No alternate access credentials, increased privilege or source expansion.
+
+The #399 protected retry 47338165591 refused at the fixed
+`PRELIMINARY_NO_ELIGIBLE_OPENFOOT_COUNT` stage; live SELECT-only verification
+confirmed no aggregate was stored. That category could mean a valid empty
+response, an inconsistent count or a response beyond the bound; it does not
+establish provider outage or missing results. The next recovery distinguishes
+an authenticated, structurally valid empty exact-date response from invalid
+counts. Only the valid empty case can make one same-day explicit
+`date_from`/`date_to` request, as documented by the provider's
+[date-window guide](https://openfootapi.com/blog/unfiltered-fixtures-week-window).
+The same season/competition, byte and row caps, exact immutable ID, directed
+teams and kickoff validations apply to the actual returned body; no retry on
+malformed counts or other refusals, no expanded date range or new provider.
+Strict/manual queries retain their exact prior one-fixture semantics. This is
+a candidate recovery, not proof that the provider serves past fixtures.
