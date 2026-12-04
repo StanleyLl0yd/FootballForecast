@@ -1191,6 +1191,106 @@ $test$;
 reset role;
 \echo 'PASS: disposable non-owner append, blocked readback and atomic rollback/retry'
 
+
+do $test$
+declare
+  v_cap uuid;
+  v_abstain uuid;
+  v_previous ff_private.ff_m4_result_candidate_settlements%rowtype;
+  v_next ff_private.ff_m4_result_candidate_settlements%rowtype;
+  v_primary uuid;
+  v_cutoff integer;
+  v_count bigint;
+  v_constraint text;
+begin
+  select id into strict v_cap from ff_private.ff_m4_future_captures
+    where fixture_key=concat('rpl-','synthetic-a6-result-1');
+  select id into strict v_abstain from ff_private.ff_m4_shadow_entries
+    where capture_id=v_cap and entry_kind='ABSTAIN';
+  select * into strict v_previous from ff_private.ff_m4_result_candidate_settlements
+    where capture_id=v_cap order by revision desc limit 1;
+  if v_previous.revision>=100 or v_previous.state<>'PRIVATE_RESULT_BLOCKED' then
+    raise exception 'A6 revision ceiling fixture invalid';
+  end if;
+  v_primary := pg_temp.a6_observe('openfoot','openfoot','match-synthetic-a6',
+    'score_displayed_unverified','unknown',2,1,null,'ceiling-start',989877000,
+    null,null,clock_timestamp());
+  perform pg_temp.a6_reject(format(
+    'select pg_temp.a6_candidate(%s,%L,%L,null,null,null,null,%L,%L,%L)',
+    v_previous.revision+1,v_previous.id,v_primary,
+    'PRIVATE_RESULT_BLOCKED','SUPERSEDED_FORECAST',v_abstain),
+    'M4 candidate lacks valid pregame FORECAST or evidence');
+
+  for rev in v_previous.revision+1..100 loop
+    if rev>v_previous.revision+1 then
+      raise exception 'A6 revision ceiling lost predecessor';
+    end if;
+    if rev>1 and ff_private.ff_m4_current_evidence_revision(v_cap)=
+      v_previous.evidence_cutoff_revision then
+      v_primary := pg_temp.a6_observe('openfoot','openfoot','match-synthetic-a6',
+        'score_displayed_unverified','unknown',2,1,null,'ceiling-'||rev,989877000+rev,
+        null,null,clock_timestamp());
+    end if;
+    insert into ff_private.ff_m4_result_candidate_settlements (
+      capture_id,shadow_entry_id,revision,previous_settlement_id,state,
+      blocking_reason,primary_observation_id)
+    values (v_cap,v_previous.shadow_entry_id,rev,v_previous.id,
+      'PRIVATE_RESULT_BLOCKED','SUPERSEDED_FORECAST',v_primary)
+    returning * into v_next;
+    if v_next.revision<>rev or v_next.previous_settlement_id is distinct from v_previous.id
+       or v_next.shadow_entry_id is distinct from v_previous.shadow_entry_id
+       or v_next.evidence_cutoff_revision<>v_previous.evidence_cutoff_revision+1
+       or v_next.state<>'PRIVATE_RESULT_BLOCKED'
+       or v_next.home_goals is not null or v_next.away_goals is not null
+       or v_next.settlement_authorized or v_next.scoring_authorized
+       or v_next.played_final_attested or v_next.kdk_clearance_attested
+       or v_next.model_approved or v_next.publication_allowed
+       or v_next.holdout_2025_26_read then
+      raise exception 'A6 revision ceiling lineage/readback mismatch';
+    end if;
+    v_previous := v_next;
+  end loop;
+
+  v_cutoff := ff_private.ff_m4_current_evidence_revision(v_cap);
+  select count(*) into v_count from ff_private.ff_m4_result_observations
+    where capture_id=v_cap;
+  if v_previous.revision<>100 or (select count(*) from
+      ff_private.ff_m4_result_candidate_settlements where capture_id=v_cap)<>100 then
+    raise exception 'A6 revision ceiling not reached';
+  end if;
+  begin
+    v_primary := pg_temp.a6_observe('openfoot','openfoot','match-synthetic-a6',
+      'score_displayed_unverified','unknown',2,1,null,'ceiling-overflow',989877101,
+      null,null,clock_timestamp());
+    insert into ff_private.ff_m4_result_candidate_settlements (
+      capture_id,shadow_entry_id,revision,previous_settlement_id,state,
+      blocking_reason,primary_observation_id)
+    values (v_cap,v_previous.shadow_entry_id,101,v_previous.id,
+      'PRIVATE_RESULT_BLOCKED','SUPERSEDED_FORECAST',v_primary);
+    raise exception 'A6 revision 101 unexpectedly admitted';
+  exception when check_violation then
+    get stacked diagnostics v_constraint=constraint_name;
+    if v_constraint is distinct from 'ff_m4_result_candidate_settlements_revision_check' then
+      raise;
+    end if;
+  end;
+  if ff_private.ff_m4_current_evidence_revision(v_cap)<>v_cutoff
+     or (select count(*) from ff_private.ff_m4_result_observations
+         where capture_id=v_cap)<>v_count
+     or (select count(*) from ff_private.ff_m4_result_candidate_settlements
+         where capture_id=v_cap)<>100
+     or not exists (select 1 from ff_private.ff_m4_result_candidate_settlements
+         where id=v_previous.id and revision=100 and evidence_cutoff_revision=v_cutoff) then
+    raise exception 'A6 revision exhaustion left partial evidence';
+  end if;
+  perform pg_temp.a6_reject(
+    'select pg_temp.a6_candidate(1,null,null,null,null,null,null,'||
+    quote_literal('PRIVATE_RESULT_BLOCKED')||','||quote_literal('REVIEW_REQUIRED')||')',
+    'M4 result revision lineage invalid');
+end;
+$test$;
+\echo 'PASS: A6 revision 100 retained, revision 101 and reset refused, overflow batch rolled back'
+
 rollback;
 
 select 1 / case when
