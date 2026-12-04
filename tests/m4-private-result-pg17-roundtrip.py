@@ -1,4 +1,4 @@
-"""Disposable PG17 type/byte round-trip only; never an operational A6 writer."""
+"""Disposable PG17 restricted-role round-trip; never an operational A6 writer."""
 import os
 import sys
 from datetime import UTC, datetime, timedelta
@@ -116,6 +116,82 @@ def bootstrap(cur, records):
     return anchors
 
 
+class SyntheticReadbackMismatch(RuntimeError):
+    """Intentional test-only failure after candidate readback."""
+
+
+def assume_disposable_invoker(cur):
+    role = sql.Identifier("ff_m4_a6_ci_python_probe")
+    cur.execute(sql.SQL(
+        "create role {} nologin noinherit nosuperuser nocreatedb nocreaterole nobypassrls"
+    ).format(role))
+    cur.execute(sql.SQL("grant usage on schema ff_private to {}").format(role))
+    for table in TABLES[1:4]:
+        relation = sql.Identifier("ff_private", table)
+        cur.execute(sql.SQL("grant select, update (id) on {} to {}").format(relation, role))
+        cur.execute(sql.SQL(
+            "create policy a6_python_ci_read on {} for select to {} using (true)"
+        ).format(relation, role))
+        cur.execute(sql.SQL(
+            "create policy a6_python_ci_lock on {} for update to {} using (true) with check (false)"
+        ).format(relation, role))
+    for table in TABLES[4:]:
+        relation = sql.Identifier("ff_private", table)
+        cur.execute(sql.SQL("grant select, insert on {} to {}").format(relation, role))
+        cur.execute(sql.SQL(
+            "create policy a6_python_ci_read on {} for select to {} using (true)"
+        ).format(relation, role))
+        cur.execute(sql.SQL(
+            "create policy a6_python_ci_append on {} for insert to {} with check (true)"
+        ).format(relation, role))
+    cur.execute(sql.SQL(
+        "grant execute on function ff_private.ff_m4_current_evidence_revision(uuid) to {}"
+    ).format(role))
+    cur.execute(sql.SQL("set local role {}").format(role))
+    assert cur.execute(
+        "select rolname, rolsuper, rolbypassrls, rolcanlogin, rolinherit "
+        "from pg_roles where rolname=current_user"
+    ).fetchone() == ("ff_m4_a6_ci_python_probe", False, False, False, False)
+    for table in TABLES[1:]:
+        relation = "ff_private." + table
+        assert cur.execute(
+            "select has_table_privilege(current_user,%s,'SELECT'),"
+            "has_table_privilege(current_user,%s,'INSERT'),"
+            "has_table_privilege(current_user,%s,'UPDATE'),"
+            "has_table_privilege(current_user,%s,'DELETE'),"
+            "has_table_privilege(current_user,%s,'TRUNCATE'),"
+            "has_column_privilege(current_user,%s,'id','UPDATE')",
+            (relation,) * 6,
+        ).fetchone() == (
+            True, table in TABLES[4:], False, False, False, table in TABLES[1:4],
+        )
+
+
+def lock_anchor(cur, capture, entry):
+    assert cur.execute(
+        "select id from ff_private.ff_m4_future_captures where id=%s for update",
+        (capture,),
+    ).fetchone() == (capture,)
+    assert cur.execute(
+        "select capture_id from ff_private.ff_m4_time_proofs where capture_id=%s for share",
+        (capture,),
+    ).fetchone() == (capture,)
+    assert cur.execute(
+        "select id from ff_private.ff_m4_shadow_entries where id=%s and capture_id=%s for share",
+        (entry, capture),
+    ).fetchone() == (entry,)
+
+
+def assert_no_evidence(cur, capture):
+    for table in TABLES[4:]:
+        assert cur.execute(sql.SQL(
+            "select count(*) from ff_private.{} where capture_id=%s",
+        ).format(sql.Identifier(table)), (capture,)).fetchone() == (0,)
+    assert cur.execute(
+        "select ff_private.ff_m4_current_evidence_revision(%s)", (capture,),
+    ).fetchone() == (0,)
+
+
 def provider_row(record, provider, capture):
     claim = provider.claim
     return {
@@ -196,6 +272,7 @@ def append_synthetic(cur, record, capture, entry, revision):
         "from ff_private.ff_m4_result_candidate_settlements where id=%s", (candidate_id,),
     ).fetchone()
     assert stored == (3, entry, manual_id, state, *score, *([False] * 7))
+    return candidate_id
 
 
 def main():
@@ -210,6 +287,7 @@ def main():
         with conn.cursor() as cur:
             if not 170000 <= conn.info.server_version < 180000 or not empty(cur):
                 raise RuntimeError("empty disposable PG17 ledger required")
+            assert cur.execute("select to_regrole('ff_m4_a6_ci_python_probe') is null").fetchone() == (True,)
             records = []
             for route in (None, "clubs", "protocol"):
                 args = _ledger_preparation_case(route=route)
@@ -222,7 +300,9 @@ def main():
             ]
             try:
                 anchors = bootstrap(cur, records)
+                assume_disposable_invoker(cur)
                 for record, (capture, entry) in zip(records, anchors, strict=True):
+                    lock_anchor(cur, capture, entry)
                     # An actual unrelated P0001 after both provider inserts and
                     # the manual insert must roll back, not become a BLOCKED row.
                     try:
@@ -233,11 +313,24 @@ def main():
                             raise
                     else:
                         raise AssertionError("synthetic invalid lineage was admitted")
-                    for table in TABLES[4:]:
-                        count = cur.execute(sql.SQL(
-                            "select count(*) from ff_private.{} where capture_id=%s",
-                        ).format(sql.Identifier(table)), (capture,)).fetchone()
-                        assert count == (0,)
+                    assert_no_evidence(cur, capture)
+                    # Reject an intentionally mismatched readback expectation
+                    # after a complete batch; no generic SQL-error fallback.
+                    try:
+                        with conn.transaction():
+                            candidate_id = append_synthetic(cur, record, capture, entry, revision=1)
+                            stored = cur.execute(
+                                "select publication_allowed from "
+                                "ff_private.ff_m4_result_candidate_settlements where id=%s",
+                                (candidate_id,),
+                            ).fetchone()
+                            assert stored == (False,)
+                            if stored != (True,):
+                                raise SyntheticReadbackMismatch
+                    except SyntheticReadbackMismatch:
+                        assert_no_evidence(cur, capture)
+                    else:
+                        raise AssertionError("intentional readback mismatch was not rejected")
                     append_synthetic(cur, record, capture, entry, revision=1)
                 for table, expected in zip(TABLES[4:], (6, 3, 3), strict=True):
                     assert cur.execute(sql.SQL("select count(*) from ff_private.{}").format(
@@ -246,7 +339,8 @@ def main():
             finally:
                 conn.rollback()
             assert empty(cur)
-    print("PASS: canonical Python A6 bytes, psycopg types, both candidate routes and rollback")
+            assert cur.execute("select to_regrole('ff_m4_a6_ci_python_probe') is null").fetchone() == (True,)
+    print("PASS: restricted Python A6 roundtrip, both candidate routes and readback rollback")
 
 
 if __name__ == "__main__":
