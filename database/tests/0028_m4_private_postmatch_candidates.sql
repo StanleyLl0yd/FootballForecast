@@ -996,6 +996,201 @@ $test$;
 reset role;
 \echo 'PASS: disposable non-owner A5 row locks with immutable mutation denial'
 
+
+-- Disposable invoker probe, not an operational writer or verified receipts.
+grant select,insert on ff_private.ff_m4_result_observations,
+  ff_private.ff_m4_manual_result_reviews,
+  ff_private.ff_m4_result_candidate_settlements to ff_m4_a6_ci_lock_probe;
+grant execute on function ff_private.ff_m4_current_evidence_revision(uuid)
+  to ff_m4_a6_ci_lock_probe;
+create policy a6_ci_append_read on ff_private.ff_m4_result_observations
+  for select to ff_m4_a6_ci_lock_probe using (true);
+create policy a6_ci_append_read on ff_private.ff_m4_manual_result_reviews
+  for select to ff_m4_a6_ci_lock_probe using (true);
+create policy a6_ci_append_read on ff_private.ff_m4_result_candidate_settlements
+  for select to ff_m4_a6_ci_lock_probe using (true);
+create policy a6_ci_append_insert on ff_private.ff_m4_result_observations
+  for insert to ff_m4_a6_ci_lock_probe with check (true);
+create policy a6_ci_append_insert on ff_private.ff_m4_manual_result_reviews
+  for insert to ff_m4_a6_ci_lock_probe with check (true);
+create policy a6_ci_append_insert on ff_private.ff_m4_result_candidate_settlements
+  for insert to ff_m4_a6_ci_lock_probe with check (true);
+
+set local role ff_m4_a6_ci_lock_probe;
+do $test$
+declare
+  rel regclass;
+  v_cap ff_private.ff_m4_future_captures%rowtype;
+  v_proof ff_private.ff_m4_time_proofs%rowtype;
+  v_previous ff_private.ff_m4_result_candidate_settlements%rowtype;
+  v_obs ff_private.ff_m4_result_observations%rowtype;
+  v_primary ff_private.ff_m4_result_observations%rowtype;
+  v_other ff_private.ff_m4_result_observations%rowtype;
+  v_manual ff_private.ff_m4_manual_result_reviews%rowtype;
+  v_blocked ff_private.ff_m4_result_candidate_settlements%rowtype;
+  v_manifest jsonb;
+  v_bytes bytea;
+  v_inspected timestamptz;
+  v_token text;
+  v_issuer text;
+  v_cutoff integer;
+  v_before_observations bigint;
+  v_before_manual bigint;
+  v_before_candidates bigint;
+  v_run constant bigint := 989876605;
+  v_code constant text := repeat('7',40);
+  v_abort constant text := 'A6 disposable intentional rollback sentinel';
+  v_aborted boolean;
+begin
+  foreach rel in array array[
+    'ff_private.ff_m4_result_observations'::regclass,
+    'ff_private.ff_m4_manual_result_reviews'::regclass,
+    'ff_private.ff_m4_result_candidate_settlements'::regclass
+  ] loop
+    if not has_table_privilege(current_user,rel,'SELECT')
+       or not has_table_privilege(current_user,rel,'INSERT')
+       or has_any_column_privilege(current_user,rel,'UPDATE')
+       or has_table_privilege(current_user,rel,'DELETE')
+       or has_table_privilege(current_user,rel,'TRUNCATE') then
+      raise exception 'A6 disposable append role has unexpected ACL';
+    end if;
+  end loop;
+  select * into strict v_cap from ff_private.ff_m4_future_captures
+    where fixture_key=concat('rpl-','synthetic-a6-result-1') for update;
+  select * into strict v_proof from ff_private.ff_m4_time_proofs
+    where capture_id=v_cap.id for share;
+  select * into strict v_previous from ff_private.ff_m4_result_candidate_settlements
+    where capture_id=v_cap.id order by revision desc limit 1;
+  v_cutoff := ff_private.ff_m4_current_evidence_revision(v_cap.id);
+  select count(*) into v_before_observations from ff_private.ff_m4_result_observations
+    where capture_id=v_cap.id;
+  select count(*) into v_before_manual from ff_private.ff_m4_manual_result_reviews
+    where capture_id=v_cap.id;
+  select count(*) into v_before_candidates from ff_private.ff_m4_result_candidate_settlements
+    where capture_id=v_cap.id;
+
+  -- First pass is deliberately aborted after all inserts; the identical run
+  -- and synthetic token strings must then be reusable only because it rolled back.
+  for pass in 1..2 loop
+    v_aborted := false;
+    begin
+      foreach v_issuer in array array['openfoot','matchtv'] loop
+        v_token := repeat('synthetic-invoker-token-',24)||v_issuer;
+        insert into ff_private.ff_m4_result_observations (
+          capture_id,source_issuer,source_publisher,source_fixture_ref,
+          source_response_sha256,source_oidc_jwt,source_jwk,source_token_sha256,
+          source_issued_at,github_run_id,github_run_attempt,code_sha,
+          fixture_key,kickoff_at,home_club_key,away_club_key,
+          status,result_kind,home_goals,away_goals)
+        values (v_cap.id,v_issuer,v_issuer,
+          case when v_issuer='openfoot' then v_proof.source_match_id
+               else 'matchtv:123456789' end,
+          encode(sha256(convert_to('synthetic-invoker-body:'||v_issuer,'UTF8')),'hex'),
+          v_token,jsonb_build_object('kid','synthetic','kty','RSA'),
+          encode(sha256(convert_to(v_token,'UTF8')),'hex'),clock_timestamp(),
+          v_run,1,v_code,v_cap.fixture_key,v_cap.kickoff_at,
+          v_cap.home_club_key,v_cap.away_club_key,
+          'score_displayed_unverified','unknown',2,1)
+        returning * into v_obs;
+        if v_issuer='openfoot' then v_primary := v_obs;
+        else v_other := v_obs; end if;
+      end loop;
+
+      v_inspected := clock_timestamp();
+      select jsonb_build_object(
+        'schema','ff-m4-manual-review-v1','method','MANUAL_DIRECT_REVIEW',
+        'classification','PRIVATE_MANUAL_WITNESS_INCOMPLETE',
+        'sourceMatchId',v_proof.source_match_id,'inspectedAt',v_inspected,
+        'manualFacts',jsonb_build_object('fixtureKey',v_cap.fixture_key,
+          'season',v_cap.season,'round',15,'kickoffAt',v_cap.kickoff_at,
+          'homeClub',v_cap.home_club_key,'awayClub',v_cap.away_club_key,
+          'publisherProvenance','UNRESOLVED','witnesses','[]'::jsonb,
+          'discipline',jsonb_build_object('scopeFrom',v_cap.kickoff_at,
+            'scopeThrough',v_inspected,'reviewedAt',v_inspected,
+            'archive','https://www.rfs.ru/archive?tags=16',
+            'appealArchive','https://www.rfs.ru/archive?tags=22',
+            'coverage','INCOMPLETE','documents','[]'::jsonb)),
+        'providerClaims',jsonb_agg(jsonb_build_object(
+          'issuer',o.source_issuer,'sourceFixtureRef',o.source_fixture_ref,
+          'bodySha256',o.source_response_sha256,'observedAt',o.source_issued_at,
+          'status',o.status,'resultKind',o.result_kind,'score',array[o.home_goals,o.away_goals])
+          order by case when o.source_issuer='openfoot' then 0 else 1 end))
+      into v_manifest from ff_private.ff_m4_result_observations o
+      where o.id in (v_primary.id,v_other.id);
+      v_bytes := convert_to(v_manifest::text,'UTF8');
+      insert into ff_private.ff_m4_manual_result_reviews (
+        capture_id,primary_observation_id,corroboration_observation_id,
+        manifest_bytes,manifest_sha256,classification,import_actor,import_actor_id,
+        github_run_id,github_run_attempt,code_sha)
+      values (v_cap.id,v_primary.id,v_other.id,v_bytes,
+        encode(sha256(v_bytes),'hex'),'PRIVATE_MANUAL_WITNESS_INCOMPLETE',
+        'StanleyLl0yd',131160519,v_run,1,v_code)
+      returning * into v_manual;
+      insert into ff_private.ff_m4_result_candidate_settlements (
+        capture_id,shadow_entry_id,revision,previous_settlement_id,state,blocking_reason,
+        primary_observation_id,corroboration_observation_id,manual_review_id)
+      values (v_cap.id,v_previous.shadow_entry_id,v_previous.revision+1,v_previous.id,
+        'PRIVATE_RESULT_BLOCKED','REVIEW_REQUIRED',v_primary.id,v_other.id,v_manual.id)
+      returning * into v_blocked;
+
+      if v_primary.observation_revision<>v_cutoff+1
+         or v_other.observation_revision<>v_cutoff+2
+         or v_manual.evidence_revision<>v_cutoff+3
+         or v_blocked.evidence_cutoff_revision<>v_cutoff+3
+         or ff_private.ff_m4_current_evidence_revision(v_cap.id)<>v_cutoff+3
+         or v_manual.manifest_bytes is distinct from v_bytes
+         or v_manual.manifest_sha256 is distinct from encode(sha256(v_bytes),'hex')
+         or v_manual.facts_replay_sha256 is distinct from
+           encode(sha256(convert_to((v_manifest->'manualFacts')::text,'UTF8')),'hex')
+         or v_manual.github_run_id<>v_run or v_manual.github_run_attempt<>1
+         or v_primary.github_run_id<>v_run or v_other.github_run_id<>v_run
+         or v_primary.github_run_attempt<>1 or v_other.github_run_attempt<>1
+         or v_manual.code_sha<>v_code or v_primary.code_sha<>v_code or v_other.code_sha<>v_code
+         or v_manual.publisher_authenticated or v_manual.github_digest_time_attested
+         or v_manual.scoring_authorized or v_manual.settlement_authorized
+         or v_primary.result_attested or v_other.result_attested
+         or v_blocked.state<>'PRIVATE_RESULT_BLOCKED'
+         or v_blocked.home_goals is not null or v_blocked.away_goals is not null
+         or v_blocked.scoring_authorized or v_blocked.settlement_authorized
+         or v_blocked.played_final_attested or v_blocked.kdk_clearance_attested
+         or v_blocked.model_approved or v_blocked.publication_allowed
+         or v_blocked.holdout_2025_26_read
+         or not exists (select 1 from ff_private.ff_m4_manual_result_reviews
+                        where id=v_manual.id and manifest_bytes=v_bytes)
+         or not exists (select 1 from ff_private.ff_m4_result_candidate_settlements
+                        where id=v_blocked.id and manual_review_id=v_manual.id
+                          and shadow_entry_id=v_previous.shadow_entry_id) then
+        raise exception 'A6 disposable append readback mismatch';
+      end if;
+      if pass=1 then raise exception using message=v_abort; end if;
+    exception when raise_exception then
+      if pass<>1 or sqlerrm<>v_abort then raise; end if;
+      v_aborted := true;
+    end;
+    if pass=1 and (not v_aborted
+       or ff_private.ff_m4_current_evidence_revision(v_cap.id)<>v_cutoff
+       or (select count(*) from ff_private.ff_m4_result_observations
+           where capture_id=v_cap.id)<>v_before_observations
+       or (select count(*) from ff_private.ff_m4_manual_result_reviews
+           where capture_id=v_cap.id)<>v_before_manual
+       or (select count(*) from ff_private.ff_m4_result_candidate_settlements
+           where capture_id=v_cap.id)<>v_before_candidates) then
+      raise exception 'A6 disposable rollback left partial evidence';
+    end if;
+  end loop;
+  if (select count(*) from ff_private.ff_m4_result_observations
+      where capture_id=v_cap.id)<>v_before_observations+2
+     or (select count(*) from ff_private.ff_m4_manual_result_reviews
+         where capture_id=v_cap.id)<>v_before_manual+1
+     or (select count(*) from ff_private.ff_m4_result_candidate_settlements
+         where capture_id=v_cap.id)<>v_before_candidates+1 then
+    raise exception 'A6 disposable retry did not retain exactly one batch';
+  end if;
+end;
+$test$;
+reset role;
+\echo 'PASS: disposable non-owner append, blocked readback and atomic rollback/retry'
+
 rollback;
 
 select 1 / case when
