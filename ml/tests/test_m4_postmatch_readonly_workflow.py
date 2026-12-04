@@ -501,3 +501,53 @@ def test_actual_readonly_main_late_failure_emits_no_partial_receipt(
     output = capsys.readouterr()
     assert output.out == output.err == ""
     assert "M4_MANUAL_REVIEW_JSON" not in __import__("os").environ
+
+def test_preliminary_protected_computation_uses_only_eligible_verified_pairs(
+    synthetic_readonly_run, monkeypatch, capsys,
+):
+    module, driver, connection, cursor, requests, tokens, _, _ = synthetic_readonly_run
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.PRELIMINARY_MODE)
+    rows = cursor.fetchall.return_value
+    cursor.fetchall.return_value = [
+        (*row, row[0], None, "b" * 64,
+         .5 if row[9] == "FORECAST" else None,
+         .3 if row[9] == "FORECAST" else None,
+         .2 if row[9] == "FORECAST" else None,
+         None if row[9] == "FORECAST" else "INPUT_UNVERIFIED",
+         row[7] - timedelta(minutes=1))
+        for row in rows
+    ]
+    summaries = []
+    actual = module.summarize_provider_agreement
+
+    def capture(*args):
+        summary = actual(*args)
+        summaries.append(summary)
+        return summary
+
+    monkeypatch.setattr(module, "summarize_provider_agreement", capture)
+    module.main()
+    output = capsys.readouterr()
+    receipt = loads(output.out)
+    assert output.err == ""
+    assert receipt == {
+        "kind": "M4_PRIVATE_PRELIMINARY_COMPUTED_NOT_EXPORTED",
+        "runId": "44512345678", "codeSha": "a" * 40,
+        "databaseWrite": False, "playedFinalAttested": False,
+        "settlementAuthorized": False, "publicationAuthorized": False,
+        "holdout2025_26Read": False,
+    }
+    assert len(summaries) == 2
+    assert summaries[0].preliminary_scored == 0
+    assert summaries[1].preliminary_scored == 2
+    assert summaries[1].mean_log_loss is not None
+    assert len(requests) == len(tokens) == 4
+    assert "mean_log_loss" not in output.out
+    assert "preliminary_scored" not in output.out
+    assert "home_win" in cursor.execute.call_args_list[1].args[0]
+    assert "default_transaction_read_only=on" in driver.connect.call_args.kwargs["options"]
+    connection.rollback.assert_called_once_with()
+
+
+def test_preliminary_candidate_not_exposed_in_workflow():
+    assert "M4_PRELIMINARY_METRICS_READONLY" not in WORKFLOW.read_text(encoding="utf-8")

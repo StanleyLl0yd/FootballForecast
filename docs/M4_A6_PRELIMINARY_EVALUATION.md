@@ -40,3 +40,24 @@ truth, satisfy strict A6 settlement or approve the model.
 No live operation, new source permission, migration, write, final
 settlement, model approval, public forecast or 2025/26 holdout use is
 authorized by code preparation. M4 remains 5/8; strict A6–A8 OPEN.
+
+## Protected computation candidate (2026-12-04)
+
+The existing protected post-match worker has a separate candidate
+`M4_PRELIMINARY_METRICS_READONLY` mode (not exposed by the workflow yet).
+Only this mode reads original forecast probabilities from the same immutable
+A5 snapshot. It uses the frozen uniform baseline, preserves the existing
+provider verification path and excludes the four already recorded unresolved
+KDK agenda fixtures and all ABSTAIN slots before network access. The indexed
+sanctions-only notice does not independently resolve those cases. An invalid
+or disagreeing pair is unavailable for preliminary metrics; unexpected I/O
+or receipt/signature failure refuses the run. No new source or DB write.
+
+The actual calculations remain in process memory; a successful rehearsal
+would emit only a fixed non-sensitive computation marker bound to run/SHA,
+not numeric metrics, a cohort inclusion count or a reversible result digest.
+The public GitHub workflow is intentionally unchanged. Vercel has no private
+A5 database/OpenFoot credentials and the existing owner console uses the
+public Supabase key. Do not widen these privileges or place private results
+in public workflow output. A reviewed private delivery mechanism is still
+required before exposing the new mode to real owner execution.
