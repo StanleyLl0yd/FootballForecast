@@ -328,9 +328,14 @@ def main():
         )
         primary_observed = datetime.now(UTC)
         try:
-            parser = (parse_openfoot_date_score_observation if preliminary_mode
-                      else parse_openfoot_score_observation)
-            primary = parser(primary_body, anchor, primary_observed)
+            if preliminary_mode:
+                primary = parse_openfoot_date_score_observation(
+                    primary_body, anchor, primary_observed,
+                )
+            else:
+                primary = parse_openfoot_score_observation(
+                    primary_body, anchor, primary_observed,
+                )
         except OpenFootObservationRefused as exc:
             if exc.category not in OPENFOOT_REFUSAL_CATEGORIES:
                 _deny()
