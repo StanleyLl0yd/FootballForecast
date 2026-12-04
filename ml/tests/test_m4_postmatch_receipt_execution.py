@@ -144,3 +144,33 @@ def test_receipt_refuses_duplicate_keys_non_objects_and_unknown_mode(execute_rec
         assert not execute_receipt(None, raw=invalid)[0]
     assert not execute_receipt(row, 'UNKNOWN_SYNTHETIC_MODE')[0]
     assert not execute_receipt(row, '')[0]
+
+def test_delegated_receipt_rejects_cross_mode_and_private_fields(execute_receipt):
+    mode = 'M4_RESULT_DELEGATED_REVIEW_READONLY'
+    human = _receipt(True)
+    row = {
+        (key.replace('manual', 'delegated', 1) if key.startswith('manual') else key): value
+        for key, value in human.items()
+    }
+    row['kind'] = 'M4_PRIVATE_DELEGATED_POSTMATCH_UNATTESTED_READONLY'
+    accepted, output, report = execute_receipt(row, mode)
+    assert accepted
+    assert 'M4_A6_DELEGATED_REVIEWED_FIXTURES=1' in output
+    assert 'Delegated structured reference comparison:' in report
+    assert 'M4_A6_MANUAL_' not in output and 'Manual structured review:' not in report
+    assert not execute_receipt(row, MANUAL)[0]
+    assert not execute_receipt(row, READONLY)[0]
+    assert not execute_receipt(human, mode)[0]
+    for key in row:
+        missing = dict(row)
+        del missing[key]
+        assert not execute_receipt(missing, mode)[0], key
+    for change in (
+        {'delegatedReviewMode': False}, {'delegatedReviewMode': 1},
+        {'delegatedReviewedFixtures': 0}, {'delegatedReviewedFixtures': 9},
+        {'delegatedCandidateFixtures': 2}, {'delegatedForecastCandidates': 1},
+        {'delegatedExcludedForecasts': 5}, {'manualReviewMode': True},
+        {'reviewer': {'kind': 'PROJECT_ASSISTANT'}}, {'manifestBytes': 'private'},
+        {'kind': human['kind']}, *({key: True} for key in DENIED),
+    ):
+        assert not execute_receipt(row | change, mode)[0], change

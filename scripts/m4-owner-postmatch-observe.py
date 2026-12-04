@@ -21,6 +21,11 @@ from urllib.request import (
 )
 
 from football_forecast.data.contracts import DataError
+from football_forecast.evaluation.m4_delegated_result_review import (
+    DelegatedReviewComparison,
+    compare_delegated_review,
+    parse_delegated_review_batch,
+)
 from football_forecast.evaluation.m4_manual_result_review import (
     CANDIDATE,
     assess_manual_result_review,
@@ -49,6 +54,7 @@ from football_forecast.research.m4_github_time_attestation import (
 STAGE = "OWNER_GATE"
 READONLY_MODE = "M4_RESULT_READONLY"
 MANUAL_MODE = "M4_RESULT_MANUAL_REVIEW_READONLY"
+DELEGATED_MODE = "M4_RESULT_DELEGATED_REVIEW_READONLY"
 MAX_JSON = 150_000
 MAX_HTML = 8_000_000
 FROZEN_MODEL_SHA = "b3eeb4cf950c38507572c6c6b4e3db7f133cf7cc2ee0593b2d940c66394b0a0c"
@@ -78,7 +84,9 @@ def _gate():
         "M4_RESULT_READONLY_GATE": "true",
     }
     if (any(os.getenv(k) != v for k, v in expected.items())
-            or os.getenv("M4_RESULT_READONLY_MODE") not in (READONLY_MODE, MANUAL_MODE)
+            or os.getenv("M4_RESULT_READONLY_MODE") not in (
+                READONLY_MODE, MANUAL_MODE, DELEGATED_MODE,
+            )
             or os.getenv("GITHUB_EVENT_NAME") not in ("issue_comment", "workflow_dispatch")
             or not os.getenv("GITHUB_RUN_ID", "").isdigit()
             or not os.getenv("GITHUB_RUN_ATTEMPT", "").isdigit()
@@ -105,7 +113,14 @@ def _manual_input():
     return {}
 
 
-def _manual_review_counts(anchors, kinds, reviews):
+def _delegated_input():
+    if os.getenv("M4_RESULT_READONLY_MODE") != DELEGATED_MODE:
+        _deny()
+    raw = os.environ.pop("M4_MANUAL_REVIEW_JSON", "")
+    return raw, parse_delegated_review_batch(raw, datetime.now(UTC))
+
+
+def _manual_review_counts(anchors, kinds, reviews, *, delegated=False):
     # Counts are only private-candidate coverage, never scored outcomes.
     if len(anchors) != 8 or len(kinds) != 8:
         _deny()
@@ -118,15 +133,24 @@ def _manual_review_counts(anchors, kinds, reviews):
         if review is None:
             continue
         submitted += 1
-        if review.classification == CANDIDATE:
+        if delegated:
+            if type(review) is not DelegatedReviewComparison:
+                _deny()
+            classification = review.comparison_classification
+        else:
+            if type(review) is DelegatedReviewComparison:
+                _deny()
+            classification = review.classification
+        if classification == CANDIDATE:
             candidates += 1
             if kind == "FORECAST":
                 forecast_candidates += 1
+    prefix = "delegated" if delegated else "manual"
     return {
-        "manualReviewedFixtures": submitted,
-        "manualCandidateFixtures": candidates,
-        "manualForecastCandidates": forecast_candidates,
-        "manualExcludedForecasts": 6 - forecast_candidates,
+        prefix + "ReviewedFixtures": submitted,
+        prefix + "CandidateFixtures": candidates,
+        prefix + "ForecastCandidates": forecast_candidates,
+        prefix + "ExcludedForecasts": 6 - forecast_candidates,
     }
 
 
@@ -233,8 +257,14 @@ def main():
     global STAGE
     key = _gate()
     STAGE = "MANUAL_INPUT"
-    manual_mode = os.getenv("M4_RESULT_READONLY_MODE") == MANUAL_MODE
-    manual_input = _manual_input()
+    mode = os.getenv("M4_RESULT_READONLY_MODE")
+    manual_mode = mode == MANUAL_MODE
+    delegated_mode = mode == DELEGATED_MODE
+    if delegated_mode:
+        delegated_raw, manual_input = _delegated_input()
+    else:
+        delegated_raw = None
+        manual_input = _manual_input()
     manual_reviews = {}
     STAGE = "IMMUTABLE_A5_READ"
     anchors, kinds = _read_immutable_a5()
@@ -312,10 +342,17 @@ def main():
         # it never fetches a club or RFS document and cannot sign its bytes.
         if fixture.fixture_key in manual_input:
             STAGE = "MANUAL_COMPARE_" + str(ordinal)
-            review = assess_manual_result_review(
-                fixture, primary, corroboration,
-                manual_input[fixture.fixture_key], datetime.now(UTC),
-            )
+            if delegated_mode:
+                review = compare_delegated_review(
+                    fixture, primary, corroboration, delegated_raw, datetime.now(UTC),
+                )
+                if review.reviewer_authenticated or review.owner_authorization_attested:
+                    _deny()
+            else:
+                review = assess_manual_result_review(
+                    fixture, primary, corroboration,
+                    manual_input[fixture.fixture_key], datetime.now(UTC),
+                )
             if (
                 sha256(review.manifest_bytes).hexdigest() != review.manifest_sha256
                 or review.publisher_authenticated
@@ -341,10 +378,19 @@ def main():
         _deny()
     if set(manual_input) != set(manual_reviews):
         _deny()
-    manual_counts = _manual_review_counts(anchors, kinds, manual_reviews)
+    manual_counts = _manual_review_counts(
+        anchors, kinds, manual_reviews, delegated=delegated_mode,
+    )
+    review_mode = (
+        {"delegatedReviewMode": True} if delegated_mode
+        else {"manualReviewMode": manual_mode}
+    )
     print(dumps({
-        "kind": "M4_PRIVATE_POSTMATCH_UNATTESTED_READONLY",
-        "manualReviewMode": manual_mode,
+        "kind": (
+            "M4_PRIVATE_DELEGATED_POSTMATCH_UNATTESTED_READONLY" if delegated_mode
+            else "M4_PRIVATE_POSTMATCH_UNATTESTED_READONLY"
+        ),
+        **review_mode,
         **manual_counts,
         "runId": os.environ["GITHUB_RUN_ID"],
         "codeSha": os.environ["GITHUB_SHA"],

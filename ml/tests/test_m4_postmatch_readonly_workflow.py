@@ -501,3 +501,94 @@ def test_actual_readonly_main_late_failure_emits_no_partial_receipt(
     output = capsys.readouterr()
     assert output.out == output.err == ""
     assert "M4_MANUAL_REVIEW_JSON" not in __import__("os").environ
+
+def _synthetic_delegated_batch(raw):
+    data = loads(raw)
+    return dumps({
+        "schema": "ff-m4-delegated-review-v1",
+        "method": "DELEGATED_DIRECT_REFERENCE",
+        "reviewer": {
+            "kind": "PROJECT_ASSISTANT",
+            "sourceAccess": "DIRECT_OFFICIAL_REFERENCE",
+            "confirmed": True,
+        },
+        "reviews": data["reviews"],
+    })
+
+
+@pytest.mark.parametrize("state,expected", [
+    ("mixed", (3, 2, 1, 5)), ("unresolved", (1, 0, 0, 6)),
+])
+def test_delegated_readonly_main_is_distinct_aggregate_only(
+    synthetic_readonly_run, monkeypatch, capsys, state, expected,
+):
+    module, driver, connection, cursor, requests, tokens, _, batch = synthetic_readonly_run
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.DELEGATED_MODE)
+    monkeypatch.setenv("M4_MANUAL_REVIEW_JSON", _synthetic_delegated_batch(batch(state)))
+    module.main()
+    output = capsys.readouterr()
+    receipt = loads(output.out)
+    assert output.err == ""
+    assert receipt["kind"] == "M4_PRIVATE_DELEGATED_POSTMATCH_UNATTESTED_READONLY"
+    assert receipt["delegatedReviewMode"] is True
+    assert tuple(receipt["delegated" + name] for name in (
+        "ReviewedFixtures", "CandidateFixtures", "ForecastCandidates", "ExcludedForecasts",
+    )) == expected
+    assert not any(key.startswith("manual") for key in receipt)
+    assert receipt["githubDigestTimeVerified"] is True
+    assert all(receipt[key] is False for key in (
+        "publisherAuthenticityAttested", "playedFinalAttested", "databaseWrite",
+        "settlementAuthorized", "scoringAuthorized", "publicationAuthorized",
+        "holdout2025_26Read",
+    ))
+    assert len(requests) == len(tokens) == len(set(tokens)) == 16
+    assert not any(token in output.out for token in tokens)
+    assert "manualFacts" not in output.out and "PROJECT_ASSISTANT" not in output.out
+    assert "M4_MANUAL_REVIEW_JSON" not in __import__("os").environ
+    assert "default_transaction_read_only=on" in driver.connect.call_args.kwargs["options"]
+    assert cursor.execute.call_count == 2
+    connection.rollback.assert_called_once_with()
+
+
+@pytest.mark.parametrize("mode,format", [
+    ("M4_RESULT_DELEGATED_REVIEW_READONLY", "missing"),
+    ("M4_RESULT_DELEGATED_REVIEW_READONLY", "human"),
+    ("M4_RESULT_DELEGATED_REVIEW_READONLY", "unconfirmed"),
+    ("M4_RESULT_MANUAL_REVIEW_READONLY", "delegated"),
+    ("M4_RESULT_READONLY", "delegated"),
+])
+def test_private_input_modes_refuse_cross_format_before_io(
+    synthetic_readonly_run, monkeypatch, capsys, mode, format,
+):
+    module, driver, _, _, requests, tokens, _, batch = synthetic_readonly_run
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", mode)
+    if format == "missing":
+        monkeypatch.delenv("M4_MANUAL_REVIEW_JSON", raising=False)
+    else:
+        raw = batch("mixed")
+        if format != "human":
+            raw = _synthetic_delegated_batch(raw)
+        if format == "unconfirmed":
+            data = loads(raw)
+            data["reviewer"]["confirmed"] = False
+            raw = dumps(data)
+        monkeypatch.setenv("M4_MANUAL_REVIEW_JSON", raw)
+    with pytest.raises(DataError):
+        module.main()
+    driver.connect.assert_not_called()
+    assert requests == tokens == []
+    assert capsys.readouterr().out == ""
+    assert "M4_MANUAL_REVIEW_JSON" not in __import__("os").environ
+
+
+def test_delegated_exact_command_keeps_existing_owner_and_secret_gate():
+    workflow = WORKFLOW.read_text(encoding="utf-8")
+    assert "inputs.confirmation == 'M4_RESULT_DELEGATED_REVIEW_READONLY'" in workflow
+    assert "github.event.comment.body == '/m4-result-delegated-review-readonly'" in workflow
+    assert workflow.count("environment: m1-source-import") == 1
+    assert "github.event.comment.user.id == 131160519" in workflow
+    assert "github.event.comment.user.login == 'StanleyLl0yd'" in workflow
+    assert "github.event.comment.author_association == 'OWNER'" in workflow
+    assert "github.actor_id == '131160519'" in workflow
+    assert "secrets.M4_MANUAL_REVIEW_JSON" in workflow
+    assert "M4_DELEGATED_REVIEW_JSON" not in workflow
