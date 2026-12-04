@@ -28,8 +28,13 @@ from football_forecast.evaluation.m4_manual_result_review import (
     parse_manual_review_batch,
 )
 from football_forecast.evaluation.m4_postmatch_sources import (
-    A5PostmatchAnchor, MATCHTV_MATCH_IDS,
-    parse_matchtv_result_candidate, parse_openfoot_score_observation,
+    MATCHTV_MATCH_IDS,
+    OPENFOOT_REFUSAL_CATEGORIES,
+    A5PostmatchAnchor,
+    OpenFootObservationRefused,
+    parse_matchtv_result_candidate,
+    parse_openfoot_date_score_observation,
+    parse_openfoot_score_observation,
 )
 from football_forecast.evaluation.m4_preliminary_metrics_store import STORE_MODE, store_summary
 from football_forecast.evaluation.m4_preliminary_provider_evaluation import (
@@ -281,6 +286,7 @@ def main():
     STAGE = "IMMUTABLE_A5_READ"
     versions = ()
     preliminary_pairs = []
+    preliminary_refusals = set()
     if preliminary_mode:
         anchors, kinds, versions = _read_immutable_a5(preliminary=True)
         # Validate all original forecasts, including excluded slots, before I/O.
@@ -304,12 +310,16 @@ def main():
         ):
             continue
         STAGE = "POSTMATCH_SOURCE_" + str(ordinal)
-        query = urlencode({
+        filters = {
             "competition": COMPETITION,
             "season": "2026/27",
             "date": fixture.kickoff_at.date().isoformat(),
-            "team": anchor.home_provider_id,
-        })
+        }
+        # The preliminary route uses the documented bounded date filter.
+        # Strict/manual modes keep their original one-fixture contract.
+        if not preliminary_mode:
+            filters["team"] = anchor.home_provider_id
+        query = urlencode(filters)
         primary_body = _fetch(
             opener, "https://openfootapi.com/v1/matches?" + query,
             {"Accept": "application/json", "Authorization": "Bearer " + key,
@@ -318,11 +328,21 @@ def main():
         )
         primary_observed = datetime.now(UTC)
         try:
-            primary = parse_openfoot_score_observation(
-                primary_body, anchor, primary_observed,
-            )
+            parser = (parse_openfoot_date_score_observation if preliminary_mode
+                      else parse_openfoot_score_observation)
+            primary = parser(primary_body, anchor, primary_observed)
+        except OpenFootObservationRefused as exc:
+            if exc.category not in OPENFOOT_REFUSAL_CATEGORIES:
+                _deny()
+            category = "OPENFOOT_" + exc.category
+            if preliminary_mode:
+                preliminary_refusals.add(category)
+                continue
+            STAGE = category
+            raise
         except DataError:
             if preliminary_mode:
+                preliminary_refusals.add("OPENFOOT_INVALID_ANCHOR")
                 continue
             raise
         # Aggregate ONLY the presence of the explicit source status field.
@@ -349,11 +369,13 @@ def main():
             )
         except DataError:
             if preliminary_mode:
+                preliminary_refusals.add("MATCHTV_PARSE")
                 continue
             raise
         if preliminary_mode and (primary.home_goals, primary.away_goals) != (
             corroboration.home_goals, corroboration.away_goals
         ):
+            preliminary_refusals.add("PROVIDER_DISAGREEMENT")
             continue
         STAGE = "POSTMATCH_GITHUB_DIGEST_" + str(ordinal)
         primary_token = _token_for_audience(
@@ -418,6 +440,13 @@ def main():
         # labels or reversible metric digest in the receipt. This is a rehearsal
         # of protected computation, not a private delivery channel.
         if summary.preliminary_scored == 0:
+            # One fixed aggregate failure class only; no fixture, score,
+            # provider payload, counts or private identifiers in logs.
+            STAGE = (
+                "PRELIMINARY_NO_ELIGIBLE_" + next(iter(preliminary_refusals))
+                if len(preliminary_refusals) == 1
+                else "PRELIMINARY_NO_ELIGIBLE_PROVIDER_PAIRS"
+            )
             _deny()
         if mode == STORE_MODE:
             STAGE = "PRELIMINARY_AGGREGATE_STORE"

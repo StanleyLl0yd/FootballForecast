@@ -347,16 +347,27 @@ def synthetic_readonly_run(monkeypatch):
             assert parts.netloc == "openfootapi.com"
             assert parts.path == "/v1/matches"
             query = parse_qs(parts.query, strict_parsing=True)
-            match = responses[query["team"][0]]
-            assert query == {
-                "competition": [module.COMPETITION], "season": ["2026/27"],
-                "date": [match["kickoffAt"][:10]], "team": [match["homeTeam"]["id"]],
-            }
+            if "team" in query:
+                match = responses[query["team"][0]]
+                assert query == {
+                    "competition": [module.COMPETITION], "season": ["2026/27"],
+                    "date": [match["kickoffAt"][:10]], "team": [match["homeTeam"]["id"]],
+                }
+                if fault["kind"] == "disagreement" and len(requests) == 15:
+                    match = match | {"score": {"home": 19, "away": 19}}
+                result_rows = [match]
+            else:
+                assert query["competition"] == [module.COMPETITION]
+                assert query["season"] == ["2026/27"]
+                assert set(query) == {"competition", "season", "date"}
+                result_rows = [m for m in responses.values()
+                               if m["kickoffAt"][:10] == query["date"][0]]
+                if fault["kind"] == "empty_date":
+                    result_rows = []
             assert request.get_header("Authorization") == "Bearer " + env["OPENFOOT_API_KEY"]
-            if fault["kind"] == "disagreement" and len(requests) == 15:
-                match = match | {"score": {"home": 19, "away": 19}}
             body = dumps({
-                "data": [match], "meta": {"count": 1, "access": {"authenticated": True}},
+                "data": result_rows,
+                "meta": {"count": len(result_rows), "access": {"authenticated": True}},
             }).encode()
             content_type = "application/json"
         response = MagicMock()
@@ -582,3 +593,29 @@ def test_store_mode_reuses_verified_computation_without_public_metrics(
     assert len(saved) == 1 and saved[0].preliminary_scored == 2
     assert len(requests) == len(tokens) == 4
     assert loads(output.out) == store_receipt("44512345678", "1", "a" * 40)
+
+def test_preliminary_empty_date_refuses_with_fixed_category_and_no_write(
+    synthetic_readonly_run, monkeypatch, capsys,
+):
+    module, _, _, cursor, requests, tokens, fault, _ = synthetic_readonly_run
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.STORE_MODE)
+    rows = cursor.fetchall.return_value
+    cursor.fetchall.return_value = [
+        (*row, row[0], None, "b" * 64,
+         .5 if row[9] == "FORECAST" else None,
+         .3 if row[9] == "FORECAST" else None,
+         .2 if row[9] == "FORECAST" else None,
+         None if row[9] == "FORECAST" else "INPUT_UNVERIFIED",
+         row[7] - timedelta(minutes=1))
+        for row in rows
+    ]
+    fault["kind"] = "empty_date"
+    store = MagicMock()
+    monkeypatch.setattr(module, "store_summary", store)
+    with pytest.raises(DataError):
+        module.main()
+    output = capsys.readouterr()
+    assert output.out == output.err == ""
+    assert module.STAGE == "PRELIMINARY_NO_ELIGIBLE_OPENFOOT_COUNT"
+    assert len(requests) == 2 and not tokens
+    store.assert_not_called()
