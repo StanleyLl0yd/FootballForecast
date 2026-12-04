@@ -387,6 +387,104 @@ select 1 / case when exists (
     and not c.scoring_authorized and not c.settlement_authorized
 ) then 1 else 0 end;
 SQL
+# A witness-incomplete classification must not mask adverse discipline history.
+# Each case rolls back independently; the unrelated control must be admitted.
+pg <<'SQL'
+DO $test$
+declare
+  baseline ff_private.ff_m4_manual_result_reviews%rowtype;
+  previous ff_private.ff_m4_result_candidate_settlements%rowtype;
+  manifest jsonb;
+  disposition text;
+  review_clock timestamptz;
+  current_review uuid;
+  rejected boolean;
+begin
+  select * into strict baseline from ff_private.ff_m4_manual_result_reviews
+    where github_run_id=988800013;
+  select * into strict previous from ff_private.ff_m4_result_candidate_settlements
+    where capture_id=baseline.capture_id and revision=2;
+  foreach disposition in array array['UNRELATED','ADVERSE','PENDING','AMBIGUOUS'] loop
+    begin
+      perform pg_sleep(0.001);
+      review_clock := clock_timestamp();
+      manifest := convert_from(baseline.manifest_bytes,'UTF8')::jsonb;
+      manifest := jsonb_set(manifest,'{classification}',
+        to_jsonb('PRIVATE_MANUAL_WITNESS_INCOMPLETE'::text));
+      manifest := jsonb_set(manifest,'{inspectedAt}',to_jsonb(review_clock));
+      manifest := jsonb_set(manifest,'{manualFacts,witnesses}','[]'::jsonb);
+      manifest := jsonb_set(manifest,'{manualFacts,discipline,scopeThrough}',to_jsonb(review_clock));
+      manifest := jsonb_set(manifest,'{manualFacts,discipline,reviewedAt}',to_jsonb(review_clock));
+      manifest := jsonb_set(manifest,'{manualFacts,discipline,documents}',
+        jsonb_build_array(jsonb_build_object(
+          'locator','https://www.rfs.ru/news/999999999998','kind','DECISION',
+          'publishedDate',(review_clock at time zone 'UTC')::date,
+          'disposition',disposition)));
+      insert into ff_private.ff_m4_manual_result_reviews (
+        capture_id,primary_observation_id,corroboration_observation_id,
+        manifest_bytes,manifest_sha256,classification,import_actor,import_actor_id,
+        github_run_id,github_run_attempt,code_sha)
+      values (baseline.capture_id,baseline.primary_observation_id,
+        baseline.corroboration_observation_id,convert_to(manifest::text,'UTF8'),
+        encode(sha256(convert_to(manifest::text,'UTF8')),'hex'),
+        manifest->>'classification',baseline.import_actor,baseline.import_actor_id,
+        988800016,1,baseline.code_sha);
+
+      perform pg_sleep(0.001);
+      review_clock := clock_timestamp();
+      manifest := convert_from(baseline.manifest_bytes,'UTF8')::jsonb;
+      manifest := jsonb_set(manifest,'{inspectedAt}',to_jsonb(review_clock));
+      manifest := jsonb_set(manifest,'{manualFacts,discipline,scopeThrough}',to_jsonb(review_clock));
+      manifest := jsonb_set(manifest,'{manualFacts,discipline,reviewedAt}',to_jsonb(review_clock));
+      insert into ff_private.ff_m4_manual_result_reviews (
+        capture_id,primary_observation_id,corroboration_observation_id,
+        manifest_bytes,manifest_sha256,classification,import_actor,import_actor_id,
+        github_run_id,github_run_attempt,code_sha)
+      values (baseline.capture_id,baseline.primary_observation_id,
+        baseline.corroboration_observation_id,convert_to(manifest::text,'UTF8'),
+        encode(sha256(convert_to(manifest::text,'UTF8')),'hex'),
+        manifest->>'classification',baseline.import_actor,baseline.import_actor_id,
+        988800017,1,baseline.code_sha)
+      returning id into current_review;
+
+      rejected := false;
+      begin
+        insert into ff_private.ff_m4_result_candidate_settlements (
+          capture_id,shadow_entry_id,primary_observation_id,corroboration_observation_id,
+          manual_review_id,revision,previous_settlement_id,home_goals,away_goals)
+        values (baseline.capture_id,previous.shadow_entry_id,
+          baseline.primary_observation_id,baseline.corroboration_observation_id,
+          current_review,previous.revision+1,previous.id,previous.home_goals,previous.away_goals);
+      exception when raise_exception then
+        if sqlerrm <> 'M4 hybrid prior adverse or contradictory evidence' then
+          raise;
+        end if;
+        rejected := true;
+      end;
+      if rejected is distinct from (disposition<>'UNRELATED') then
+        raise exception 'M4 masked discipline history test failed: %',disposition;
+      end if;
+      if ff_private.ff_m4_current_evidence_revision(baseline.capture_id)
+          <> previous.evidence_cutoff_revision+2 then
+        raise exception 'M4 masked discipline evidence cutoff mismatch';
+      end if;
+      raise exception using errcode='ZX001',message='Rollback isolated synthetic case';
+    exception when sqlstate 'ZX001' then
+      if ff_private.ff_m4_current_evidence_revision(baseline.capture_id)
+          <> previous.evidence_cutoff_revision
+         or exists (select 1 from ff_private.ff_m4_manual_result_reviews
+           where github_run_id in (988800016,988800017))
+         or exists (select 1 from ff_private.ff_m4_result_candidate_settlements
+           where capture_id=baseline.capture_id and revision>previous.revision) then
+        raise exception 'M4 masked discipline test leaked synthetic rows';
+      end if;
+    end;
+  end loop;
+end;
+$test$;
+SQL
+echo 'PASS: masked adverse, pending and ambiguous history with unrelated control'
+
 # An adverse manual revision is inserted while a candidate tries old evidence.
 manual a6-hybrid-adverse 988800011 988800014 4 > "$work/hybrid-adverse" 2>&1 &
 child=$!
