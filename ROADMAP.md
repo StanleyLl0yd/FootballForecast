@@ -1,4 +1,66 @@
-## CURRENT · 2026-11-11 · M0/M1/M2/M3 ACCEPTED; M4 OPEN (owner authorized, private only)
+# FootballForecast product roadmap
+
+**Current: 2026-12-04. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
+The owner approved Product-First, Forecast-Driven, Evidence-Based,
+Autonomous, Release-Oriented Development. See [AGENTS.md](AGENTS.md)
+and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
+
+## P0 — operational RPL forecasts and evaluation
+
+- [x] Real frozen private Poisson model, immutable A5 pre-match cohort:
+  eight fixtures, six forecasts and two abstentions.
+- [x] Preliminary provider-agreement evaluation and protected aggregate
+  storage code integrated (#395–397). Keep known adverse/unresolved
+  cases excluded; separate from formal A6 settlement.
+- [ ] Verify and release #397; apply only 0018, prove live RLS/immutability
+  and execute the authorized aggregate-only worker. Read actual private
+  metrics, count coverage and report limitations. No manual result
+  transcription. See [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
+- [ ] Extend the fixed first-cohort pipeline to new eligible future RPL
+  fixtures, with bounded free source acquisition, exact directed identity,
+  pre-kickoff immutable writes and honest abstentions. Review secure recurring
+  execution; do not require routine owner commands if safely avoidable.
+- [ ] Repeat post-match preliminary evaluation; make results useful privately
+  without adding unnecessary web privileges. Track corrections and exclusions.
+- [ ] Complete remaining strict A6, A7 and A8 requirements when executable.
+  #333 and #393/#394 are separate final verification work, not prerequisites
+  for the preliminary or independent prospective pipeline.
+
+## P1 — forecasting quality and useful analytics
+
+Use a frozen champion and incremental challengers: Poisson, Dixon–Coles,
+Elo/dynamic strength, time decay, then feature-based models where warranted.
+Compare on common eligible chronological cohorts with Log Loss, Brier, RPS,
+calibration, coverage, abstentions and uncertainty; retain the simpler model
+if equally good. No hidden tuning on the consumed 2025/26 holdout or fixed
+prospective evaluation cohort. Add useful 1X2, expected goals, likely scores,
+goal totals, forecast explanations/history, team and Zenit analytics;
+market comparison only on reliable properly timed odds.
+
+## P2 — data and features
+
+Improve eligible historical coverage and player/squad/coach/rest/weather/xG
+or tactical features when evidence supports incremental value. Missing optional
+features do not block P0/P1. Keep no-cost sources and honest temporal provenance.
+
+## P3 — expansion and optional research
+
+Additional leagues and advanced models only after practical RPL maturity.
+Archive-level cryptographic research, extensive evidence systems and #284
+tactical hypotheses are optional, not prerequisites for P0. Keep deferred
+backup/recovery #96 and reachability #6 tracked with accepted limitations.
+
+## Accepted milestones and historical evidence
+
+M0 (2026-10-29), M1 (#124, 2026-11-02), M2 (#182, 2026-11-09), and M3
+(#271, 2026-11-11) remain accepted, with their original limitations.
+M3 is NON_STRICT_RETROSPECTIVE. Never reopen the consumed 2025/26 holdout.
+The historical detailed checklist below is retained for traceability.
+Dated statuses, preparations, and source restrictions in archived notes
+must be read in their historical scope; current policy and actual GitHub
+state control the next action.
+
+## Archived 2026-11-11 status and earlier evidence
 
 M3 [#271](https://github.com/StanleyLl0yd/FootballForecast/issues/271) CLOSED 2026-11-11, A1–A8 accepted 8/8 after two independent full repository-wide audits, exact-main 11/11 PASS, Vercel exact-main promotion and explicit owner residual-risk acceptance. Its A3–A6 evidence is NON_STRICT_RETROSPECTIVE, never strict historical as-of. M4 [#304](https://github.com/StanleyLl0yd/FootballForecast/issues/304) is OPEN for private prospective-only RPL shadow preparation; **no public forecasts or production model approval**. Consumed 2025/26 holdout is permanently off limits. Dated statuses below are archival, not reopening M3.
 
@@ -261,11 +323,11 @@ Private RPL development workbench; [frozen M3 protocol](docs/M3_PRIVATE_RESEARCH
 
 ## M4 - Production Forecasting (OPEN, private only; #304)
 
-First focus: trusted future-only 2026/27 RPL **private shadow** forecasts with immutable revisions, scheduled updates, secure owner-only dispatch, Zenit reports solely for RPL fixtures and monitoring. No backdated played fixtures, no consumed 2025/26 re-use, no public forecast publication. [Eight gates](https://github.com/StanleyLl0yd/FootballForecast/issues/304) and [prospective protocol](docs/M4_PROSPECTIVE_PROTOCOL.md). First PR implements only a synthetic fail-closed metadata preflight and current milestone UI; no actual forecast/model/source capture/write authorization.
+First focus: trusted future-only 2026/27 RPL **private shadow** forecasts with immutable revisions, scheduled updates, secure owner-only dispatch, Zenit reports solely for RPL fixtures and monitoring. No backdated played fixtures, no consumed 2025/26 re-use, no public forecast publication. [Eight gates](https://github.com/StanleyLl0yd/FootballForecast/issues/304) and [prospective protocol](docs/M4_PROSPECTIVE_PROTOCOL.md). The initial PR was synthetic-only; A1–A5 subsequently accepted with actual immutable pre-match forecasts. Current work follows P0 above.
 
 A6 candidate preparation: [private evidence ledger](docs/M4_A6_PRIVATE_EVIDENCE_LEDGER.md), [KDK scope retention](docs/M4_A6_KDK_SCOPE_RETENTION.md), [live KDK scope receipt](docs/M4_A6_KDK_SCOPE_MANIFEST.md) and [protected worker prerequisites](docs/M4_A6_PROTECTED_WORKER_PREPARATION.md). [RFC 3161 CMS candidate](docs/M4_A6_RFC3161_CMS_CANDIDATE.md) and [direct-issuer candidate](docs/M4_A6_RFC3161_DIRECT_ISSUER_CANDIDATE.md). [Direct CRL candidate](docs/M4_A6_RFC3161_CRL_CANDIDATE.md). [Independent TSA trust evidence review](docs/M4_A6_INDEPENDENT_TSA_TRUST_EVIDENCE.md). [D-Trust service screening](docs/M4_A6_DTRUST_SERVICE_SCREENING.md). [Sigstore TSA/TUF screening](docs/M4_A6_SIGSTORE_TUF_SCREENING.md). Synthetic checks only; A6–A8 remain open. No live migration, source clearance or scoring.
 
-**2026-12-02 owner decision:** [A6 practical minimal-retention policy](docs/M4_A6_PRACTICAL_RETENTION_POLICY.md) is the current implementation priority. In-memory permitted factual extraction and contemporaneous protected GitHub receipts replace mandatory original-document storage and external archival TSA as ordinary A6 prerequisites. Earlier archive designs remain optional research. Source provenance/rights, source-specific parsing, issued KDK review, immutable lineage and all release/authorization gates remain. M4 5/8; no new automated source fetch or live writes authorized.
+**2026-12-02 historical decision:** [A6 practical minimal-retention policy](docs/M4_A6_PRACTICAL_RETENTION_POLICY.md) remains applicable to the strict tier; it is not the preliminary P0 dependency. In-memory permitted factual extraction and contemporaneous protected GitHub receipts replace mandatory original-document storage and external archival TSA as ordinary A6 prerequisites. Earlier archive designs remain optional research. Source provenance/rights, source-specific parsing, issued KDK review, immutable lineage and all release/authorization gates remain. M4 5/8; no new automated source fetch or live writes authorized.
 
 **2026-12-04 owner decision:** [Delegated A6 review](docs/M4_A6_PRACTICAL_RETENTION_POLICY.md#owner-approved-delegated-review-2026-12-04) removes the requirement for the owner to personally research results or transcribe JSON. The project assistant may perform lawful direct factual review and private preparation. Preserve actual reviewer provenance, source-use restrictions, protected provider receipts, KDK scope, private transfer and separate live-operation approval. Inaccessible originals remain excluded; no positive evidence or A6 acceptance is claimed.
 
@@ -274,7 +336,7 @@ A6 candidate preparation: [private evidence ledger](docs/M4_A6_PRIVATE_EVIDENCE_
 **2026-12-02 hybrid route approved:** [manual official review policy](docs/M4_A6_PRACTICAL_RETENTION_POLICY.md#owner-approved-hybrid-route-2026-12-02), distinct structured-record integrity and dated KDK/appeal review. Partial coverage is allowed with explicit exclusions; all existing automated evidence and authorization gates remain. No live writes or scoring.
 
 ## M5 - Advanced Models
-CatBoost, validated ensembles, champion/challenger and market comparison if data and rights permit.
+Incremental champion/challenger development as in P1, with simpler statistical challengers first; CatBoost and ensembles only if justified empirically.
 
 ## M6 - Multiple Leagues
 Generic adapters and independently evaluated league-specific workflows.

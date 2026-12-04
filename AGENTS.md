@@ -1,73 +1,120 @@
-# Automation and repository hygiene
+# FootballForecast operating contract
 
-> **CURRENT 2026-11-11: M0/M1/M2/M3 ACCEPTED; M4 OPEN for PRIVATE prospective preparation only**, [#304](https://github.com/StanleyLl0yd/FootballForecast/issues/304). M3 [#271](https://github.com/StanleyLl0yd/FootballForecast/issues/271) CLOSED 8/8 with explicit A8 residual-risk acceptance. The 2025/26 holdout was consumed once (182 eligible / 58 abstentions): **never re-fetch, re-score, tune or reuse it**. M3 is NON_STRICT_RETROSPECTIVE, not historical as-of/bookmaker superiority. M4's first change is pure structural preflight with no trusted live capture, production model, private ledger or public forecasts. Owner expressly forbids public predictions until separately authorized. Respect actual third-party restrictions and attribution without speculative approval-letter blockers. Historical checkpoints below are dated and superseded only where current statuses conflict.
+**Owner strategy, 2026-12-04: Product-First, Forecast-Driven, Evidence-Based,
+Autonomous, Release-Oriented Development.** Personal non-commercial RPL
+analytics, strictly zero cost; currently public for development convenience,
+intended to become private at functional maturity. No publication of
+private forecasts or research results.
 
-These rules apply repository-wide to human maintainers and coding agents.
+GitHub is authoritative across ChatGPT conversations and Windows/macOS.
+Verify actual tools, protected main, active PRs, CI, deployments, ROADMAP
+and [M4 checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304) before acting.
+Do not assume local execution, persistent checkout, credentials or browser.
+M0 accepted 2026-10-29, M1 accepted 2026-11-02, M2 accepted 2026-11-09,
+and M3 accepted 2026-11-11; M4 is 5/8 with real immutable pre-match A5 forecasts.
+A6 preliminary metrics and strict final acceptance are separate tiers.
 
-1. Treat GitHub `main`, active PRs, ROADMAP and open issues as the source of truth. Read their current state before starting; do not repeat completed work.
-2. **Do not multiply branches, pull requests, issues or workflow variants.** Create only when a real change needs them. Continue an existing PR for the same workstream, or add findings to an existing issue. Use one small, cohesive branch/PR for related changes.
-3. Preserve unrelated branches and work. Never close or delete an in-progress PR merely for aesthetic cleanup. Close superseded/obsolete PRs with reasons; remove associated branches after confirming their unique commits are not needed.
-4. Do not commit directly to protected `main`, bypass required checks, force push shared history, or disable security controls. Before merging, confirm required checks on the **exact** PR HEAD; afterward confirm `main` CI.
-5. Keep Dependabot noise under control: group compatible routine updates, cap open version-update PRs and review breaking changes deliberately. Keep security updates enabled.
-6. Keep README concise and accurate; update existing documentation and issues instead of producing repetitive status files. Do not commit secrets, provider-restricted football data, model artifacts or personal information.
+## Product priorities and autonomy
 
-## Scope and instruction precedence
+- P0: complete and repeat the real RPL forecasting lifecycle: eligible
+  fixtures, pre-match features, probabilistic forecasts, immutable
+  pre-kickoff persistence, outcomes, evaluation and private analytical
+  delivery. Improve coverage and recurring operation before optional research.
+- P1: champion/challenger quality and calibration, 1X2, expected goals,
+  likely scores and totals, history, explanations, Zenit/team analytics;
+  compare with timed bookmaker probabilities when eligible.
+- P2: enrich data and features only for demonstrable predictive value.
+  P3: other leagues and optional experiments. Missing weather, xG, odds,
+  squads or tactics must not block a working baseline.
+- Prefer Poisson, Dixon–Coles, Elo/dynamic strengths and time decay before
+  complex models. Add complexity only when common-cohort out-of-sample
+  comparisons justify it. Preserve baseline, uncertainty and exclusions.
+- Execute complete working slices, reuse existing implementation, integrate
+  eligible PRs and verify deployment. Measure actual forecasts, coverage,
+  scored matches, proper scores, operating cycles and zero cost; distinguish
+  implemented, tested, integrated, deployed, operational and accepted.
+- The owner delegates ordinary factual research, source selection,
+  discrepancy resolution, feature engineering, model study and evaluation.
+  Do not request routine confirmations, manual result research, transcription
+  or routine release approval already covered by authorization.
+  Escalate only real capability/access, cost, external action or material
+  authorization blockers; continue other useful work in the meantime.
+- Preserve owner-only execution, exact identity and protected environments.
+  Remove unnecessary manual interaction by reviewed authorized changes,
+  not by disabling security or pretending an unavailable tool exists.
 
-Applies to the entire repository, including Python ML, Next.js/TypeScript, SQL, workflows and documentation. Follow the owner's current explicit instruction first, then this file, then accepted architectural/security decisions in `docs/`, `SECURITY.md`, `ROADMAP.md` and `CONTRIBUTING.md`. If these conflict, surface the conflict instead of silently weakening a security, data-rights or statistical-integrity requirement. Keep this file as the operating contract, not an alternative to detailed design documents.
+## Binding safeguards
 
-## FootballForecast invariants
+- No paid infrastructure, sources, billing or automatic expenditure.
+  Use reliable legitimately accessible free football facts for internal
+  analysis, training and evaluation. Multiple independent sources are
+  preferable; a sufficiently authoritative single source may suffice for
+  ordinary facts. Do not equate mirrors with independence. Follow
+  `docs/LICENSING.md`: no routine upstream permission letters or exhaustive
+  license-chain inquiries, but honor concrete usage/access/quota/redistribution
+  restrictions, attribution and private-data boundaries. An absent explicit
+  open-data license alone is not a blanket veto. Use an eligible alternative
+  instead of circumventing a restriction.
+- Never reuse, refetch, retune on or re-evaluate the consumed 2025/26
+  holdout. M3 historical work is NON_STRICT_RETROSPECTIVE, not proven
+  original as-of availability. Keep M2/M3 frozen accepted evidence and
+  temporal train/validation/evaluation separation. No backdated forecasts,
+  hidden test tuning, invented source timestamps or fabricated results.
+  Preserve code/data/model versions and report sample size, uncertainty,
+  Log Loss/Brier/RPS, coverage, abstentions and same-cohort baselines.
+- Preserve all genuine security, privacy, least-privilege, FORCE RLS,
+  immutable lineage and owner-only boundaries. Public anonymous read
+  access remains confined to the existing approved catalog surfaces.
+  No public forecasts, production model approval, secrets, private data,
+  model bytes or metrics in public logs, issues, repository or artifacts.
+  Do not widen access to deliver private analytics.
+- M4 preliminary provider-agreement metrics use the reviewed protected
+  path and authorized aggregate-only storage (0018); exclude known
+  adverse, unresolved or conflicting results. Unknown played status
+  remains unknown. Official review and 0017 final-settlement writer are
+  deferred from the preliminary critical path; strict A6 acceptance,
+  publication and final settlement require their distinct gates.
+  Do not fabricate clearance or treat provisional estimates as final.
+- Proportionate evidence: ordinary corroboration, deterministic validation,
+  provenance, immutable forecasts and meaningful tests. No new forensic
+  timestamp/archival systems or discretionary approval layers absent a
+  demonstrated need. Earlier archival approaches are optional research.
+- Keep existing source-specific route restrictions, including no automated
+  RPL-site extraction and no 2025/26-containing MatchTV detail pages.
+  No automatic Footbolno historical fetch/refresh without explicit revised
+  route authorization. Do not alter source-specific contractual restrictions
+  or source eligibility merely by changing strategy.
+- Preserve security/dependency CI (full and production npm audit at high,
+  Gitleaks, CodeQL, Dependabot); do not recreate withdrawn braces advisory
+  exception. Maintain numerical versions, Python analytical separation from
+  web, safe SQL migrations, bounded authenticated dispatch and rollback.
+- Previously accepted mobile reachability (#6) and incomplete production
+  backup/recovery (#96) limitations remain documented, not new M0/M1 blockers.
+  No new public capability, software license or repository visibility change
+  unless explicitly authorized.
 
-- **2026-11-05 result-version semantics:** A public 2022/23 RPL match was played, but its final official score later changed by disciplinary ruling. Development prior-day goal features require `DevelopmentMatch.result_kind="played"`; numeric `finished` results alone do not prove played goals. A separate pure version gate selects official-table versus played-goal outcomes using independently verified exact UTC first availability. A caller flag is not actual source proof. No historical original issuance, source rights, private match crosswalk, archive rewrite, real fit, 2025/26 holdout use or M3 authorization is established. See `docs/M2_PUBLIC_RPL_RESULT_REVISION_EVIDENCE.json`. M2 4/8 OPEN.
+## Engineering discipline
 
-- **Approximate 2023/24 stadium coordinate references (2026-11-05):** Two published location pages per already-confirmed swapped fixture agree within approximately 20 metres, but their underlying surveys, historical on-pitch point precision and actual forecast grid remain unauthenticated. Evidence is a non-operational location candidate only; never join weather, infer original first-serving time, train, open 2025/26 or change M2 4/8. See `docs/M2_CC0_RPL_ANOMALY_CORROBORATION_EVIDENCE.json`.
+Use one cohesive PR per actual change; reuse active branches. Preserve
+unrelated work. Inspect targeted diffs and tests first. No direct writes
+to protected main or bypasses; exact-head required checks, signed protected
+merge, exact-main verification and staged deployment/release integrity.
+Do not start a full audit merely to change strategy. Explicit full audits
+and deep refactoring still cover the entire repository; the existing
+milestone exit gate below remains mandatory at actual exit.
 
-- **Two actual swapped-match historical stadiums (2026-11-05):** Official pre-match announcements and independent played venue reports identify the venue for only two 2023/24 fixtures (16 Sep 2023 in Moscow; 13 Apr 2024 in Sochi), recorded in `docs/M2_CC0_RPL_ANOMALY_CORROBORATION_EVIDENCE.json`. Do not extrapolate a club's generic home venue or stadium validity range, infer exact venue coordinates, join to source-private match IDs, use weather as a feature, or claim historical run-serving timestamp/ML rights. Existing archives, model and 2025/26 remain untouched; M2 4/8 OPEN.
+Keep a compact durable checkpoint in #304, ROADMAP and relevant docs after
+integration or material changes. Record code SHA, active objective,
+verification, deployment, blockers and next executable action without
+private payloads. Do not repeat completed work. Remove obsolete branches
+only when their unique work is preserved. Keep README concise and accurate.
 
-- **Independent CC0 anomaly corroboration (2026-11-05):** The separate `docs/M2_CC0_RPL_ANOMALY_CORROBORATION_EVIDENCE.json` establishes a reversed 2023/24 source home/away direction using official pre-match schedule-switch evidence and separately confirms six `awarded` outcomes as unplayed technical results. Source rows/private snapshots remain unchanged. Do not auto-correct the archive, infer approval for other fixtures, treat technical results as played goals, join private IDs, train, or unseal 2025/26. M2 4/8 OPEN.
-
-- **Independent CC0 archive review (2026-11-05):** The aggregate-only pinned snapshot `docs/M2_CC0_RPL_DEVELOPMENT_SOURCE_SHAPE_EVIDENCE.json` covers five development seasons in `openfootball/football.json` / `openfootball/europe`. Do not treat all 240 score-bearing rows per season as played: 2019/20 has four explicit `awarded` results, 2020/21 two, and 2023/24 has 239/240 unique directed home/away pairs. Block automatic repair or adoption; require independent per-match match-ID, actual played-score, date and original publisher time/rights corroboration. Declared CC0 at repository level does not independently prove third-party source chain rights. 2025/26 remains sealed; no multiseason fit authorized.
-
-
-- **2026-11-05 weather temporal eligibility hardening:** The synthetic negative gate now rejects hourly-weather valid timestamps with minute/second fractions, and refuses runs beyond a bounded, explicit asserted per-model maximum lead (24–384 hours). The numeric bound is not proof of old model coverage, first-serving UTC time, venue grid or use rights. No real join/fit or holdout read; M2 4/8 remains OPEN.
-
-- **2026-11-05 historical weather candidate preflight:** `rpl_weather_candidate.py` is synthetic-only and cannot approve real model features or a historical pre-match-as-of claim. Historical venue identity/location, model-run initialization, **actual earliest source availability** before midnight UTC, and rights must be independently evidenced; JMA nominal update tables and Open-Meteo `_previous_day1` cannot substitute. Never attach city-reference weather to match records. `/Ls/Leagues` appears in official SStats docs but its official bounded filter contract/rights are unverified: no further full-catalog requests or games data until established.
-
-
-- **SStats #41697495298 transfer completeness:** catalog probe captured exactly 1,500,000 bytes (its configured maximum), JSON prefix invalid; full response integrity NOT verified because curl error status was previously ignored. The captured-payload SHA is not a complete-source digest. Never label a partial download as successful HTTP200 JSON, raise limits implicitly, log provider body or infer missing API coverage; all four bounded GETs must honor curl exit status and fail closed. Do not fetch games without an independently validated unique league ID and lawful terms.
-
-- **Real 2018–2024 JMA GSM reference #41695184408:** 7/7 days, 168/168 non-null hours, without verified stadium, match as-of or historical forecast issuance. **SStats repeat #41695180516:** INCONCLUSIVE_SCHEMA, no games fetched. Future catalog probes may classify raw response only by allowlisted format/length/SHA, never output body, headers, provider messages, IDs, match rows or odds. Keep sealed 2025/26 untouched and research-only.
-
-
-- **Historical fixed-lead weather research 2018–2024:** JMA GSM previous-runs anonymous owner probe may inspect only seven fixed August-1 city-reference date series and produce hour counts/digests. Do not read sealed 2025/26, infer match stadium coordinates or attach synthetic city-reference weather as a real match feature. Missing model coverage for one reference date does not prove other provider models or RPL venues are unavailable. All new data stays research-only.
-
-- **External data probes #41690706216 and #41690713868 (2026-11-03):** SStats official catalog HTTP 200 was parser-inconclusive, not proof of absent RPL. A later diagnostic may output only allowlisted envelope types/counts and SHA, NEVER raw provider error text, league identifiers or match records. Open-Meteo Previous Runs yielded 24/24 reference-city previous-day temperature hours, not real stadium weather or a documented unique historical issuance time. Do not train weather or odds features until match/venue/quote times and source rights are independently qualified.
-
-- **Historical RPL enrichment eligibility (2026-11-03):** SStats public API catalog and Open-Meteo Previous Runs one-day forecast sample may be queried only by explicit owner-only bounded workflows, with aggregate-only output and no source records. SStats public site RPL coverage does not prove API per-match season coverage or rights for training; do not assume league IDs from website links. Open-Meteo stitched Historical Forecast, ERA5 reanalysis or actual post-hoc weather must NOT be represented as a prior-day forecast. Previous Runs' 24-hour lead is only a candidate until venue history and forecast timestamp are verified; provider attribution is mandatory. Both probes exclude sealed 2025/26 and must not alter original M2 Poisson study lock, M2 4/8 or M3 prohibition.
-
-- **Real seven-season rich-stat observations (owner protected #41674569785):** first 50 records for each 2018/19–2024/25 season contained **zero observed candidate fields** for stadium/city/surface, weather, coaches, lineups, players, xG, shots and odds. This is a first-page JSON-key test, not proof of absence across all source endpoints. Never fabricate missing fields, infer historical pre-match weather/lineup timestamps or claim same-provider club-name consistency as independent mapping. See `docs/RPL_SEVEN_SEASON_ENRICHMENT_SOURCES.md`; respect source-specific free API rights and $0 limit.
-
-- **RPL club identity continuity observation:** the private source team-ID/name probe may emit only counts, eligibility flags and digests for 2018/19–2024/25. Do not expose raw provider club IDs or names, infer aliases from matching labels alone, or treat one-source consistency as independent club mapping acceptance. Existing M2 Poisson and sealed 2025/26 holdout are strictly out of scope.
-
-- **Private RPL rolling development (2026-11-03):** five fixed season folds F1–F5 (2018/19–2019/20 → 2020/21 through 2018/19–2023/24 → 2024/25) and market H/D/A paired benchmark are pure, synthetic-tested only. Cross-season team IDs require independent validation, bookmaker quote capture must predate the model's midnight UTC cutoff, no odds after cutoff/closing-price leakage, no arbitrary match-day input or 2025/26 data, and all comparisons must count missing matched odds. See `docs/RPL_SEVEN_SEASON_DEVELOPMENT_PROTOCOL.md`. Never declare real model superiority without proper historical evidence and clustered uncertainty.
-
-- The owner-only seven-season historical source import #41668066639 succeeded with 7 private immutable snapshots, 1,680 normalized fixtures and independent RLS/aggregate verification. A separate pure prior-day feature protocol is in docs/RPL_SEVEN_SEASON_TEMPORAL_FEATURES.md; it is NOT a model-training authorization or an amendment to frozen M2. Owner-approved 2018/19–2024/25 source-only private archive must only be written through the protected, exact-confirmation zero-cost API workflow. Use the isolated private history tables with FORCE RLS, full 240/16×30 validation, canonical hashes, and no raw provider rows in GitHub artifacts/logs. Never use archived source data to retune the frozen M2 2024/25 Poisson baseline or access 2025/26 sealed results before a separately approved pre-holdout lock.
-
-- **Owner strategic goal, 2026-11-03:** personal, noncommercial RPL probabilistic modelling with a candidate seven-season 2018/19–2024/25 development horizon, optional eventual private-only access and honest comparisons to bookmaker market probabilities. Public usage or monetization is not mandatory. First verify sample/source coverage without opening 2025/26, then preregister a separate multi-season protocol; do not retune the existing M2 independent-Poisson baseline or silently change M2/M3 acceptance. See `docs/RPL_PRIVATE_RESEARCH_STRATEGY.md`.
-
-- **M1 ACCEPTED 2026-11-02** by explicit owner decision ([closed #124](https://github.com/StanleyLl0yd/FootballForecast/issues/124)) following two distinct complete internal 232/232 repository-wide technical reviews, exact-main CI/Security/CodeQL and Frankfurt Vercel verification. **M2 was OPEN from the 2026-11-02 authorization, ACCEPTED by owner 2026-11-09** ([#182](https://github.com/StanleyLl0yd/FootballForecast/issues/182)); statistical research implementation is authorized, but **public forecast publication and production-trained models are not yet enabled**. Always follow the pre-registered [M2 baseline protocol](docs/M2_BASELINE_PROTOCOL.md), isolate the sealed 2025/26 holdout from all fit/tuning, and label retrospective evaluation without publisher pre-match snapshots as non-strict. **M3 was not authorized at that earlier M2 checkpoint; it was separately opened for private development on 2026-11-09**. M0 was accepted on 2026-10-29. Historical attributed Footbolno snapshots remain immutable, and all M0 archival Footbolno network probes plus routine M1 scheduled/push fetch-and-refresh are manual-only since the 2026-11-03 owner decision; no automatic Footbolno download may be reintroduced without explicit approval; the new OpenFootball CC0 train-only study is [separately preregistered](docs/M2_OPENFOOTBALL_PROTOCOL.md) with calendar-only inputs, no fake UTC kickoff, no Footbolno dependency and a sealed holdout; never claim approved or retained trained models, measured accuracy or historical pre-match availability; temporary train-only fits are documented separately.
-- Browser-first, **public read-only** football analytics: anonymous visitors can SELECT only the six approved non-personal catalog, match and forecast tables. Keep source rights, provider raw records and access grants private. `/admin` remains deny-by-default and has no enabled mutation endpoints; optional GitHub owner-only login may be configured later using a stable provider ID. Preserve least-privilege RLS and never expose service-role credentials in clients, Git, logs, tests or artifacts.
-- Keep Python mathematical/data-processing logic independent of Next.js, and expensive training outside web HTTP requests. Future job dispatch must enforce authorization, allowlisted operations, resource bounds and authenticated worker results; don't activate unfinished endpoints.
-- **Owner decision, 2026-10-19: strictly zero-cost football sources and infrastructure.** No data purchases, subscriptions, paid APIs, paid tier upgrades, paid provider fallback, trial-to-paid conversion, credit card/billing enrollment or automated spend. This is not a request to propose paid plans: if a zero-cost source becomes unavailable or insufficient, mark the dataset unavailable and use another verified free source. Rank *all eligible* free/public sources by field-specific authority, observed accuracy, coverage, freshness, original provenance and legally permitted use. Do not equate many agreeing mirrors with independent evidence. `docs/M0_FREE_SOURCE_REGISTRY.json` is the machine-readable allowlist and all entries remain inactive at M0.
-- **Superseding owner decision, 2026-10-29:** the owner explicitly authorizes use of all 20 cataloged free data sources in the ways their published terms allow. Do not require provider reply letters, separate case-by-case owner approval or speculative proof of every upstream right before routine work. Implement licensed Footbolno CC BY 4.0 data ingestion/analysis with attribution; use OpenFootball CC0 and other eligible free sources for comparison; use SportScore's documented free API within its quota/attribution/reuse conditions. Where a particular site's terms prohibit automated bulk extraction, use it only as a manual reference or choose another permitted feed. Historical as-of and empirical accuracy are data quality, not an assumed retroactive publication timestamp. No paid services.
-- **Owner decision, 2026-10-20:** minimum RPL pilot is 2024/25 fixed-baseline training, 2025/26 sealed test, 2026/27 current fixtures (`docs/M0_MINIMUM_RPL_SCOPE.json`). Seasons before 2024/25 are optional for M0. No relaxation of licensing, match-level truth, timestamp provenance or approved-use requirements. Do not train on unapproved data, tune on a sealed test or claim independent calibration from two completed seasons.
-- **Security update, 2026-11-10:** the previously owner-accepted 2026-10-22 dev-only `braces@3.0.3` exception for `GHSA-vfj7-8cjw-p6xm` is superseded: GitHub withdrew that advisory on 2026-10-23 as not practically exploitable, and the real full `npm audit` returned zero HIGH/CRITICAL findings. **Do not retain or recreate the old exception validator.** Enforce both direct production-only and full `npm audit --audit-level=high` on every PR, plus Gitleaks, CodeQL and Dependabot; never misrepresent withdrawal as an upstream package patch. Issue #8 may close only after exact-head, exact-main and release verification.
-- **Owner decision, 2026-10-22 (M0 reachability):** one actual Russian wired/home no-VPN 3/3 HTTP PASS sufficed for M0. Two Russian mobile carrier failures remain real, documented and non-gating under #6. Do not claim successful mobile reachability.
-- **Owner decision, 2026-10-22:** accept the documented residual risk of losing the near-empty Supabase Free database. M0's recovery acceptance is application-schema migration replay from GitHub, checked-in non-secret deployment configuration and explicit risk documentation. No production data backup/restore has been demonstrated; defer the **decision** to build real encrypted offsite backup/recovery until FootballForecast is fully functional (#96). Do **not** gate M0/M1 on backup, claim production recoverability, expose credentials or enable paid backup infrastructure.
-- Respect `docs/DATA_SOURCES.md` and `docs/LICENSING.md`: a public page is not a data license. No unauthorized scraping, bulk reuse or redistribution; treat all external records as untrusted, preserve provenance and provider-specific semantics.
-- Preserve event/publication/ingestion/as-of timestamps and strict temporal separation in feature engineering and backtesting. Never train or score historical predictions with future information, retroactively corrected observations without evidence, or hidden test-set tuning.
-- Keep prediction publication append-only, versioned and reproducible. Do not silently alter forecasts or outcomes, model/dataset fingerprints, calibration states or scoring conventions. Treat SQL migrations and API/JSON schemas as compatibility-sensitive contracts.
-- Do not invent football predictions, statistical quality, calibration results, benchmark measurements, data-provider approval, integration status or tests. State sample sizes and uncertainty; prioritize correctness over appearing predictive.
-- Do not change milestones, create production costs, expose private endpoints or pick a source-code license without the owner's approval. Use numerical product versions; no alpha/beta labels.
+Historical dated instructions and evidence are retained in the
+[previous operating contract](https://github.com/StanleyLl0yd/FootballForecast/blob/dba6a94752b7d12b8d968323c61e134f9c6c7d48/AGENTS.md),
+accepted milestone issues and detailed docs; historical unfinished states
+do not reopen accepted milestones. Current owner-authorized strategy
+supersedes conflicting discretionary procedures; never silently weaken
+security, access, source-use or statistical requirements.
 
 ## Mandatory repository-wide audit and deep-refactoring protocol
 
@@ -568,14 +615,3 @@ This gate also applies automatically to future milestones, without requiring ano
 
 See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [ROADMAP.md](ROADMAP.md) and [data-source policy](docs/DATA_SOURCES.md).
 
-## Source-use clarification (owner, 2026-10-29)
-
-The owner expressly approves usage of genuinely free FootballForecast data sources within their published terms and accepts the documented third-party provenance uncertainty. See [M0 exit/source decision](docs/M0_EXIT_AUDIT_AND_SOURCE_DECISION.md). This authorizes already implemented attributed, bounded browser previews, publisher-licensed Footbolno CSV/JSON research, CC0 OpenFootball corroboration, and free SportScore derived/display API use with its visible dofollow attribution. It **does not** grant rights belonging to third-party publishers, authorize prohibited automatic extraction, free-tier evasion, unlicensed bulk mirroring, or claim authenticated historical prematch snapshots. M0 was accepted after full exit verification. M1 may implement permitted free-source acquisition, private retention and model learning without repeatedly seeking blanket upstream permission letters. Preserve source identifiers, retrieval timestamps, attribution, explicit per-provider limits, source status validation and strict separation of train/holdout/prospective predictions. Do not invent archived pre-kickoff facts or treat website-specific extraction bans as waived by the owner.
-
-## M2 rights and private model escrow (2026-11-03)
-
-The authenticated OpenFoot RPL 2026/27 catalog identifies **FotMob** and `Unlicensed-Beta`; do **not** automatically ingest/redistribute or approve production source rights based on owner-approved factual-data wording. Use OpenFoot only for bounded, non-promoting research until upstream authority is demonstrable. The separate protected OpenFootball 2024/25 CC0 model escrow is **train-only**, writes canonical coefficients only to private append-only Supabase, emits digest-only GitHub evidence, and must never read 2025/26 labels, publish forecasts, or assert approved study locks. M2 stays OPEN 4/8; M3 forbidden.
-
-### Live protected escrow receipt (2026-11-03)
-
-Main `a89c82ed02b1157ca935c573f25c93544ba299f1` and protected owner run #41639171388 have independently verified a **real** private, immutable OpenFootball CC0 2024/25 Poisson coefficient artifact in Frankfurt Supabase (`TRAIN_ONLY_UNAPPROVED`, 1447 bytes, SHA-256 `5d1893ac2d3e632f979b1ec67ed751edfa38733b9faf6371fc3f5e24b97fa28d`). Keep actual bytes strictly in `ff_private.ff_m2_training_model_escrow`; only aggregate SHA receipt may be committed to Git / displayed after owner auth. This does not unlock 2025/26, prove historical prematch availability or authorize production forecasts. M2 4/8 OPEN, M3 forbidden.
