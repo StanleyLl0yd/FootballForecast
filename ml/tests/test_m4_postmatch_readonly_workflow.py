@@ -551,3 +551,34 @@ def test_preliminary_protected_computation_uses_only_eligible_verified_pairs(
 
 def test_preliminary_candidate_not_exposed_in_workflow():
     assert "M4_PRELIMINARY_METRICS_READONLY" not in WORKFLOW.read_text(encoding="utf-8")
+
+def test_store_mode_reuses_verified_computation_without_public_metrics(
+    synthetic_readonly_run, monkeypatch, capsys,
+):
+    module, _, _, cursor, requests, tokens, _, _ = synthetic_readonly_run
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.STORE_MODE)
+    rows = cursor.fetchall.return_value
+    cursor.fetchall.return_value = [
+        (*row, row[0], None, "b" * 64,
+         .5 if row[9] == "FORECAST" else None,
+         .3 if row[9] == "FORECAST" else None,
+         .2 if row[9] == "FORECAST" else None,
+         None if row[9] == "FORECAST" else "INPUT_UNVERIFIED",
+         row[7] - timedelta(minutes=1))
+        for row in rows
+    ]
+    from football_forecast.evaluation.m4_preliminary_metrics_store import store_receipt
+
+    saved = []
+
+    def store(_connection, summary, run, attempt, sha):
+        saved.append(summary)
+        return store_receipt(run, attempt, sha)
+
+    monkeypatch.setattr(module, "store_summary", store)
+    module.main()
+    output = capsys.readouterr()
+    assert output.err == ""
+    assert len(saved) == 1 and saved[0].preliminary_scored == 2
+    assert len(requests) == len(tokens) == 4
+    assert loads(output.out) == store_receipt("44512345678", "1", "a" * 40)

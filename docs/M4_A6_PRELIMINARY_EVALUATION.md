@@ -61,3 +61,21 @@ A5 database/OpenFoot credentials and the existing owner console uses the
 public Supabase key. Do not widen these privileges or place private results
 in public workflow output. A reviewed private delivery mechanism is still
 required before exposing the new mode to real owner execution.
+
+## Owner-authorized private aggregate persistence (2026-12-04)
+
+The owner explicitly approved a dedicated private table and aggregate-only
+writes. This narrow decision supersedes the earlier prohibition on storing
+metrics for private delivery. It does not authorize 0017, settlement, any
+individual result/forecast persistence, new credentials or public release.
+Migration 0018 is independent of 0017. It creates one FORCE-RLS append-only
+table with no client grants, server timestamp, fixed cohort/model and one row
+per protected run/attempt. No per-fixture data is stored. The existing
+TLS-pinned worker verifies source pairs first; only the distinct owner-only
+`M4_PRELIMINARY_METRICS_STORE` mode opens a separate aggregate transaction.
+Readback must match before commit. No metric values in logs/artifacts or
+public summaries; retrieve privately through the authorized DB connection.
+Known four unresolved KDK slots remain excluded, so at most four of six
+forecasts can contribute; zero eligible forecasts refuses without writing.
+After reviewed release and migration, the exact owner command in #304 is
+`/m4-preliminary-metrics-store`. No routine manual JSON required.
