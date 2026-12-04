@@ -92,49 +92,81 @@ def _score(home, away):
         _deny()
 
 
-def parse_openfoot_score_observation(
-    body: bytes, anchor: A5PostmatchAnchor, observed_at: datetime,
-) -> ProviderResultClaim:
-    """Extract an exact A5-linked score with explicit UNKNOWN played semantics.
+class OpenFootObservationRefused(DataError):
+    """Fixed diagnostic category, never source content or an identifier."""
 
-    Missing OpenFoot resultKind can be observed ONLY as an unverified score
-    for a read-only digest probe, never a candidate played-final settlement.
-    Technical/awarded/revised/status-mismatched replies still fail closed.
-    """
-    fixture = _verify_anchor(anchor, observed_at)
-    envelope = _json(body)
+    def __init__(self, category):
+        self.category = category
+        super().__init__("M4-A6 OpenFoot observation refused: " + category)
+
+
+OPENFOOT_REFUSAL_CATEGORIES = frozenset({
+    "JSON", "ENVELOPE", "ACCESS", "COUNT", "SCOPE", "IDENTITY", "STATUS", "SCORE",
+})
+
+
+def _openfoot_refuse(category):
+    if category not in OPENFOOT_REFUSAL_CATEGORIES:
+        _deny()
+    raise OpenFootObservationRefused(category)
+
+
+def _openfoot_rows(body, max_rows):
+    try:
+        envelope = _json(body)
+    except DataError:
+        _openfoot_refuse("JSON")
     if (type(envelope) is not dict or set(envelope) != {"data", "meta"}
             or type(envelope["data"]) is not list
-            or len(envelope["data"]) != 1
-            or type(envelope["meta"]) is not dict
-            or envelope["meta"].get("count") != 1
-            or type(envelope["meta"].get("access")) is not dict
-            or envelope["meta"]["access"].get("authenticated") is not True):
-        _deny()
-    match = envelope["data"][0]
+            or type(envelope["meta"]) is not dict):
+        _openfoot_refuse("ENVELOPE")
+    rows, meta = envelope["data"], envelope["meta"]
+    if (type(meta.get("access")) is not dict
+            or meta["access"].get("authenticated") is not True):
+        _openfoot_refuse("ACCESS")
+    if (type(meta.get("count")) is not int or meta["count"] != len(rows)
+            or not 1 <= len(rows) <= max_rows):
+        _openfoot_refuse("COUNT")
+    return rows
+
+
+def _openfoot_match(match, body, anchor, fixture, observed_at):
     if (type(match) is not dict
             or match.get("id") != fixture.source_match_id
             or match.get("competitionId") != COMPETITION
-            or match.get("season") != SEASON
-            or _utc(match.get("kickoffAt")) != fixture.kickoff_at
-            or match.get("status") != "finished"
+            or match.get("season") != SEASON):
+        _openfoot_refuse("IDENTITY")
+    try:
+        kickoff = _utc(match.get("kickoffAt"))
+    except DataError:
+        _openfoot_refuse("IDENTITY")
+    if kickoff != fixture.kickoff_at:
+        _openfoot_refuse("IDENTITY")
+    if (match.get("status") != "finished"
             or match.get("resultKind") not in (None, "played")
             or any(match.get(k) not in (None, False)
-                   for k in ("awarded", "technical", "abandoned", "walkover"))
-            or type(match.get("homeTeam")) is not dict
-            or type(match.get("awayTeam")) is not dict):
-        _deny()
-    home, away = match["homeTeam"], match["awayTeam"]
+                   for k in ("awarded", "technical", "abandoned", "walkover",
+                             "cancelled", "annulled", "revised"))):
+        _openfoot_refuse("STATUS")
+    home, away = match.get("homeTeam"), match.get("awayTeam")
+    if type(home) is not dict or type(away) is not dict:
+        _openfoot_refuse("IDENTITY")
+    try:
+        home_club, away_club = _club(home.get("name")), _club(away.get("name"))
+    except DataError:
+        _openfoot_refuse("IDENTITY")
     if (home.get("id") != anchor.home_provider_id
             or away.get("id") != anchor.away_provider_id
-            or _club(home.get("name")) != fixture.home_club_key
-            or _club(away.get("name")) != fixture.away_club_key):
-        _deny()
+            or home_club != fixture.home_club_key or away_club != fixture.away_club_key):
+        _openfoot_refuse("IDENTITY")
     score = match.get("score")
     if type(score) is not dict or set(score) != {"home", "away"}:
-        _deny()
+        _openfoot_refuse("SCORE")
     h, a = score["home"], score["away"]
-    _score(h, a)
+    try:
+        _score(h, a)
+    except DataError:
+        _openfoot_refuse("SCORE")
     return ProviderResultClaim(
         issuer="openfoot", source_fixture_ref=fixture.source_match_id,
         fixture_key=fixture.fixture_key, kickoff_at=fixture.kickoff_at,
@@ -146,6 +178,45 @@ def parse_openfoot_score_observation(
         result_kind=("played" if match.get("resultKind") == "played" else "unknown"),
         home_goals=h, away_goals=a,
     )
+
+
+def parse_openfoot_score_observation(
+    body: bytes, anchor: A5PostmatchAnchor, observed_at: datetime,
+) -> ProviderResultClaim:
+    """Strict original one-fixture route; UNKNOWN remains UNKNOWN."""
+    fixture = _verify_anchor(anchor, observed_at)
+    row, = _openfoot_rows(body, 1)
+    return _openfoot_match(row, body, anchor, fixture, observed_at)
+
+
+def parse_openfoot_date_score_observation(
+    body: bytes, anchor: A5PostmatchAnchor, observed_at: datetime,
+) -> ProviderResultClaim:
+    """Bounded current-season date result; select only the immutable A5 ID.
+
+    The body digest commits the full actual response, not a reconstructed row.
+    Other same-day rows need not be eligible outcomes. Never accept mixed
+    seasons, competition, dates, duplicate IDs, or a guessed replacement ID.
+    """
+    fixture = _verify_anchor(anchor, observed_at)
+    rows = _openfoot_rows(body, 8)
+    by_id = {}
+    for row in rows:
+        if (type(row) is not dict or row.get("competitionId") != COMPETITION
+                or row.get("season") != SEASON or type(row.get("id")) is not str
+                or re.fullmatch(r"[A-Za-z0-9_.:-]{2,160}", row["id"]) is None
+                or row["id"] in by_id):
+            _openfoot_refuse("SCOPE")
+        try:
+            kickoff = _utc(row.get("kickoffAt"))
+        except DataError:
+            _openfoot_refuse("SCOPE")
+        if kickoff.date() != fixture.kickoff_at.date():
+            _openfoot_refuse("SCOPE")
+        by_id[row["id"]] = row
+    if fixture.source_match_id not in by_id:
+        _openfoot_refuse("IDENTITY")
+    return _openfoot_match(by_id[fixture.source_match_id], body, anchor, fixture, observed_at)
 
 
 def parse_openfoot_result_candidate(

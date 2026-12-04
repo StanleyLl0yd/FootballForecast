@@ -12,10 +12,13 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 - [x] Preliminary provider-agreement evaluation and protected aggregate
   storage code integrated (#395–397). Keep known adverse/unresolved
   cases excluded; separate from formal A6 settlement.
-- [ ] Verify and release #397; apply only 0018, prove live RLS/immutability
-  and execute the authorized aggregate-only worker. Read actual private
-  metrics, count coverage and report limitations. No manual result
-  transcription. See [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
+- [x] #397 exact-main release and live 0018 applied; verified FORCE RLS,
+  append-only triggers and zero client grants; 0017 absent.
+- [ ] Obtain actual preliminary metrics: first protected run 47333563807
+  refused before storage; diagnostic 47333743498 refused at primary source.
+  Recover bounded OpenFoot date retrieval with exact A5 identity, verify
+  independent MatchTV agreement and retrieve only private aggregates.
+  No manual transcription. See [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
 - [ ] Extend the fixed first-cohort pipeline to new eligible future RPL
   fixtures, with bounded free source acquisition, exact directed identity,
   pre-kickoff immutable writes and honest abstentions. Review secure recurring

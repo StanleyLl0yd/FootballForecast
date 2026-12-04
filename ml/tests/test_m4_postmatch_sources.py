@@ -15,7 +15,9 @@ from football_forecast.evaluation.m4_manual_result_review import make_manual_rev
 from football_forecast.evaluation.m4_postmatch_sources import (
     MATCHTV_MATCH_IDS,
     A5PostmatchAnchor,
+    OpenFootObservationRefused,
     parse_matchtv_result_candidate,
+    parse_openfoot_date_score_observation,
     parse_openfoot_result_candidate,
     parse_openfoot_score_observation,
 )
@@ -497,3 +499,56 @@ def test_ledger_preparation_refuses_unpinned_manual_locator():
     batch["reviews"][0]["witnesses"][0]["locator"] = "https://synthetic.invalid/other"
     with pytest.raises(DataError):
         prepare_manual_ledger_record(**(args | {"manual_batch": dumps(batch)}))
+
+def _day_blob(*rows):
+    return dumps({
+        "data": list(rows),
+        "meta": {"count": len(rows), "access": {"authenticated": True}},
+    }).encode()
+
+
+def test_date_route_selects_exact_anchor_from_bounded_same_day_response():
+    row = _openfoot_row()
+    other = row | {"id": "synthetic-other", "kickoffAt": "2026-11-21T16:45:00Z",
+                   "status": "postponed", "score": None}
+    body = _day_blob(other, row)
+    claim = parse_openfoot_date_score_observation(body, _anchor(), OBSERVED)
+    assert claim.source_fixture_ref == row["id"]
+    assert claim.source_response_sha256 == sha256(body).hexdigest()
+    assert (claim.home_goals, claim.away_goals) == (3, 1)
+    with pytest.raises(DataError):
+        parse_openfoot_score_observation(body, _anchor(), OBSERVED)
+
+
+@pytest.mark.parametrize("changes,category", [
+    ({"id": "synthetic-other"}, "IDENTITY"),
+    ({"resultKind": "technical"}, "STATUS"),
+    ({"revised": True}, "STATUS"),
+    ({"score": None}, "SCORE"),
+    ({"season": "2025/26"}, "SCOPE"),
+])
+def test_date_route_refuses_bad_target_without_disclosing_payload(changes, category):
+    with pytest.raises(OpenFootObservationRefused) as exc:
+        parse_openfoot_date_score_observation(
+            _day_blob(_openfoot_row() | changes), _anchor(), OBSERVED,
+        )
+    assert exc.value.category == category
+
+
+@pytest.mark.parametrize("changes", [
+    {"season": "2025/26"}, {"competitionId": "other"},
+    {"kickoffAt": "2026-11-22T11:00:00Z"},
+    {"id": "match:synthetic.rubin-zenit"},
+])
+def test_date_route_refuses_mixed_scope_and_duplicate_identity(changes):
+    row = _openfoot_row()
+    other = (row | {"id": "synthetic-other"}) | changes
+    with pytest.raises(OpenFootObservationRefused) as exc:
+        parse_openfoot_date_score_observation(_day_blob(row, other), _anchor(), OBSERVED)
+    assert exc.value.category == "SCOPE"
+
+
+def test_date_route_reports_empty_authenticated_data_as_count_not_outcome():
+    with pytest.raises(OpenFootObservationRefused) as exc:
+        parse_openfoot_date_score_observation(_day_blob(), _anchor(), OBSERVED)
+    assert exc.value.category == "COUNT"
