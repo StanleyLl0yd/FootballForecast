@@ -33,7 +33,7 @@ from football_forecast.evaluation.m4_postmatch_sources import (
     A5PostmatchAnchor,
     OpenFootObservationRefused,
     parse_matchtv_result_candidate,
-    parse_openfoot_date_score_observation,
+    parse_openfoot_team_score_observation,
     parse_openfoot_score_observation,
 )
 from football_forecast.evaluation.m4_preliminary_metrics_store import STORE_MODE, store_summary
@@ -311,51 +311,39 @@ def main():
             continue
         STAGE = "POSTMATCH_SOURCE_" + str(ordinal)
         day = fixture.kickoff_at.date().isoformat()
-        filters = {"competition": COMPETITION, "season": "2026/27"}
-        queries = [filters | {"date": day}]
-        if preliminary_mode:
-            # Provider documents an explicit date range too. Only a valid
-            # authenticated empty exact-date response permits this one retry.
-            # Same UTC day, same endpoint/key, no expanded fixture scope.
-            queries.append(filters | {"date_from": day, "date_to": day})
-        else:
-            queries[0]["team"] = anchor.home_provider_id
-        primary = None
-        for index, query in enumerate(queries):
-            primary_body = _fetch(
-                opener, "https://openfootapi.com/v1/matches?" + urlencode(query),
-                {"Accept": "application/json", "Authorization": "Bearer " + key,
-                 "User-Agent": "FootballForecast-M4-A6-Owner-Readonly/1"},
-                "application/json", MAX_JSON,
-            )
-            primary_observed = datetime.now(UTC)
-            try:
-                if preliminary_mode:
-                    primary = parse_openfoot_date_score_observation(
-                        primary_body, anchor, primary_observed,
-                    )
-                else:
-                    primary = parse_openfoot_score_observation(
-                        primary_body, anchor, primary_observed,
-                    )
-            except OpenFootObservationRefused as exc:
-                if exc.category not in OPENFOOT_REFUSAL_CATEGORIES:
-                    _deny()
-                if preliminary_mode:
-                    if index == 0 and exc.category == "EMPTY":
-                        continue
-                    preliminary_refusals.add("OPENFOOT_" + exc.category)
-                    break
-                STAGE = "OPENFOOT_" + exc.category
-                raise
-            except DataError:
-                if preliminary_mode:
-                    preliminary_refusals.add("OPENFOOT_INVALID_ANCHOR")
-                    break
-                raise
-            break
-        if primary is None:
-            continue
+        query = {"competition": COMPETITION, "season": "2026/27",
+                 "team": anchor.home_provider_id}
+        if not preliminary_mode:
+            query["date"] = day
+        primary_body = _fetch(
+            opener, "https://openfootapi.com/v1/matches?" + urlencode(query),
+            {"Accept": "application/json", "Authorization": "Bearer " + key,
+             "User-Agent": "FootballForecast-M4-A6-Owner-Readonly/1"},
+            "application/json", MAX_JSON,
+        )
+        primary_observed = datetime.now(UTC)
+        try:
+            if preliminary_mode:
+                primary = parse_openfoot_team_score_observation(
+                    primary_body, anchor, primary_observed,
+                )
+            else:
+                primary = parse_openfoot_score_observation(
+                    primary_body, anchor, primary_observed,
+                )
+        except OpenFootObservationRefused as exc:
+            if exc.category not in OPENFOOT_REFUSAL_CATEGORIES:
+                _deny()
+            if preliminary_mode:
+                preliminary_refusals.add("OPENFOOT_" + exc.category)
+                continue
+            STAGE = "OPENFOOT_" + exc.category
+            raise
+        except DataError:
+            if preliminary_mode:
+                preliminary_refusals.add("OPENFOOT_INVALID_ANCHOR")
+                continue
+            raise
         # Aggregate ONLY the presence of the explicit source status field.
         # This is NOT authentication of real played/technical final status.
         status_bucket = _source_status_capability(primary)

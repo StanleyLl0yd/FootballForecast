@@ -17,7 +17,7 @@ from football_forecast.evaluation.m4_postmatch_sources import (
     A5PostmatchAnchor,
     OpenFootObservationRefused,
     parse_matchtv_result_candidate,
-    parse_openfoot_date_score_observation,
+    parse_openfoot_team_score_observation,
     parse_openfoot_result_candidate,
     parse_openfoot_score_observation,
 )
@@ -500,19 +500,20 @@ def test_ledger_preparation_refuses_unpinned_manual_locator():
     with pytest.raises(DataError):
         prepare_manual_ledger_record(**(args | {"manual_batch": dumps(batch)}))
 
-def _day_blob(*rows):
+def _team_blob(*rows, **meta_changes):
     return dumps({
         "data": list(rows),
-        "meta": {"count": len(rows), "access": {"authenticated": True}},
+        "meta": {"count": len(rows),
+                 "access": {"authenticated": True, "plan": "starter"}} | meta_changes,
     }).encode()
 
 
-def test_date_route_selects_exact_anchor_from_bounded_same_day_response():
+def test_team_route_selects_exact_anchor_from_bounded_season_response():
     row = _openfoot_row()
-    other = row | {"id": "synthetic-other", "kickoffAt": "2026-11-21T16:45:00Z",
+    other = row | {"id": "synthetic-other", "kickoffAt": "2027-03-21T16:45:00Z",
                    "status": "postponed", "score": None}
-    body = _day_blob(other, row)
-    claim = parse_openfoot_date_score_observation(body, _anchor(), OBSERVED)
+    body = _team_blob(other, row)
+    claim = parse_openfoot_team_score_observation(body, _anchor(), OBSERVED)
     assert claim.source_fixture_ref == row["id"]
     assert claim.source_response_sha256 == sha256(body).hexdigest()
     assert (claim.home_goals, claim.away_goals) == (3, 1)
@@ -526,41 +527,58 @@ def test_date_route_selects_exact_anchor_from_bounded_same_day_response():
     ({"revised": True}, "STATUS"),
     ({"score": None}, "SCORE"),
     ({"season": "2025/26"}, "SCOPE"),
+    ({"kickoffAt": "2026-11-22T11:00:00Z"}, "IDENTITY"),
 ])
-def test_date_route_refuses_bad_target_without_disclosing_payload(changes, category):
+def test_team_route_refuses_bad_target_without_disclosing_payload(changes, category):
     with pytest.raises(OpenFootObservationRefused) as exc:
-        parse_openfoot_date_score_observation(
-            _day_blob(_openfoot_row() | changes), _anchor(), OBSERVED,
+        parse_openfoot_team_score_observation(
+            _team_blob(_openfoot_row() | changes), _anchor(), OBSERVED,
         )
     assert exc.value.category == category
 
 
 @pytest.mark.parametrize("changes", [
     {"season": "2025/26"}, {"competitionId": "other"},
-    {"kickoffAt": "2026-11-22T11:00:00Z"},
+    {"kickoffAt": "2026-06-30T23:59:00Z"},
+    {"kickoffAt": "2027-07-01T00:00:00Z"},
+    {"homeTeam": {"id": "provider:other"}},
     {"id": "match:synthetic.rubin-zenit"},
 ])
-def test_date_route_refuses_mixed_scope_and_duplicate_identity(changes):
+def test_team_route_refuses_mixed_scope_and_duplicate_identity(changes):
     row = _openfoot_row()
     other = (row | {"id": "synthetic-other"}) | changes
     with pytest.raises(OpenFootObservationRefused) as exc:
-        parse_openfoot_date_score_observation(_day_blob(row, other), _anchor(), OBSERVED)
+        parse_openfoot_team_score_observation(_team_blob(row, other), _anchor(), OBSERVED)
     assert exc.value.category == "SCOPE"
 
 
-def test_date_route_distinguishes_valid_empty_from_invalid_count():
+@pytest.mark.parametrize("meta_changes,category", [
+    ({"count": 2}, "COUNT"),
+    ({"access": {"authenticated": False, "plan": "starter"}}, "ACCESS"),
+    ({"access": {"authenticated": True, "plan": "developer"}}, "SCOPE"),
+    ({"pagination": {"next_cursor": "synthetic"}}, "SCOPE"),
+    ({"pagination": {"has_more": True}}, "SCOPE"),
+    ({"pagination": {"hasNextPage": True}}, "SCOPE"),
+    ({"scope": {"window": "limited"}}, "SCOPE"),
+    ({"unavailable": ["synthetic"]}, "SCOPE"),
+])
+def test_team_route_refuses_untrusted_envelope(meta_changes, category):
     with pytest.raises(OpenFootObservationRefused) as exc:
-        parse_openfoot_date_score_observation(_day_blob(), _anchor(), OBSERVED)
+        parse_openfoot_team_score_observation(
+            _team_blob(_openfoot_row(), **meta_changes), _anchor(), OBSERVED,
+        )
+    assert exc.value.category == category
+
+
+def test_team_route_distinguishes_empty_from_invalid_count():
+    with pytest.raises(OpenFootObservationRefused) as exc:
+        parse_openfoot_team_score_observation(_team_blob(), _anchor(), OBSERVED)
     assert exc.value.category == "EMPTY"
     with pytest.raises(OpenFootObservationRefused) as strict:
-        parse_openfoot_score_observation(_day_blob(), _anchor(), OBSERVED)
+        parse_openfoot_score_observation(_team_blob(), _anchor(), OBSERVED)
     assert strict.value.category == "COUNT"
-    bad = dumps({"data": [], "meta": {"count": 1, "access": {"authenticated": True}}}).encode()
-    with pytest.raises(OpenFootObservationRefused) as mismatch:
-        parse_openfoot_date_score_observation(bad, _anchor(), OBSERVED)
-    assert mismatch.value.category == "COUNT"
     with pytest.raises(OpenFootObservationRefused) as oversized:
-        parse_openfoot_date_score_observation(
-            _day_blob(*[_openfoot_row() for _ in range(9)]), _anchor(), OBSERVED,
+        parse_openfoot_team_score_observation(
+            _team_blob(*[_openfoot_row() for _ in range(31)]), _anchor(), OBSERVED,
         )
     assert oversized.value.category == "COUNT"

@@ -111,7 +111,7 @@ def _openfoot_refuse(category):
     raise OpenFootObservationRefused(category)
 
 
-def _openfoot_rows(body, max_rows, *, distinguish_empty=False):
+def _openfoot_rows(body, max_rows, *, team_page=False):
     try:
         envelope = _json(body)
     except DataError:
@@ -127,8 +127,20 @@ def _openfoot_rows(body, max_rows, *, distinguish_empty=False):
     if (type(meta.get("count")) is not int or meta["count"] != len(rows)
             or len(rows) > max_rows):
         _openfoot_refuse("COUNT")
+    if team_page:
+        scope, pagination = meta.get("scope"), meta.get("pagination")
+        if (meta["access"].get("plan") != "starter"
+                or meta.get("unavailable") not in (None, [], {})
+                or (scope is not None and (
+                    type(scope) is not dict or scope.get("window") is not None))
+                or (pagination is not None and (
+                    type(pagination) is not dict
+                    or pagination.get("next_cursor") not in (None, "")
+                    or pagination.get("has_more") not in (None, False)
+                    or pagination.get("hasNextPage") not in (None, False)))):
+            _openfoot_refuse("SCOPE")
     if not rows:
-        _openfoot_refuse("EMPTY" if distinguish_empty else "COUNT")
+        _openfoot_refuse("EMPTY" if team_page else "COUNT")
     return rows
 
 
@@ -191,17 +203,16 @@ def parse_openfoot_score_observation(
     return _openfoot_match(row, body, anchor, fixture, observed_at)
 
 
-def parse_openfoot_date_score_observation(
+def parse_openfoot_team_score_observation(
     body: bytes, anchor: A5PostmatchAnchor, observed_at: datetime,
 ) -> ProviderResultClaim:
-    """Bounded current-season date result; select only the immutable A5 ID.
+    """Select the immutable A5 ID from one free Starter current-season club page.
 
-    The body digest commits the full actual response, not a reconstructed row.
-    Other same-day rows need not be eligible outcomes. Never accept mixed
-    seasons, competition, dates, duplicate IDs, or a guessed replacement ID.
+    Validate scope and unique IDs for every row. Non-target outcomes are not
+    interpreted; the full response digest still binds the selected claim.
     """
     fixture = _verify_anchor(anchor, observed_at)
-    rows = _openfoot_rows(body, 8, distinguish_empty=True)
+    rows = _openfoot_rows(body, 30, team_page=True)
     by_id = {}
     for row in rows:
         if (type(row) is not dict or row.get("competitionId") != COMPETITION
@@ -209,12 +220,23 @@ def parse_openfoot_date_score_observation(
                 or re.fullmatch(r"[A-Za-z0-9_.:-]{2,160}", row["id"]) is None
                 or row["id"] in by_id):
             _openfoot_refuse("SCOPE")
-        try:
-            kickoff = _utc(row.get("kickoffAt"))
-        except DataError:
+        home, away = row.get("homeTeam"), row.get("awayTeam")
+        if (type(home) is not dict or type(away) is not dict
+                or any(type(team.get("id")) is not str or re.fullmatch(
+                    r"[A-Za-z0-9_.:-]{2,160}", team["id"]) is None
+                    for team in (home, away))
+                or home["id"] == away["id"]
+                or anchor.home_provider_id not in (home["id"], away["id"])):
             _openfoot_refuse("SCOPE")
-        if kickoff.date() != fixture.kickoff_at.date():
-            _openfoot_refuse("SCOPE")
+        if row.get("kickoffAt") is not None:
+            try:
+                kickoff = _utc(row["kickoffAt"])
+            except DataError:
+                _openfoot_refuse("SCOPE")
+            if not datetime(2026, 7, 1, tzinfo=UTC) <= kickoff < datetime(
+                2027, 7, 1, tzinfo=UTC,
+            ):
+                _openfoot_refuse("SCOPE")
         by_id[row["id"]] = row
     if fixture.source_match_id not in by_id:
         _openfoot_refuse("IDENTITY")

@@ -347,35 +347,26 @@ def synthetic_readonly_run(monkeypatch):
             assert parts.netloc == "openfootapi.com"
             assert parts.path == "/v1/matches"
             query = parse_qs(parts.query, strict_parsing=True)
-            if "team" in query:
-                match = responses[query["team"][0]]
-                assert query == {
-                    "competition": [module.COMPETITION], "season": ["2026/27"],
-                    "date": [match["kickoffAt"][:10]], "team": [match["homeTeam"]["id"]],
-                }
+            match = responses[query["team"][0]]
+            expected = {"competition": [module.COMPETITION], "season": ["2026/27"],
+                        "team": [match["homeTeam"]["id"]]}
+            if "date" in query:
+                assert query == expected | {"date": [match["kickoffAt"][:10]]}
                 if fault["kind"] == "disagreement" and len(requests) == 15:
                     match = match | {"score": {"home": 19, "away": 19}}
                 result_rows = [match]
             else:
-                assert query["competition"] == [module.COMPETITION]
-                assert query["season"] == ["2026/27"]
-                if "date" in query:
-                    assert set(query) == {"competition", "season", "date"}
-                    day = query["date"][0]
-                else:
-                    assert set(query) == {"competition", "season", "date_from", "date_to"}
-                    assert query["date_from"] == query["date_to"]
-                    day = query["date_from"][0]
-                result_rows = [m for m in responses.values()
-                               if m["kickoffAt"][:10] == day]
-                if (fault["kind"] == "empty_date"
-                        or (fault["kind"] == "recover_date" and "date" in query)):
+                assert query == expected
+                other = match | {"id": "synthetic:other", "kickoffAt": "2027-03-21T16:45:00Z",
+                                 "status": "scheduled", "score": None}
+                result_rows = [other, match]
+                if fault["kind"] == "empty_team":
                     result_rows = []
             assert request.get_header("Authorization") == "Bearer " + env["OPENFOOT_API_KEY"]
             count = len(result_rows) + (fault["kind"] == "invalid_count")
             body = dumps({
                 "data": result_rows,
-                "meta": {"count": count, "access": {"authenticated": True}},
+                "meta": {"count": count, "access": {"authenticated": True, "plan": "starter"}},
             }).encode()
             content_type = "application/json"
         response = MagicMock()
@@ -571,13 +562,10 @@ def test_preliminary_protected_computation_uses_only_eligible_verified_pairs(
 def test_preliminary_candidate_not_exposed_in_workflow():
     assert "M4_PRELIMINARY_METRICS_READONLY" not in WORKFLOW.read_text(encoding="utf-8")
 
-@pytest.mark.parametrize("recover_date", [False, True])
 def test_store_mode_reuses_verified_computation_without_public_metrics(
-    synthetic_readonly_run, monkeypatch, capsys, recover_date,
+    synthetic_readonly_run, monkeypatch, capsys,
 ):
-    module, _, _, cursor, requests, tokens, fault, _ = synthetic_readonly_run
-    if recover_date:
-        fault["kind"] = "recover_date"
+    module, _, _, cursor, requests, tokens, _, _ = synthetic_readonly_run
     monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.STORE_MODE)
     rows = cursor.fetchall.return_value
     cursor.fetchall.return_value = [
@@ -602,15 +590,15 @@ def test_store_mode_reuses_verified_computation_without_public_metrics(
     output = capsys.readouterr()
     assert output.err == ""
     assert len(saved) == 1 and saved[0].preliminary_scored == 2
-    assert len(requests) == (6 if recover_date else 4)
+    assert len(requests) == 4
     assert len(tokens) == 4
     assert loads(output.out) == store_receipt("44512345678", "1", "a" * 40)
 
 @pytest.mark.parametrize("failure,category,request_count", [
-    ("empty_date", "EMPTY", 4),
+    ("empty_team", "EMPTY", 2),
     ("invalid_count", "COUNT", 2),
 ])
-def test_preliminary_empty_date_refuses_with_fixed_category_and_no_write(
+def test_preliminary_team_refuses_with_fixed_category_and_no_write(
     synthetic_readonly_run, monkeypatch, capsys, failure, category, request_count,
 ):
     module, _, _, cursor, requests, tokens, fault, _ = synthetic_readonly_run
