@@ -359,15 +359,23 @@ def synthetic_readonly_run(monkeypatch):
             else:
                 assert query["competition"] == [module.COMPETITION]
                 assert query["season"] == ["2026/27"]
-                assert set(query) == {"competition", "season", "date"}
+                if "date" in query:
+                    assert set(query) == {"competition", "season", "date"}
+                    day = query["date"][0]
+                else:
+                    assert set(query) == {"competition", "season", "date_from", "date_to"}
+                    assert query["date_from"] == query["date_to"]
+                    day = query["date_from"][0]
                 result_rows = [m for m in responses.values()
-                               if m["kickoffAt"][:10] == query["date"][0]]
-                if fault["kind"] == "empty_date":
+                               if m["kickoffAt"][:10] == day]
+                if (fault["kind"] == "empty_date"
+                        or (fault["kind"] == "recover_date" and "date" in query)):
                     result_rows = []
             assert request.get_header("Authorization") == "Bearer " + env["OPENFOOT_API_KEY"]
+            count = len(result_rows) + (fault["kind"] == "invalid_count")
             body = dumps({
                 "data": result_rows,
-                "meta": {"count": len(result_rows), "access": {"authenticated": True}},
+                "meta": {"count": count, "access": {"authenticated": True}},
             }).encode()
             content_type = "application/json"
         response = MagicMock()
@@ -563,10 +571,13 @@ def test_preliminary_protected_computation_uses_only_eligible_verified_pairs(
 def test_preliminary_candidate_not_exposed_in_workflow():
     assert "M4_PRELIMINARY_METRICS_READONLY" not in WORKFLOW.read_text(encoding="utf-8")
 
+@pytest.mark.parametrize("recover_date", [False, True])
 def test_store_mode_reuses_verified_computation_without_public_metrics(
-    synthetic_readonly_run, monkeypatch, capsys,
+    synthetic_readonly_run, monkeypatch, capsys, recover_date,
 ):
-    module, _, _, cursor, requests, tokens, _, _ = synthetic_readonly_run
+    module, _, _, cursor, requests, tokens, fault, _ = synthetic_readonly_run
+    if recover_date:
+        fault["kind"] = "recover_date"
     monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.STORE_MODE)
     rows = cursor.fetchall.return_value
     cursor.fetchall.return_value = [
@@ -591,11 +602,16 @@ def test_store_mode_reuses_verified_computation_without_public_metrics(
     output = capsys.readouterr()
     assert output.err == ""
     assert len(saved) == 1 and saved[0].preliminary_scored == 2
-    assert len(requests) == len(tokens) == 4
+    assert len(requests) == (6 if recover_date else 4)
+    assert len(tokens) == 4
     assert loads(output.out) == store_receipt("44512345678", "1", "a" * 40)
 
+@pytest.mark.parametrize("failure,category,request_count", [
+    ("empty_date", "EMPTY", 4),
+    ("invalid_count", "COUNT", 2),
+])
 def test_preliminary_empty_date_refuses_with_fixed_category_and_no_write(
-    synthetic_readonly_run, monkeypatch, capsys,
+    synthetic_readonly_run, monkeypatch, capsys, failure, category, request_count,
 ):
     module, _, _, cursor, requests, tokens, fault, _ = synthetic_readonly_run
     monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.STORE_MODE)
@@ -609,13 +625,13 @@ def test_preliminary_empty_date_refuses_with_fixed_category_and_no_write(
          row[7] - timedelta(minutes=1))
         for row in rows
     ]
-    fault["kind"] = "empty_date"
+    fault["kind"] = failure
     store = MagicMock()
     monkeypatch.setattr(module, "store_summary", store)
     with pytest.raises(DataError):
         module.main()
     output = capsys.readouterr()
     assert output.out == output.err == ""
-    assert module.STAGE == "PRELIMINARY_NO_ELIGIBLE_OPENFOOT_COUNT"
-    assert len(requests) == 2 and not tokens
+    assert module.STAGE == "PRELIMINARY_NO_ELIGIBLE_OPENFOOT_" + category
+    assert len(requests) == request_count and not tokens
     store.assert_not_called()

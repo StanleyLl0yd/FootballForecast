@@ -548,7 +548,19 @@ def test_date_route_refuses_mixed_scope_and_duplicate_identity(changes):
     assert exc.value.category == "SCOPE"
 
 
-def test_date_route_reports_empty_authenticated_data_as_count_not_outcome():
+def test_date_route_distinguishes_valid_empty_from_invalid_count():
     with pytest.raises(OpenFootObservationRefused) as exc:
         parse_openfoot_date_score_observation(_day_blob(), _anchor(), OBSERVED)
-    assert exc.value.category == "COUNT"
+    assert exc.value.category == "EMPTY"
+    with pytest.raises(OpenFootObservationRefused) as strict:
+        parse_openfoot_score_observation(_day_blob(), _anchor(), OBSERVED)
+    assert strict.value.category == "COUNT"
+    bad = dumps({"data": [], "meta": {"count": 1, "access": {"authenticated": True}}}).encode()
+    with pytest.raises(OpenFootObservationRefused) as mismatch:
+        parse_openfoot_date_score_observation(bad, _anchor(), OBSERVED)
+    assert mismatch.value.category == "COUNT"
+    with pytest.raises(OpenFootObservationRefused) as oversized:
+        parse_openfoot_date_score_observation(
+            _day_blob(*[_openfoot_row() for _ in range(9)]), _anchor(), OBSERVED,
+        )
+    assert oversized.value.category == "COUNT"
