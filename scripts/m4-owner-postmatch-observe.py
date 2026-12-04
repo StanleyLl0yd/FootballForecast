@@ -33,8 +33,8 @@ from football_forecast.evaluation.m4_postmatch_sources import (
     A5PostmatchAnchor,
     OpenFootObservationRefused,
     parse_matchtv_result_candidate,
-    parse_openfoot_team_score_observation,
     parse_openfoot_score_observation,
+    parse_openfoot_team_score_observation,
 )
 from football_forecast.evaluation.m4_preliminary_metrics_store import STORE_MODE, store_summary
 from football_forecast.evaluation.m4_preliminary_provider_evaluation import (
