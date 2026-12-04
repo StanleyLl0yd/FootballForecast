@@ -866,6 +866,136 @@ begin
 end;
 $test$;
 
+
+-- Disposable role probe: row locks need narrowly scoped UPDATE ACLs and
+-- RLS visibility, but must not permit mutation of the immutable A5 ledger.
+create role ff_m4_a6_ci_lock_probe nologin noinherit nosuperuser
+  nocreatedb nocreaterole nobypassrls;
+grant usage on schema ff_private to ff_m4_a6_ci_lock_probe;
+grant select on ff_private.ff_m4_future_captures,
+  ff_private.ff_m4_time_proofs, ff_private.ff_m4_shadow_entries
+  to ff_m4_a6_ci_lock_probe;
+
+create policy a6_ci_lock_read on ff_private.ff_m4_future_captures
+  for select to ff_m4_a6_ci_lock_probe using (true);
+create policy a6_ci_lock_read on ff_private.ff_m4_time_proofs
+  for select to ff_m4_a6_ci_lock_probe using (true);
+create policy a6_ci_lock_read on ff_private.ff_m4_shadow_entries
+  for select to ff_m4_a6_ci_lock_probe using (true);
+
+set local role ff_m4_a6_ci_lock_probe;
+do $test$
+declare
+  rel regclass;
+  v_id uuid;
+begin
+  foreach rel in array array[
+    'ff_private.ff_m4_future_captures'::regclass,
+    'ff_private.ff_m4_time_proofs'::regclass,
+    'ff_private.ff_m4_shadow_entries'::regclass
+  ] loop
+    execute format('select id from %s limit 1',rel) into v_id;
+    if v_id is null then
+      raise exception 'A6 lock probe lacks visible synthetic row';
+    end if;
+    begin
+      execute format('select id from %s limit 1 for update',rel) into v_id;
+      raise exception 'A6 SELECT-only role unexpectedly obtained row lock';
+    exception when insufficient_privilege then
+      null;
+    end;
+    begin
+      execute format('select id from %s limit 1 for share',rel) into v_id;
+      raise exception 'A6 SELECT-only role unexpectedly obtained share lock';
+    exception when insufficient_privilege then
+      null;
+    end;
+  end loop;
+end;
+$test$;
+reset role;
+
+grant update (id) on ff_private.ff_m4_future_captures to ff_m4_a6_ci_lock_probe;
+grant update (id) on ff_private.ff_m4_time_proofs to ff_m4_a6_ci_lock_probe;
+grant update (id) on ff_private.ff_m4_shadow_entries to ff_m4_a6_ci_lock_probe;
+
+set local role ff_m4_a6_ci_lock_probe;
+do $test$
+declare
+  rel regclass;
+  v_id uuid;
+begin
+  foreach rel in array array[
+    'ff_private.ff_m4_future_captures'::regclass,
+    'ff_private.ff_m4_time_proofs'::regclass,
+    'ff_private.ff_m4_shadow_entries'::regclass
+  ] loop
+    execute format('select id from %s limit 1 for update',rel) into v_id;
+    if v_id is not null then
+      raise exception 'A6 lock ignored missing UPDATE RLS policy';
+    end if;
+    execute format('select id from %s limit 1 for share',rel) into v_id;
+    if v_id is not null then
+      raise exception 'A6 share lock ignored missing UPDATE RLS policy';
+    end if;
+  end loop;
+end;
+$test$;
+reset role;
+
+create policy a6_ci_lock_update on ff_private.ff_m4_future_captures
+  for update to ff_m4_a6_ci_lock_probe using (true) with check (false);
+create policy a6_ci_lock_update on ff_private.ff_m4_time_proofs
+  for update to ff_m4_a6_ci_lock_probe using (true) with check (false);
+create policy a6_ci_lock_update on ff_private.ff_m4_shadow_entries
+  for update to ff_m4_a6_ci_lock_probe using (true) with check (false);
+
+set local role ff_m4_a6_ci_lock_probe;
+do $test$
+declare
+  rel regclass;
+  v_id uuid;
+begin
+  foreach rel in array array[
+    'ff_private.ff_m4_future_captures'::regclass,
+    'ff_private.ff_m4_time_proofs'::regclass,
+    'ff_private.ff_m4_shadow_entries'::regclass
+  ] loop
+    if has_table_privilege(current_user,rel,'UPDATE')
+       or has_table_privilege(current_user,rel,'INSERT')
+       or has_table_privilege(current_user,rel,'DELETE')
+       or has_table_privilege(current_user,rel,'TRUNCATE')
+       or not has_column_privilege(current_user,rel,'id','UPDATE')
+       or exists (
+         select 1 from pg_attribute a
+         where a.attrelid=rel and a.attnum>0 and not a.attisdropped
+           and a.attname<>'id'
+           and has_column_privilege(current_user,rel,a.attname,'UPDATE')
+       ) then
+      raise exception 'A6 lock probe has unexpected privileges';
+    end if;
+    execute format('select id from %s limit 1 for update',rel) into v_id;
+    if v_id is null then
+      raise exception 'A6 constrained role could not obtain row lock';
+    end if;
+    execute format('select id from %s limit 1 for share',rel) into v_id;
+    if v_id is null then
+      raise exception 'A6 constrained role could not obtain share lock';
+    end if;
+    begin
+      execute format('update %s set id=id where id=$1',rel) using v_id;
+      raise exception 'A6 constrained role unexpectedly mutated A5 ledger';
+    exception when raise_exception then
+      if sqlerrm<>'Source snapshot history is append-only' then
+        raise;
+      end if;
+    end;
+  end loop;
+end;
+$test$;
+reset role;
+\echo 'PASS: disposable non-owner A5 row locks with immutable mutation denial'
+
 rollback;
 
 select 1 / case when
@@ -875,5 +1005,6 @@ select 1 / case when
   and (select count(*) from ff_private.ff_m4_future_captures)=0
   and (select count(*) from ff_private.ff_m4_time_proofs)=0
   and (select count(*) from ff_private.ff_m4_shadow_entries)=0
+  and to_regrole('ff_m4_a6_ci_lock_probe') is null
 then 1 else 0 end as all_a6_synthetic_rows_rolled_back;
 \echo 'PASS: A6 UNKNOWN, independent official witnesses, dated KDK, blocked/corrected immutable revisions'
