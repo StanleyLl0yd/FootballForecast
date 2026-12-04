@@ -53,14 +53,13 @@ sanctions-only notice does not independently resolve those cases. An invalid
 or disagreeing pair is unavailable for preliminary metrics; unexpected I/O
 or receipt/signature failure refuses the run. No new source or DB write.
 
-The actual calculations remain in process memory; a successful rehearsal
+Before the owner authorized aggregate storage, the actual calculations remained in process memory; a successful rehearsal
 would emit only a fixed non-sensitive computation marker bound to run/SHA,
 not numeric metrics, a cohort inclusion count or a reversible result digest.
-The public GitHub workflow is intentionally unchanged. Vercel has no private
+The public GitHub workflow was intentionally unchanged at that candidate checkpoint. Vercel has no private
 A5 database/OpenFoot credentials and the existing owner console uses the
 public Supabase key. Do not widen these privileges or place private results
-in public workflow output. A reviewed private delivery mechanism is still
-required before exposing the new mode to real owner execution.
+in public workflow output. That delivery blocker was resolved in implementation by the later authorized aggregate-only store below, subject to live verification.
 
 ## Owner-authorized private aggregate persistence (2026-12-04)
 

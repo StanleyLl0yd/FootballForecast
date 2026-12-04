@@ -1,8 +1,8 @@
 # Contributing
 
-FootballForecast is in early development. Useful contributions include reproducible bug reports, documentation improvements, football-data licensing research and independently testable model methodology.
+FootballForecast is a personal, non-commercial, strictly zero-cost forecasting project. Follow the [product-first operating contract](AGENTS.md) and [roadmap](ROADMAP.md). Prioritize complete operational RPL forecasting/evaluation slices, honest model comparison and concrete fixes; optional enrichment or licensing research must not delay working baseline functionality.
 
-- Open an issue before proposing substantial architectural changes.
+- Reuse the current milestone issue for substantial changes; do not create speculative or duplicate tasks. Routine approved implementation, research and releases do not need additional owner confirmation.
 - Keep pull requests focused, with relevant automated tests.
 - Do not include credentials, personal data, proprietary match datasets or unlicensed assets.
 - Record data provenance and availability timestamps; never introduce future-data leakage into backtests.
