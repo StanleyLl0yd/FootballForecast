@@ -8,6 +8,7 @@ guess a mapping; on any stale source/clock/issuer/DB violation ROLLBACK.
 All source bytes, team IDs, JWTs, model coefficients and scores stay PRIVATE.
 """
 import os
+import re
 import ssl
 import sys
 from datetime import UTC, datetime, timedelta
@@ -26,6 +27,7 @@ from football_forecast.research.m4_future_rpl_source import (
     COMPETITION,
     MAX_BYTES_PER_DAY,
     M4_START,
+    future_source_rows,
     inspect_future_rpl_source,
 )
 from football_forecast.research.m4_future_shadow import (
@@ -80,30 +82,52 @@ def _round_number() -> int:
     return int(value)
 
 
+def _fetch_openfoot_day(client, key: str, day: str, *, retry_empty: bool) -> bytes:
+    global STAGE
+    base = "https://openfootapi.com/v1/matches?competition=" + COMPETITION
+    queries = ("&date=" + day,)
+    if retry_empty:
+        queries += ("&season=2026%2F27&date_from=" + day + "&date_to=" + day,)
+    for index, query in enumerate(queries):
+        STAGE = "OPENFOOT_RANGE_REQUEST" if index else "OPENFOOT_REQUEST"
+        request = Request(base + query, headers={
+            "Accept": "application/json", "Authorization": "Bearer " + key,
+            "User-Agent": "FootballForecast-M4-Owner-Private-Prospective/1",
+        }, method="GET")
+        with client.open(request, timeout=15) as response:
+            if (response.status != 200 or
+                    "application/json" not in response.headers.get("Content-Type", "").lower()):
+                raise DataError("M4: invalid authenticated source response")
+            body = response.read(MAX_BYTES_PER_DAY + 1)
+        if not 2 <= len(body) <= MAX_BYTES_PER_DAY:
+            raise DataError("M4: invalid source byte count")
+        STAGE = "OPENFOOT_RANGE_VALIDATE" if index else "OPENFOOT_ENVELOPE"
+        if future_source_rows(body):
+            return body
+        if not retry_empty or index:
+            STAGE = "OPENFOOT_EMPTY"
+            raise DataError("M4: authenticated day has no fixtures")
+    raise AssertionError("M4: unreachable source retry state")
+
+
 def _live_sources(round_number: int = 15) -> tuple[dict[str, bytes], object, str, datetime]:
+    global STAGE
+    STAGE = "CAPTURE_WINDOW"
     if not M4_START < datetime.now(UTC) < round_first_kickoff(round_number) - timedelta(minutes=15):
         raise DataError("M4: prospective capture window closed")
+    STAGE = "SOURCE_CREDENTIAL"
     key = os.getenv("OPENFOOT_API_KEY", "")
     if not key.startswith("of_live_") or not 16 <= len(key) <= 264:
         raise DataError("M4: authenticated source credential unavailable")
     client = build_opener(_NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
     days = {}
     for day in round_calendar(round_number):
-        url = "https://openfootapi.com/v1/matches?competition=" + COMPETITION + "&date=" + day
-        request = Request(
-            url, headers={
-                "Accept": "application/json", "Authorization": "Bearer " + key,
-                "User-Agent": "FootballForecast-M4-Owner-Private-Prospective/1",
-            }, method="GET",
-        )
-        with client.open(request, timeout=15) as response:
-            if (response.status != 200 or
-                    "application/json" not in response.headers.get("Content-Type", "").lower()):
-                raise DataError("M4: invalid authenticated source response")
-            days[day] = response.read(MAX_BYTES_PER_DAY + 1)
-            if not 2 <= len(days[day]) <= MAX_BYTES_PER_DAY:
-                raise DataError("M4: invalid source byte count")
+        # Only the new R17 cohort can try the same-day documented range after
+        # an authenticated empty response. Preserve the original R15 route.
+        days[day] = _fetch_openfoot_day(client, key, day, retry_empty=round_number == 17)
+    STAGE = "OPENFOOT_VALIDATE"
     receipt = inspect_future_rpl_source(days, datetime.now(UTC), round_number=round_number)
+    STAGE = "MATCHTV_REQUEST"
     request = Request(
         MATCHTV_URL if round_number == 15 else MATCHTV_SEASON_URL, headers={
             "Accept": "text/html",
@@ -116,6 +140,7 @@ def _live_sources(round_number: int = 15) -> tuple[dict[str, bytes], object, str
             raise DataError("M4: independent publisher unavailable")
         calendar = response.read(MAX_CALENDAR_BYTES + 1)
     observed = datetime.now(UTC)
+    STAGE = "MATCHTV_VALIDATE"
     digest = verify_live_matchtv_calendar(calendar, observed, round_number=round_number)
     return days, receipt, digest, observed
 
@@ -246,7 +271,6 @@ def main():
     STAGE = "OWNER_GATE"
     commit = _gate()
     round_number = _round_number()
-    STAGE = "SOURCE_AND_CALENDAR_FETCH"
     days, receipt, calendar_digest, calendar_observed = _live_sources(round_number)
     STAGE = "IDENTITY_VALIDATE"
     fixtures = future_fixtures_from_validated_source(days, round_number=round_number)
@@ -312,6 +336,12 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
+    except Exception as exc:
         print("M4_PRIVATE_PROSPECTIVE_REFUSED_AT=" + STAGE, file=sys.stderr)
+        code = str(exc) if isinstance(exc, DataError) else ""
+        if STAGE == "MATCHTV_VALIDATE" and re.fullmatch(
+            r"M4_MATCHTV_(?:BOUND_(?:SMALL|LARGE)|CLOCK|UTF8|ROUND|DAYS|DAY_ORDER|"
+            r"SLOT_[1-8]_UNVERIFIED)", code,
+        ):
+            print("M4_PRIVATE_PROSPECTIVE_CALENDAR_REASON=" + code, file=sys.stderr)
         sys.exit(2)

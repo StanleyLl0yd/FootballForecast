@@ -66,6 +66,22 @@ def _json(blob: bytes):
         raise DataError("M4 future source observation: invalid JSON") from exc
 
 
+def future_source_rows(raw: bytes) -> list:
+    """Validate the authenticated envelope, including a legitimate empty day."""
+    data = _json(raw)
+    if type(data) is not dict or set(data) != {"data", "meta"}:
+        _reject("unrecognized response envelope")
+    rows = data["data"]
+    meta = data["meta"]
+    if (type(rows) is not list or len(rows) > 8
+            or type(meta) is not dict or type(meta.get("count")) is not int
+            or meta["count"] != len(rows)
+            or type(meta.get("access")) is not dict
+            or meta["access"].get("authenticated") is not True):
+        _reject("source pagination or access mismatch")
+    return rows
+
+
 def _utc(value):
     if type(value) is not str:
         _reject("invalid kickoff type")
@@ -100,17 +116,9 @@ def inspect_future_rpl_source(
     fingerprints = []
     for day, expected_times in calendar.items():
         raw = days[day]
-        data = _json(raw)
-        if type(data) is not dict or set(data) != {"data", "meta"}:
-            _reject("unrecognized response envelope")
-        rows = data["data"]
-        meta = data["meta"]
-        if (type(rows) is not list or len(rows) != len(expected_times)
-                or type(meta) is not dict or type(meta.get("count")) is not int
-                or meta["count"] != len(rows)
-                or type(meta.get("access")) is not dict
-                or meta["access"].get("authenticated") is not True):
-            _reject("source pagination or access mismatch")
+        rows = future_source_rows(raw)
+        if len(rows) != len(expected_times):
+            _reject("source day fixture count disagrees with reviewed calendar")
         observed_times = []
         for row in rows:
             if (type(row) is not dict or row.get("competitionId") != COMPETITION

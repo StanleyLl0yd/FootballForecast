@@ -23,7 +23,10 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 - [ ] Extend the fixed first-cohort pipeline to new eligible future RPL
   fixtures, with bounded free source acquisition, exact directed identity,
   pre-kickoff immutable writes and honest abstentions. Reviewed round 17
-  uses the same full-round validators; live capture and evaluation pending.
+  uses the same full-round validators. Dry-run 47344401614 refused at
+  source/calendar acquisition; no records written. Separate source phases
+  and allow one same-day range retry only on a valid authenticated empty
+  OpenFoot response. All full-round/identity/time gates remain mandatory.
   Review secure recurring
   execution; do not require routine owner commands if safely avoidable.
 - [ ] Repeat post-match preliminary evaluation; make results useful privately
