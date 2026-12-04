@@ -5,8 +5,8 @@ Read immutable A5 identity/forecast kind, then newly fetch bounded OpenFoot
 single-fixture responses and fixed current-season MatchTV calendar. Validate
 source-specific *claims*, corroborate scores, and independently GitHub-sign
 each pair of freshly acquired raw-response digests. This is NOT played-final
-attestation or result settlement. No PostgreSQL INSERT/UPDATE/DELETE, no
-scores, probabilities, JWTs, private IDs or source bodies in logs/artifacts.
+attestation or result settlement. Only the separately authorized aggregate
+mode may append one private metrics row. No individual data in logs/artifacts.
 """
 import os
 import ssl
@@ -31,6 +31,7 @@ from football_forecast.evaluation.m4_postmatch_sources import (
     A5PostmatchAnchor, MATCHTV_MATCH_IDS,
     parse_matchtv_result_candidate, parse_openfoot_score_observation,
 )
+from football_forecast.evaluation.m4_preliminary_metrics_store import STORE_MODE, store_summary
 from football_forecast.evaluation.m4_preliminary_provider_evaluation import (
     ProviderPair,
     summarize_provider_agreement,
@@ -89,7 +90,7 @@ def _gate():
     }
     if (any(os.getenv(k) != v for k, v in expected.items())
             or os.getenv("M4_RESULT_READONLY_MODE") not in (
-                READONLY_MODE, MANUAL_MODE, PRELIMINARY_MODE,
+                READONLY_MODE, MANUAL_MODE, PRELIMINARY_MODE, STORE_MODE,
             )
             or os.getenv("GITHUB_EVENT_NAME") not in ("issue_comment", "workflow_dispatch")
             or not os.getenv("GITHUB_RUN_ID", "").isdigit()
@@ -112,7 +113,7 @@ def _manual_input():
     raw = os.environ.pop("M4_MANUAL_REVIEW_JSON", "")
     if mode == MANUAL_MODE:
         return parse_manual_review_batch(raw, datetime.now(UTC))
-    if mode not in (READONLY_MODE, PRELIMINARY_MODE) or raw:
+    if mode not in (READONLY_MODE, PRELIMINARY_MODE, STORE_MODE) or raw:
         _deny()
     return {}
 
@@ -274,7 +275,7 @@ def main():
     STAGE = "MANUAL_INPUT"
     mode = os.getenv("M4_RESULT_READONLY_MODE")
     manual_mode = mode == MANUAL_MODE
-    preliminary_mode = mode == PRELIMINARY_MODE
+    preliminary_mode = mode in (PRELIMINARY_MODE, STORE_MODE)
     manual_input = _manual_input()
     manual_reviews = {}
     STAGE = "IMMUTABLE_A5_READ"
@@ -418,6 +419,14 @@ def main():
         # of protected computation, not a private delivery channel.
         if summary.preliminary_scored == 0:
             _deny()
+        if mode == STORE_MODE:
+            STAGE = "PRELIMINARY_AGGREGATE_STORE"
+            receipt = store_summary(
+                _connection(), summary, os.environ["GITHUB_RUN_ID"],
+                os.environ["GITHUB_RUN_ATTEMPT"], os.environ["GITHUB_SHA"],
+            )
+            print(dumps(receipt, sort_keys=True, separators=(",", ":")))
+            return
         print(dumps({
             "kind": "M4_PRIVATE_PRELIMINARY_COMPUTED_NOT_EXPORTED",
             "runId": os.environ["GITHUB_RUN_ID"],

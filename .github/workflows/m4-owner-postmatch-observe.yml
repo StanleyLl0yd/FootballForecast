@@ -1,9 +1,9 @@
-name: M4-A6 owner-only private postmatch result READONLY
+name: M4-A6 owner-only private postmatch evidence and preliminary aggregates
 on:
   workflow_dispatch:
     inputs:
       confirmation:
-        description: 'M4_RESULT_READONLY or M4_RESULT_MANUAL_REVIEW_READONLY; no writes, no scoring'
+        description: 'M4_RESULT_READONLY, M4_RESULT_MANUAL_REVIEW_READONLY or M4_PRELIMINARY_METRICS_STORE'
         required: true
         type: string
   issue_comment:
@@ -23,7 +23,8 @@ jobs:
       (
         (github.event_name == 'workflow_dispatch' &&
          (inputs.confirmation == 'M4_RESULT_READONLY' ||
-          inputs.confirmation == 'M4_RESULT_MANUAL_REVIEW_READONLY')) ||
+          inputs.confirmation == 'M4_RESULT_MANUAL_REVIEW_READONLY' ||
+          inputs.confirmation == 'M4_PRELIMINARY_METRICS_STORE')) ||
         (github.event_name == 'issue_comment' &&
          github.event.action == 'created' &&
          github.event.issue.number == 304 &&
@@ -32,7 +33,8 @@ jobs:
          github.event.comment.user.login == 'StanleyLl0yd' &&
          github.event.comment.author_association == 'OWNER' &&
          (github.event.comment.body == '/m4-result-readonly' ||
-          github.event.comment.body == '/m4-result-manual-review-readonly'))
+          github.event.comment.body == '/m4-result-manual-review-readonly' ||
+          github.event.comment.body == '/m4-preliminary-metrics-store'))
       )
     permissions: {contents: read, id-token: write}
     runs-on: ubuntu-latest
@@ -49,7 +51,7 @@ jobs:
         shell: bash
         env:
           M4_RESULT_READONLY_GATE: 'true'
-          M4_RESULT_READONLY_MODE: ${{ (inputs.confirmation == 'M4_RESULT_MANUAL_REVIEW_READONLY' || github.event.comment.body == '/m4-result-manual-review-readonly') && 'M4_RESULT_MANUAL_REVIEW_READONLY' || 'M4_RESULT_READONLY' }}
+          M4_RESULT_READONLY_MODE: ${{ (inputs.confirmation == 'M4_PRELIMINARY_METRICS_STORE' || github.event.comment.body == '/m4-preliminary-metrics-store') && 'M4_PRELIMINARY_METRICS_STORE' || (inputs.confirmation == 'M4_RESULT_MANUAL_REVIEW_READONLY' || github.event.comment.body == '/m4-result-manual-review-readonly') && 'M4_RESULT_MANUAL_REVIEW_READONLY' || 'M4_RESULT_READONLY' }}
           M4_MANUAL_REVIEW_JSON: ${{ (inputs.confirmation == 'M4_RESULT_MANUAL_REVIEW_READONLY' || github.event.comment.body == '/m4-result-manual-review-readonly') && secrets.M4_MANUAL_REVIEW_JSON || '' }}
           OPENFOOT_API_KEY: ${{ secrets.OPENFOOT_API_KEY }}
           PGHOST: ${{ secrets.M1_PGHOST }}
@@ -70,7 +72,8 @@ jobs:
           [[ "$GITHUB_TRIGGERING_ACTOR" == 'StanleyLl0yd' ]]
           [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
           [[ "$M4_RESULT_READONLY_MODE" == 'M4_RESULT_READONLY' ||
-             "$M4_RESULT_READONLY_MODE" == 'M4_RESULT_MANUAL_REVIEW_READONLY' ]]
+             "$M4_RESULT_READONLY_MODE" == 'M4_RESULT_MANUAL_REVIEW_READONLY' ||
+             "$M4_RESULT_READONLY_MODE" == 'M4_PRELIMINARY_METRICS_STORE' ]]
           [[ -n "${OPENFOOT_API_KEY:-}" ]]
           for name in PGHOST PGUSER PGDATABASE PGPASSWORD; do
             [[ -n "${!name:-}" ]] || { echo 'FAIL: protected private credential absent'; exit 2; }
@@ -89,6 +92,10 @@ jobs:
           openssl x509 -in "$work/ca.crt" -noout -checkend 86400 >/dev/null
           export PGSSLROOTCERT="$work/ca.crt"
           python scripts/m4-owner-postmatch-observe.py > "$work/readonly-receipt.json"
+          if [[ "$M4_RESULT_READONLY_MODE" == 'M4_PRELIMINARY_METRICS_STORE' ]]; then
+            python -m football_forecast.evaluation.m4_preliminary_metrics_store "$work/readonly-receipt.json"
+            exit 0
+          fi
           python - "$work/readonly-receipt.json" <<'PY'
           import json,os,re,sys
           from pathlib import Path
