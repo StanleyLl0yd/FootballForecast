@@ -17,18 +17,20 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 - [ ] Obtain actual preliminary metrics: first protected run 47333563807
   refused before storage; diagnostic 47333743498 refused at primary source.
   #399 retry 47338165591 refused at OpenFoot COUNT; no aggregate stored.
-  Try the provider-documented same-day range only after valid empty data;
-  preserve exact A5 identity, independent MatchTV agreement and private aggregates.
-  No manual transcription. See [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
+  #401 retry 47355744832 again refused at COUNT; no aggregate stored.
+  Use the previously successful free Starter explicit-season club filter
+  (run 41632612945), at most 30 rows, no pagination. Preserve exact A5 identity,
+  independent MatchTV agreement and private aggregates. No manual transcription. See [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
 - [ ] Extend the fixed first-cohort pipeline to new eligible future RPL
   fixtures, with bounded free source acquisition, exact directed identity,
   pre-kickoff immutable writes and honest abstentions. Reviewed round 17
   uses the same full-round validators. Dry-run 47344401614 refused at
   source/calendar acquisition; no records written. Separate source phases
   and allow one same-day range retry only on a valid authenticated empty
-  OpenFoot response. All full-round/identity/time gates remain mandatory.
-  Review secure recurring
-  execution; do not require routine owner commands if safely avoidable.
+  OpenFoot response. #402 released; the R17 original cutoff passed with
+  zero new captures. Do not retry R17 or backdate. Review the next eligible
+  future cohort and secure recurring execution. All full-round/identity/time
+  gates remain mandatory; avoid routine owner commands if safely possible.
 - [ ] Repeat post-match preliminary evaluation; make results useful privately
   without adding unnecessary web privileges. Track corrections and exclusions.
 - [ ] Complete remaining strict A6, A7 and A8 requirements when executable.
