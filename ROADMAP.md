@@ -14,21 +14,17 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   cases excluded; separate from formal A6 settlement.
 - [x] #397 exact-main release and live 0018 applied; verified FORCE RLS,
   append-only triggers and zero client grants; 0017 absent.
-- [ ] Obtain actual preliminary metrics: first protected run 47333563807
-  refused before storage; diagnostic 47333743498 refused at primary source.
-  #399 retry 47338165591 refused at OpenFoot COUNT; no aggregate stored.
-  #401 retry 47355744832 again refused at COUNT; no aggregate stored.
-  Use the previously successful free Starter explicit-season club filter
-  (run 41632612945), at most 30 rows, no pagination. Preserve exact A5 identity,
-  independent MatchTV agreement and private aggregates. #403 released; run
-  47772741257 refused at IDENTITY, not COUNT. Zero stored aggregates.
-  Distinguish missing/rekeyed/ambiguous ID from kickoff and team mismatch
-  without accepting substitute IDs; choose recovery from actual evidence.
-  #404 released; run 47795693148 reached nonempty preliminary computation
-  but refused at aggregate storage. SELECT-only confirmed zero rows and unchanged
-  A5 ledger. Repair exact float8 readback under live extra_float_digits=0;
-  verify actual disposable PG17 writer before one authorized recovery.
-  No unchanged date/range retries or manual transcription. See
+- [x] Obtain actual preliminary metrics: #407 fixed exact binary float8
+  readback after the first real computation refused at storage. Reviewed
+  PG17 regression, exact-head 12/12 and exact-main 11/11 passed; release
+  integrity 47818377366 confirmed all three live aliases. One protected
+  recovery 47818483438 succeeded; independent SELECT-only verified one
+  immutable private aggregate, bound to the exact run/attempt/code SHA and
+  original R15 cohort. The eight captures, eight proofs and eight shadows,
+  five FORCE-RLS tables and zero client grants remained unchanged. No
+  metric values or actual inclusion count are public. Strict A6 remains
+  open; no model approval, public forecasts or holdout use. Earlier source
+  and storage refusals are retained in the
   [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
 - [ ] Extend the fixed first-cohort pipeline to new eligible future RPL
   fixtures, with bounded free source acquisition, exact directed identity,

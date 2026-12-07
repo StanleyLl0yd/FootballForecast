@@ -153,3 +153,34 @@ commit refusal phases contain no SQL text, exception payload, metrics or
 private identifiers. After verified release, execute one bounded authorized
 recovery and SELECT-only verification. No unchanged source retry, final
 settlement, backdating, publication or holdout use.
+
+## First successful real preliminary evaluation and persistence (2026-12-07)
+
+#407 passed exact-head 12/12 (1,742 Python tests), including the actual
+disposable PostgreSQL 17 writer commit and exact binary float8 readback.
+Signed protected main `8ae5b5b37b29327528bfef2f87565c9464aee796` passed independent
+exact-main 11/11 after a cancelled Safari job was retried successfully.
+The staged production deployment was promoted without rebuilding;
+[release integrity 47818377366](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/47818377366)
+verified all three live aliases on that exact SHA.
+
+The single authorized R15 recovery
+[47818483438](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/47818483438)
+completed successfully on attempt 1. Independent live SELECT-only
+verification before and after the operation found eight original captures,
+eight time proofs, eight shadow entries and **zero to one** private
+preliminary aggregate rows. The new row matches the exact run, attempt,
+code SHA, original cohort and preliminary classification; all six
+authorization/holdout flags remain false. All five private M4 tables retain
+ENABLE + FORCE RLS, zero client grants and ten active immutable/no-truncate
+triggers. No metric values, individual outcomes, private identifiers or
+actual inclusion counts are disclosed here.
+
+The first real preliminary forecasting/evaluation/storage cycle is now
+operational. The binary-readback correction works on live infrastructure;
+the exact original exception was not recovered. This is not strict final
+A6 settlement, proof of model skill, model approval, public release of
+forecasts, or permission to tune on R15. Do not retry the successful
+recovery merely to obtain another row. M4 remains 5/8; strict A6–A8 remain
+open. Proceed to the next eligible prospective cohort; do not backdate R17
+or admit unconfirmed R18 kickoff minutes.
