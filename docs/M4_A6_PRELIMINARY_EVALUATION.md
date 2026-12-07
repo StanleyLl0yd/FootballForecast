@@ -131,3 +131,25 @@ private storage and holdout checks stay unchanged. No repeated date/range
 queries or speculative provider-ID replacement. Use the actual diagnostic
 before deciding on a separately reviewed recovery or an eligible alternative
 source pair.
+
+## First real computation and storage failure (2026-12-07)
+
+#404 protected release integrity [47795591985](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/47795591985)
+succeeded. The single authorized run [47795693148](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/47795693148)
+reached `PRELIMINARY_AGGREGATE_STORE` after nonempty eligible provider-agreement
+computation, then refused. SELECT-only verification: original A5 ledger unchanged,
+no preliminary aggregate row, all five private M4 tables FORCE RLS and no client
+grants. No metric values or inclusion counts were exported.
+
+Live PostgreSQL reports `extra_float_digits=0`: text-mode float8 output may
+round a stored value, so the former exact Python tuple readback comparison is
+not reliable in this configuration. This is a concrete storage defect and a
+candidate explanation, not a proven exception trace from the refused run.
+Use Psycopg binary result format for exact readback (no tolerance, no changes
+to DB settings, schema, RLS or grants). Real disposable PG17 CI must reproduce
+the text mismatch and successfully commit/read the actual writer with the
+read-only default. Fixed connection/validation/transaction/insert/readback/
+commit refusal phases contain no SQL text, exception payload, metrics or
+private identifiers. After verified release, execute one bounded authorized
+recovery and SELECT-only verification. No unchanged source retry, final
+settlement, backdating, publication or holdout use.

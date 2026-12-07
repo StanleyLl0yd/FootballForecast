@@ -24,6 +24,10 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   47772741257 refused at IDENTITY, not COUNT. Zero stored aggregates.
   Distinguish missing/rekeyed/ambiguous ID from kickoff and team mismatch
   without accepting substitute IDs; choose recovery from actual evidence.
+  #404 released; run 47795693148 reached nonempty preliminary computation
+  but refused at aggregate storage. SELECT-only confirmed zero rows and unchanged
+  A5 ledger. Repair exact float8 readback under live extra_float_digits=0;
+  verify actual disposable PG17 writer before one authorized recovery.
   No unchanged date/range retries or manual transcription. See
   [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
 - [ ] Extend the fixed first-cohort pipeline to new eligible future RPL

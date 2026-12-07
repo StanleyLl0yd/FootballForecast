@@ -175,6 +175,13 @@ jobs:
           bash -n scripts/m4-result-evidence-concurrency-ci.sh
           bash scripts/m4-result-evidence-concurrency-ci.sh "${{ job.services.postgres.id }}"
 
+      - name: Exact binary preliminary aggregate round-trip under rounded float8 output (PG17)
+        env:
+          PGPASSWORD: ci-only-postgres-password
+          PYTHONPATH: ml/src
+          M4_DISPOSABLE_CI: '1'
+        run: python tests/m4-preliminary-metrics-pg17-roundtrip.py
+
 
   web:
     runs-on: ubuntu-latest

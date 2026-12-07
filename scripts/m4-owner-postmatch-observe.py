@@ -36,7 +36,11 @@ from football_forecast.evaluation.m4_postmatch_sources import (
     parse_openfoot_score_observation,
     parse_openfoot_team_score_observation,
 )
-from football_forecast.evaluation.m4_preliminary_metrics_store import STORE_MODE, store_summary
+from football_forecast.evaluation.m4_preliminary_metrics_store import (
+    STORE_MODE,
+    PreliminaryStorageRefused,
+    store_summary,
+)
 from football_forecast.evaluation.m4_preliminary_provider_evaluation import (
     ProviderPair,
     summarize_provider_agreement,
@@ -448,11 +452,17 @@ def main():
             )
             _deny()
         if mode == STORE_MODE:
-            STAGE = "PRELIMINARY_AGGREGATE_STORE"
-            receipt = store_summary(
-                _connection(), summary, os.environ["GITHUB_RUN_ID"],
-                os.environ["GITHUB_RUN_ATTEMPT"], os.environ["GITHUB_SHA"],
-            )
+            STAGE = "PRELIMINARY_AGGREGATE_STORE_CONNECTION"
+            connection = _connection()
+            STAGE = "PRELIMINARY_AGGREGATE_STORE_VALIDATION"
+            try:
+                receipt = store_summary(
+                    connection, summary, os.environ["GITHUB_RUN_ID"],
+                    os.environ["GITHUB_RUN_ATTEMPT"], os.environ["GITHUB_SHA"],
+                )
+            except PreliminaryStorageRefused as exc:
+                STAGE = "PRELIMINARY_AGGREGATE_STORE_" + exc.phase
+                raise
             print(dumps(receipt, sort_keys=True, separators=(",", ":")))
             return
         print(dumps({
