@@ -49,6 +49,15 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 
 ## P1 — forecasting quality and useful analytics
 
+- [x] Execute the fixed two-season half-life Poisson challenger study
+  privately on the accepted chronological development folds
+  ([pre-registration #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7484648054);
+  [reproducible SELECT-only query](research/sql/p1_development_poisson_decay2_observation.sql)).
+  Completed 2026-12-07; historical reference reproduction checked, numeric
+  results and actual model comparison remain private. Frozen M4 candidate,
+  accepted M3 record, consumed holdout and prospective R15 unchanged.
+  No challenger promotion or public performance claim.
+
 Use a frozen champion and incremental challengers: Poisson, Dixon–Coles,
 Elo/dynamic strength, time decay, then feature-based models where warranted.
 Compare on common eligible chronological cohorts with Log Loss, Brier, RPS,
