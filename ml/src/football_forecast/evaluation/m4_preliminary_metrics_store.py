@@ -12,6 +12,16 @@ RECEIPT_KIND = "M4_PRIVATE_PRELIMINARY_AGGREGATE_STORED"
 CLASSIFICATION = "PRIVATE_PRELIMINARY_PROVIDER_AGREEMENT_UNVERIFIED"
 
 
+class PreliminaryStorageRefused(DataError):
+    """Fixed transaction phase only; never raw SQL, error detail or values."""
+
+    def __init__(self, phase):
+        if phase not in ("TRANSACTION", "INSERT", "READBACK", "COMMIT"):
+            raise ValueError("invalid private storage phase")
+        self.phase = phase
+        super().__init__("M4 preliminary aggregate storage refused")
+
+
 def _deny():
     raise DataError("M4 preliminary aggregate storage refused")
 
@@ -65,23 +75,33 @@ def store_summary(connection, summary, run, attempt, sha):
     values = (*identity, n, 6 - n, *metrics)
     # The caller supplies the existing TLS-pinned connection with read-only
     # default. Override for this transaction only, after all network checks.
-    with connection as conn, conn.cursor() as cur:
-        cur.execute("set transaction read write")
-        cur.execute(
-            """insert into ff_private.ff_m4_preliminary_metrics (
-                 github_run_id,github_run_attempt,code_sha,preliminary_scored,excluded_forecasts,
-                 mean_log_loss,mean_brier,mean_rps,prior_log_loss,prior_brier,prior_rps
-               ) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", values,
-        )
-        cur.execute(
-            """select github_run_id,github_run_attempt,code_sha,
-                      preliminary_scored,excluded_forecasts,
-                      mean_log_loss,mean_brier,mean_rps,prior_log_loss,prior_brier,prior_rps
-               from ff_private.ff_m4_preliminary_metrics
-               where github_run_id=%s and github_run_attempt=%s""", identity[:2],
-        )
-        if cur.fetchall() != [values]:
-            _deny()
+    # Text float8 output can be rounded by server/session extra_float_digits=0.
+    # Binary results preserve the exact stored IEEE-754 value without a tolerance
+    # or global database/session setting changes.
+    phase = "TRANSACTION"
+    try:
+        with connection as conn, conn.cursor(binary=True) as cur:
+            cur.execute("set transaction read write")
+            phase = "INSERT"
+            cur.execute(
+                """insert into ff_private.ff_m4_preliminary_metrics (
+                     github_run_id,github_run_attempt,code_sha,preliminary_scored,excluded_forecasts,
+                     mean_log_loss,mean_brier,mean_rps,prior_log_loss,prior_brier,prior_rps
+                   ) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", values,
+            )
+            phase = "READBACK"
+            cur.execute(
+                """select github_run_id,github_run_attempt,code_sha,
+                          preliminary_scored,excluded_forecasts,
+                          mean_log_loss,mean_brier,mean_rps,prior_log_loss,prior_brier,prior_rps
+                   from ff_private.ff_m4_preliminary_metrics
+                   where github_run_id=%s and github_run_attempt=%s""", identity[:2],
+            )
+            if cur.fetchall() != [values]:
+                _deny()
+            phase = "COMMIT"
+    except Exception:
+        raise PreliminaryStorageRefused(phase) from None
     # The connection context committed successfully; never emit metric values.
     return store_receipt(run, attempt, sha)
 

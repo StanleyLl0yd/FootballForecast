@@ -9,6 +9,7 @@ import pytest
 from football_forecast.data.contracts import DataError
 from football_forecast.evaluation.m4_preliminary_metrics_store import (
     CLASSIFICATION,
+    PreliminaryStorageRefused,
     store_receipt,
     store_summary,
     validate_receipt,
@@ -35,6 +36,7 @@ def _connection():
 def test_single_aggregate_transaction_and_readback():
     driver, cur = _connection()
     assert store_summary(driver, _summary(), *IDENTITY) == store_receipt(*IDENTITY)
+    driver.__enter__.return_value.cursor.assert_called_once_with(binary=True)
     assert cur.execute.call_count == 3
     assert cur.execute.call_args_list[0].args == ("set transaction read write",)
     assert cur.execute.call_args_list[1].args[1] == VALUES
@@ -47,9 +49,29 @@ def test_single_aggregate_transaction_and_readback():
 def test_failed_readback_propagates_rollback():
     driver, cur = _connection()
     cur.fetchall.return_value = []
-    with pytest.raises(DataError):
+    with pytest.raises(PreliminaryStorageRefused) as exc:
         store_summary(driver, _summary(), *IDENTITY)
+    assert exc.value.phase == "READBACK"
     assert driver.__exit__.call_args.args[0] is DataError
+
+
+@pytest.mark.parametrize("phase,index", [
+    ("TRANSACTION", 0), ("INSERT", 1), ("READBACK", 2), ("COMMIT", 3),
+])
+def test_storage_error_reports_only_fixed_phase(phase, index):
+    driver, cur = _connection()
+    error = RuntimeError("synthetic private SQL payload")
+    if index < 3:
+        cur.execute.side_effect = [None] * index + [error]
+    else:
+        driver.__exit__.side_effect = error
+    with pytest.raises(PreliminaryStorageRefused) as exc:
+        store_summary(driver, _summary(), *IDENTITY)
+    assert exc.value.phase == phase
+    assert str(exc.value) == "M4 preliminary aggregate storage refused"
+    assert exc.value.__suppress_context__ is True
+    if index < 3:
+        assert driver.__exit__.call_args.args[0] is RuntimeError
 
 
 @pytest.mark.parametrize("changes", [
