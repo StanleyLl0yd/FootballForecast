@@ -39,7 +39,10 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   Do not admit placeholder times. All full-round/identity/time
   gates remain mandatory; avoid routine owner commands if safely possible.
 - [ ] Repeat post-match preliminary evaluation; make results useful privately
-  without adding unnecessary web privileges. Track corrections and exclusions.
+  without adding unnecessary web privileges. The owner prospective screen
+  shows the dated verified R15 storage outcome separately from the historical
+  A5 snapshot; numeric metrics remain in the private database. Track
+  corrections and exclusions.
 - [ ] Complete remaining strict A6, A7 and A8 requirements when executable.
   #333 and #393/#394 are separate final verification work, not prerequisites
   for the preliminary or independent prospective pipeline.

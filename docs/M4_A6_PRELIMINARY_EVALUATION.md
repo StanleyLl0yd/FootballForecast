@@ -184,3 +184,9 @@ forecasts, or permission to tune on R15. Do not retry the successful
 recovery merely to obtain another row. M4 remains 5/8; strict A6–A8 remain
 open. Proceed to the next eligible prospective cohort; do not backdate R17
 or admit unconfirmed R18 kickoff minutes.
+
+The owner-only prospective status screen presents the dated verified R15
+storage outcome and keeps the 2026-11-24 A5 snapshot explicitly historical.
+It does not query the private database, disclose metric values or actual
+inclusion counts, grant privileges, execute workflows or imply live status.
+The existing private connection remains the retrieval path for numeric metrics.

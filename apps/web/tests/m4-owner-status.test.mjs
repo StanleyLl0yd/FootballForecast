@@ -44,3 +44,18 @@ test('route authorizes owner before inspecting and has no privileged controls', 
   for (const bad of ['use client','use server','<form','<button','fetch(', 'serverClient('])
     assert.ok(!route.includes(bad),bad);
 });
+
+test('owner route distinguishes successful preliminary evaluation from historical A5 and strict A6', () => {
+  const route = readFileSync(new URL('../app/(console)/admin/prospective/page.tsx',import.meta.url),'utf8');
+  assert.match(route,/R15 · Предварительная оценка · 07\.12\.2026/);
+  assert.match(route,/Приватные агрегаты<\/span><strong>1<\/strong>/);
+  assert.match(route,/FORCE RLS · таблицы M4<\/span><strong>5\/5<\/strong>/);
+  assert.match(route,/actions\/runs\/47818483438/);
+  assert.match(route,/issues\/304#issuecomment-7481799695/);
+  assert.match(route,/строгие A6–A8 открыты/);
+  assert.match(route,/Численные метрики и число оценённых прогнозов здесь не выводятся/);
+  assert.match(route,/Архив A5 · состояние на/);
+  assert.doesNotMatch(route,/Метрики проспективного качества отсутствуют/);
+  assert.ok(route.indexOf('await requireOwner()') < route.indexOf('R15 · Предварительная оценка'));
+  assert.doesNotMatch(route,/createClient\s*\(|service_role|INSERT INTO|execute_sql|ff_private\./i);
+});
