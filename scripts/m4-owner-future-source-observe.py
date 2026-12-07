@@ -10,7 +10,7 @@ import re
 import ssl
 import sys
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from json import dumps
 from urllib.error import URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, HTTPSHandler
@@ -27,7 +27,8 @@ from football_forecast.research.m4_future_rpl_independent import (
     MATCHTV_URL, MAX_CALENDAR_BYTES, verify_live_matchtv_calendar,
 )
 from football_forecast.research.m4_future_rpl_source import (
-    CALENDAR, COMPETITION, MAX_BYTES_PER_DAY, inspect_future_rpl_source,
+    CALENDAR, COMPETITION, FIRST_KICKOFF, M4_START, MAX_BYTES_PER_DAY,
+    inspect_future_rpl_source,
 )
 
 
@@ -48,6 +49,9 @@ def main() -> None:
         or os.environ.get("M4_FUTURE_READONLY_GATE") != "true"
     ):
         raise RuntimeError("M4: owner/repository/gate not verified")
+    # The legacy one-round probe must not consume source quota after expiry.
+    if not M4_START < datetime.now(UTC) < FIRST_KICKOFF - timedelta(minutes=15):
+        raise DataError("M4: expired or premature future source window")
     key = os.environ.get("OPENFOOT_API_KEY", "")
     if not key.startswith("of_live_") or not 16 <= len(key) <= 264:
         raise RuntimeError("M4: source credential unavailable")
