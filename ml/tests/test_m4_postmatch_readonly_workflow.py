@@ -362,6 +362,12 @@ def synthetic_readonly_run(monkeypatch):
                 result_rows = [other, match]
                 if fault["kind"] == "empty_team":
                     result_rows = []
+                elif fault["kind"] == "rekey_team":
+                    result_rows = [other, match | {"id": "synthetic:rekeyed"}]
+                elif fault["kind"] == "missing_team":
+                    result_rows = [other]
+                elif fault["kind"] == "changed_kickoff":
+                    result_rows = [other, match | {"kickoffAt": "2027-03-22T16:45:00Z"}]
             assert request.get_header("Authorization") == "Bearer " + env["OPENFOOT_API_KEY"]
             count = len(result_rows) + (fault["kind"] == "invalid_count")
             body = dumps({
@@ -597,6 +603,9 @@ def test_store_mode_reuses_verified_computation_without_public_metrics(
 @pytest.mark.parametrize("failure,category,request_count", [
     ("empty_team", "EMPTY", 2),
     ("invalid_count", "COUNT", 2),
+    ("rekey_team", "IDENTITY_REKEY_CANDIDATE", 2),
+    ("missing_team", "IDENTITY_ID_ABSENT", 2),
+    ("changed_kickoff", "IDENTITY_KICKOFF", 2),
 ])
 def test_preliminary_team_refuses_with_fixed_category_and_no_write(
     synthetic_readonly_run, monkeypatch, capsys, failure, category, request_count,

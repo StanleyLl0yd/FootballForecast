@@ -1,6 +1,6 @@
 # FootballForecast product roadmap
 
-**Current: 2026-12-04. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
+**Current: 2026-12-07. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
 The owner approved Product-First, Forecast-Driven, Evidence-Based,
 Autonomous, Release-Oriented Development. See [AGENTS.md](AGENTS.md)
 and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
@@ -20,7 +20,12 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   #401 retry 47355744832 again refused at COUNT; no aggregate stored.
   Use the previously successful free Starter explicit-season club filter
   (run 41632612945), at most 30 rows, no pagination. Preserve exact A5 identity,
-  independent MatchTV agreement and private aggregates. No manual transcription. See [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
+  independent MatchTV agreement and private aggregates. #403 released; run
+  47772741257 refused at IDENTITY, not COUNT. Zero stored aggregates.
+  Distinguish missing/rekeyed/ambiguous ID from kickoff and team mismatch
+  without accepting substitute IDs; choose recovery from actual evidence.
+  No unchanged date/range retries or manual transcription. See
+  [preliminary policy](docs/M4_A6_PRELIMINARY_EVALUATION.md).
 - [ ] Extend the fixed first-cohort pipeline to new eligible future RPL
   fixtures, with bounded free source acquisition, exact directed identity,
   pre-kickoff immutable writes and honest abstentions. Reviewed round 17
@@ -29,7 +34,9 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   and allow one same-day range retry only on a valid authenticated empty
   OpenFoot response. #402 released; the R17 original cutoff passed with
   zero new captures. Do not retry R17 or backdate. Review the next eligible
-  future cohort and secure recurring execution. All full-round/identity/time
+  future cohort and secure recurring execution. R18 is scheduled for late
+  February 2027, but exact independent kickoff minutes are not confirmed.
+  Do not admit placeholder times. All full-round/identity/time
   gates remain mandatory; avoid routine owner commands if safely possible.
 - [ ] Repeat post-match preliminary evaluation; make results useful privately
   without adding unnecessary web privileges. Track corrections and exclusions.

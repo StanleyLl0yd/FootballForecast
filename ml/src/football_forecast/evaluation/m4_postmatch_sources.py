@@ -102,6 +102,8 @@ class OpenFootObservationRefused(DataError):
 
 OPENFOOT_REFUSAL_CATEGORIES = frozenset({
     "JSON", "ENVELOPE", "ACCESS", "COUNT", "EMPTY", "SCOPE", "IDENTITY", "STATUS", "SCORE",
+    "IDENTITY_ID_ABSENT", "IDENTITY_REKEY_CANDIDATE", "IDENTITY_ID_AMBIGUOUS",
+    "IDENTITY_KICKOFF", "IDENTITY_TEAM_IDS", "IDENTITY_TEAM_NAMES",
 })
 
 
@@ -144,7 +146,7 @@ def _openfoot_rows(body, max_rows, *, team_page=False):
     return rows
 
 
-def _openfoot_match(match, body, anchor, fixture, observed_at):
+def _openfoot_match(match, body, anchor, fixture, observed_at, *, detailed_identity=False):
     if (type(match) is not dict
             or match.get("id") != fixture.source_match_id
             or match.get("competitionId") != COMPETITION
@@ -153,9 +155,9 @@ def _openfoot_match(match, body, anchor, fixture, observed_at):
     try:
         kickoff = _utc(match.get("kickoffAt"))
     except DataError:
-        _openfoot_refuse("IDENTITY")
+        _openfoot_refuse("IDENTITY_KICKOFF" if detailed_identity else "IDENTITY")
     if kickoff != fixture.kickoff_at:
-        _openfoot_refuse("IDENTITY")
+        _openfoot_refuse("IDENTITY_KICKOFF" if detailed_identity else "IDENTITY")
     if (match.get("status") != "finished"
             or match.get("resultKind") not in (None, "played")
             or any(match.get(k) not in (None, False)
@@ -165,14 +167,15 @@ def _openfoot_match(match, body, anchor, fixture, observed_at):
     home, away = match.get("homeTeam"), match.get("awayTeam")
     if type(home) is not dict or type(away) is not dict:
         _openfoot_refuse("IDENTITY")
+    if (home.get("id") != anchor.home_provider_id
+            or away.get("id") != anchor.away_provider_id):
+        _openfoot_refuse("IDENTITY_TEAM_IDS" if detailed_identity else "IDENTITY")
     try:
         home_club, away_club = _club(home.get("name")), _club(away.get("name"))
     except DataError:
-        _openfoot_refuse("IDENTITY")
-    if (home.get("id") != anchor.home_provider_id
-            or away.get("id") != anchor.away_provider_id
-            or home_club != fixture.home_club_key or away_club != fixture.away_club_key):
-        _openfoot_refuse("IDENTITY")
+        _openfoot_refuse("IDENTITY_TEAM_NAMES" if detailed_identity else "IDENTITY")
+    if home_club != fixture.home_club_key or away_club != fixture.away_club_key:
+        _openfoot_refuse("IDENTITY_TEAM_NAMES" if detailed_identity else "IDENTITY")
     score = match.get("score")
     if type(score) is not dict or set(score) != {"home", "away"}:
         _openfoot_refuse("SCORE")
@@ -214,6 +217,7 @@ def parse_openfoot_team_score_observation(
     fixture = _verify_anchor(anchor, observed_at)
     rows = _openfoot_rows(body, 30, team_page=True)
     by_id = {}
+    same_slot = 0
     for row in rows:
         if (type(row) is not dict or row.get("competitionId") != COMPETITION
                 or row.get("season") != SEASON or type(row.get("id")) is not str
@@ -237,10 +241,20 @@ def parse_openfoot_team_score_observation(
                 2027, 7, 1, tzinfo=UTC,
             ):
                 _openfoot_refuse("SCOPE")
+            if (kickoff == fixture.kickoff_at and home["id"] == anchor.home_provider_id
+                    and away["id"] == anchor.away_provider_id):
+                same_slot += 1
         by_id[row["id"]] = row
     if fixture.source_match_id not in by_id:
-        _openfoot_refuse("IDENTITY")
-    return _openfoot_match(by_id[fixture.source_match_id], body, anchor, fixture, observed_at)
+        # Diagnostic only: a same-slot row is not a verified replacement ID.
+        _openfoot_refuse(
+            "IDENTITY_ID_ABSENT" if same_slot == 0 else
+            "IDENTITY_REKEY_CANDIDATE" if same_slot == 1 else "IDENTITY_ID_AMBIGUOUS"
+        )
+    return _openfoot_match(
+        by_id[fixture.source_match_id], body, anchor, fixture, observed_at,
+        detailed_identity=True,
+    )
 
 
 def parse_openfoot_result_candidate(
