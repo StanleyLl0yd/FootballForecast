@@ -1,8 +1,12 @@
 """M4 bounded owner-only future fixture probe workflow contracts."""
-from datetime import UTC, datetime
+import runpy
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from football_forecast.research.m4_future_rpl_source import FIRST_KICKOFF
+import pytest
+
+from football_forecast.data.contracts import DataError
+from football_forecast.research.m4_future_rpl_source import FIRST_KICKOFF, M4_START
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -89,3 +93,46 @@ def test_future_probe_cannot_claim_prospective_forecast_or_model_release():
     assert FIRST_KICKOFF == datetime(2026, 11, 20, 16, 30, tzinfo=UTC)
     assert "M4_SOURCE_ENVELOPES_SHA256=" in workflow
     assert "no prediction/DB write" in workflow
+
+
+@pytest.mark.parametrize("now,allowed", [
+    (M4_START, False),
+    (M4_START + timedelta(seconds=1), True),
+    (FIRST_KICKOFF - timedelta(minutes=15, seconds=1), True),
+    (FIRST_KICKOFF - timedelta(minutes=15), False),
+    (FIRST_KICKOFF, False),
+    (FIRST_KICKOFF + timedelta(days=1), False),
+])
+def test_future_probe_checks_clock_before_network(monkeypatch, now, allowed):
+    runner = runpy.run_path(str(ROOT / "scripts/m4-owner-future-source-observe.py"))
+    main = runner["main"]
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    class NetworkBoundaryReached(Exception):
+        pass
+
+    def stop_at_network(*args, **kwargs):
+        if not allowed:
+            pytest.fail("expired/premature probe constructed a network client")
+        raise NetworkBoundaryReached
+
+    for name, value in {
+        "GITHUB_REPOSITORY": "StanleyLl0yd/FootballForecast",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_ACTOR": "StanleyLl0yd",
+        "M4_FUTURE_READONLY_GATE": "true",
+        "OPENFOOT_API_KEY": "of_live_synthetic_only",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setitem(main.__globals__, "datetime", FixedClock)
+    monkeypatch.setitem(main.__globals__, "build_opener", stop_at_network)
+    if allowed:
+        with pytest.raises(NetworkBoundaryReached):
+            main()
+    else:
+        with pytest.raises(DataError, match="expired or premature"):
+            main()
