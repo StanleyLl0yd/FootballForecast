@@ -522,12 +522,19 @@ def test_team_route_selects_exact_anchor_from_bounded_season_response():
 
 
 @pytest.mark.parametrize("changes,category", [
-    ({"id": "synthetic-other"}, "IDENTITY"),
+    ({"id": "synthetic-other"}, "IDENTITY_REKEY_CANDIDATE"),
+    ({"id": "synthetic-other", "kickoffAt": "2027-03-21T16:45:00Z"},
+     "IDENTITY_ID_ABSENT"),
     ({"resultKind": "technical"}, "STATUS"),
     ({"revised": True}, "STATUS"),
     ({"score": None}, "SCORE"),
     ({"season": "2025/26"}, "SCOPE"),
-    ({"kickoffAt": "2026-11-22T11:00:00Z"}, "IDENTITY"),
+    ({"kickoffAt": "2026-11-22T11:00:00Z"}, "IDENTITY_KICKOFF"),
+    ({"kickoffAt": None}, "IDENTITY_KICKOFF"),
+    ({"awayTeam": {"id": "provider:other", "name": "Зенит"}}, "IDENTITY_TEAM_IDS"),
+    ({"awayTeam": {"id": "provider:zenit", "name": "Рубин"}}, "IDENTITY_TEAM_NAMES"),
+    ({"awayTeam": {"id": "provider:zenit", "name": "unmapped synthetic"}},
+     "IDENTITY_TEAM_NAMES"),
 ])
 def test_team_route_refuses_bad_target_without_disclosing_payload(changes, category):
     with pytest.raises(OpenFootObservationRefused) as exc:
@@ -535,6 +542,21 @@ def test_team_route_refuses_bad_target_without_disclosing_payload(changes, categ
             _team_blob(_openfoot_row() | changes), _anchor(), OBSERVED,
         )
     assert exc.value.category == category
+
+
+def test_team_route_never_admits_ambiguous_replacement_ids():
+    row = _openfoot_row()
+    body = _team_blob(row | {"id": "synthetic-one"}, row | {"id": "synthetic-two"})
+    with pytest.raises(OpenFootObservationRefused) as exc:
+        parse_openfoot_team_score_observation(body, _anchor(), OBSERVED)
+    assert exc.value.category == "IDENTITY_ID_AMBIGUOUS"
+
+
+def test_strict_route_keeps_original_identity_category():
+    row = _openfoot_row() | {"kickoffAt": "2026-11-22T11:00:00Z"}
+    with pytest.raises(OpenFootObservationRefused) as exc:
+        parse_openfoot_score_observation(_openfoot_blob(row), _anchor(), OBSERVED)
+    assert exc.value.category == "IDENTITY"
 
 
 @pytest.mark.parametrize("changes", [

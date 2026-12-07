@@ -114,3 +114,20 @@ a candidate recovery, not proof that the provider serves past fixtures.
 ## Current recovery after repeated date-filter refusal (2026-12-04)
 
 Protected run [47355744832](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/47355744832) after #401 release again refused at PRELIMINARY_NO_ELIGIBLE_OPENFOOT_COUNT; SELECT-only verified no aggregates. Stop unchanged date/range queries. The previously successful [free Starter team-filter study 41632612945](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/41632612945) retrieved 240 unique current-season fixtures across 16 club pages. Use this documented route for preliminary evaluation only: one explicit RPL 2026/27 home-club filter per eligible frozen A5 slot, max 30 rows, no paid pagination, explicit Starter tier, reject restricted scope/unavailable flags, mixed seasons, invalid club membership and duplicate IDs. Select the exact immutable original source ID; require the unchanged target UTC, directed team IDs, status, score and independent MatchTV agreement and protected receipt. Non-target outcomes are ignored. Strict/manual routes retain the original one-match date-and-team query. This is a new bounded recovery based on prior observed coverage, not proof of current data availability or final clearance. No new access, storage schema, publication or holdout use.
+
+## Live club-route refusal and targeted recovery (2026-12-07)
+
+#403 passed all exact-head and exact-main checks, was promoted without rebuild,
+and release integrity [47772665307](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/47772665307) succeeded. The authorized club-filter run
+[47772741257](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/47772741257) refused at `PRELIMINARY_NO_ELIGIBLE_OPENFOOT_IDENTITY`, not COUNT. Independent SELECT-only verification: original eight captures, eight proofs and eight shadows unchanged; zero preliminary rows. Five private M4 tables retain FORCE RLS and no client grants. This does not identify which identity field failed or prove a provider ID migration.
+
+The next recovery separates absent original ID, one or multiple same-slot
+ID candidates (exact UTC and directed provider team IDs), changed kickoff,
+and team-ID/name failures. These are fixed aggregate refusal categories;
+no row, match identifier, score, included count or candidate ID is exported.
+A same-slot candidate is **not** a verified replacement and remains refused.
+Strict/manual route behavior and all eligible score, MatchTV, signed digest,
+private storage and holdout checks stay unchanged. No repeated date/range
+queries or speculative provider-ID replacement. Use the actual diagnostic
+before deciding on a separately reviewed recovery or an eligible alternative
+source pair.
