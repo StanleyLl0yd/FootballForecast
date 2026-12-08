@@ -329,6 +329,7 @@ def synthetic_readonly_run(monkeypatch):
     driver = MagicMock()
     connection = driver.connect.return_value.__enter__.return_value
     cursor = connection.cursor.return_value.__enter__.return_value
+    cursor.fetchone.return_value = (False,)
     cursor.fetchall.return_value = rows
     monkeypatch.setitem(sys.modules, "psycopg", driver)
     opener = MagicMock()
@@ -560,9 +561,30 @@ def test_preliminary_protected_computation_uses_only_eligible_verified_pairs(
     assert len(requests) == len(tokens) == 4
     assert "mean_log_loss" not in output.out
     assert "preliminary_scored" not in output.out
-    assert "home_win" in cursor.execute.call_args_list[1].args[0]
+    assert "home_win" in cursor.execute.call_args_list[2].args[0]
     assert "default_transaction_read_only=on" in driver.connect.call_args.kwargs["options"]
     connection.rollback.assert_called_once_with()
+
+
+@pytest.mark.parametrize("mode", ["M4_PRELIMINARY_METRICS_READONLY",
+                                  "M4_PRELIMINARY_METRICS_STORE"])
+def test_completed_preliminary_cohort_refuses_before_forecast_read_or_network(
+    synthetic_readonly_run, monkeypatch, capsys, mode,
+):
+    module, _, _, cursor, requests, tokens, _, _ = synthetic_readonly_run
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", mode)
+    cursor.fetchone.return_value = (True,)
+    store = MagicMock()
+    monkeypatch.setattr(module, "store_summary", store)
+    with pytest.raises(DataError):
+        module.main()
+    assert cursor.execute.call_count == 2
+    assert "where cohort='RPL_2026_27_R15'" in cursor.execute.call_args_list[1].args[0]
+    cursor.fetchall.assert_not_called()
+    assert not requests and not tokens
+    store.assert_not_called()
+    output = capsys.readouterr()
+    assert output.out == output.err == ""
 
 
 def test_preliminary_candidate_not_exposed_in_workflow():

@@ -16,7 +16,7 @@ class PreliminaryStorageRefused(DataError):
     """Fixed transaction phase only; never raw SQL, error detail or values."""
 
     def __init__(self, phase):
-        if phase not in ("TRANSACTION", "INSERT", "READBACK", "COMMIT"):
+        if phase not in ("TRANSACTION", "COHORT", "INSERT", "READBACK", "COMMIT"):
             raise ValueError("invalid private storage phase")
         self.phase = phase
         super().__init__("M4 preliminary aggregate storage refused")
@@ -34,6 +34,16 @@ def _identity(run, attempt, sha):
     ):
         _deny()
     return int(run), int(attempt), sha
+
+
+def require_unstored_cohort(cursor):
+    """Refuse ordinary R15 replay; no private result values are read."""
+    cursor.execute(
+        """select exists (select 1 from ff_private.ff_m4_preliminary_metrics
+                          where cohort='RPL_2026_27_R15')"""
+    )
+    if cursor.fetchone() != (False,):
+        _deny()
 
 
 def store_summary(connection, summary, run, attempt, sha):
@@ -81,7 +91,11 @@ def store_summary(connection, summary, run, attempt, sha):
     phase = "TRANSACTION"
     try:
         with connection as conn, conn.cursor(binary=True) as cur:
-            cur.execute("set transaction read write")
+            cur.execute("set transaction isolation level read committed read write")
+            phase = "COHORT"
+            # Serialize aggregate writers and take a fresh snapshot after the lock.
+            cur.execute("lock table ff_private.ff_m4_preliminary_metrics in share row exclusive mode")
+            require_unstored_cohort(cur)
             phase = "INSERT"
             cur.execute(
                 """insert into ff_private.ff_m4_preliminary_metrics (
