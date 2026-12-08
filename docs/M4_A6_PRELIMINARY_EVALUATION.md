@@ -203,3 +203,26 @@ authorization, RLS and grants remain unchanged. The guard applies to this
 worker, not arbitrary privileged SQL; a genuinely corrected result requires
 a separately reviewed correction/revision path. Strict/manual read-only
 evidence review remains distinct. No live R15 retry is needed for testing.
+
+## Recurring preliminary cohorts (2026-12-08, implementation under review)
+
+The preliminary reader, bounded source parsers, signed digest verifier, reducer
+and aggregate writer share an exact reviewed round identity. The R15 crosswalk,
+six/two partition, adverse exclusions, four-score storage ceiling and ordinary
+replay refusal remain unchanged. For later rounds the actual immutable
+FORECAST/ABSTAIN counts determine coverage and paired denominators. A reviewed
+MatchTV crosswalk and an explicit adverse-result exclusion list are required;
+an absent list is not equivalent to a reviewed empty list. All anchors must
+already be post-match. Strict/manual routes remain R15 only.
+
+Migration 0019 is a candidate for the existing private table: one ordinary
+aggregate per cohort, unchanged R15 count constraints, bounded later-round
+counts, same immutable clock, RLS and client denial. It must not be applied to
+production before reviewed release and an eligible future cohort. No R17
+recovery or R18 admission is authorized by this change. The future crosswalk
+and exclusion registries are empty; workflow dispatch still offers only R15.
+No new source routes, probabilities in logs, permission grants, final A6
+settlement, model change or holdout use. Synthetic shifted fixtures in CI are
+not factual R18 observations. Activate a real future cohort only after
+confirmed exact calendar, directed identities, immutable pre-kickoff capture
+and post-match review of known exclusions.

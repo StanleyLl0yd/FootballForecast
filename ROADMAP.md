@@ -42,7 +42,9 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   without adding unnecessary web privileges. The owner prospective screen
   shows the dated verified R15 storage outcome separately from the historical
   A5 snapshot; numeric metrics remain in the private database. Track
-  corrections and exclusions.
+  corrections and exclusions. Recurring evaluation implementation is under review:
+  reviewed round identities, actual coverage, independent aggregate cohorts and
+  explicit adverse-result exclusions. No new round is admitted until verified.
 - [ ] Complete remaining strict A6, A7 and A8 requirements when executable.
   #333 and #393/#394 are separate final verification work, not prerequisites
   for the preliminary or independent prospective pipeline.

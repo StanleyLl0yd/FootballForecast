@@ -6,6 +6,12 @@ on:
         description: 'M4_RESULT_READONLY, M4_RESULT_MANUAL_REVIEW_READONLY or M4_PRELIMINARY_METRICS_STORE'
         required: true
         type: string
+      round:
+        description: 'Reviewed preliminary cohort (other modes remain R15)'
+        required: true
+        type: choice
+        default: '15'
+        options: ['15']
   issue_comment:
     types: [created]
 permissions: {contents: read}
@@ -51,6 +57,7 @@ jobs:
         shell: bash
         env:
           M4_RESULT_READONLY_GATE: 'true'
+          M4_PRELIMINARY_ROUND: ${{ (github.event_name == 'workflow_dispatch' && inputs.round) || '15' }}
           M4_RESULT_READONLY_MODE: ${{ (inputs.confirmation == 'M4_PRELIMINARY_METRICS_STORE' || github.event.comment.body == '/m4-preliminary-metrics-store') && 'M4_PRELIMINARY_METRICS_STORE' || (inputs.confirmation == 'M4_RESULT_MANUAL_REVIEW_READONLY' || github.event.comment.body == '/m4-result-manual-review-readonly') && 'M4_RESULT_MANUAL_REVIEW_READONLY' || 'M4_RESULT_READONLY' }}
           M4_MANUAL_REVIEW_JSON: ${{ (inputs.confirmation == 'M4_RESULT_MANUAL_REVIEW_READONLY' || github.event.comment.body == '/m4-result-manual-review-readonly') && secrets.M4_MANUAL_REVIEW_JSON || '' }}
           OPENFOOT_API_KEY: ${{ secrets.OPENFOOT_API_KEY }}
