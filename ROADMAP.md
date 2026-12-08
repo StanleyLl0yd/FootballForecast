@@ -79,6 +79,16 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   and model comparison are not published. One identical SELECT-only retrieval
   retry after response parsing failed. Frozen champion and holdout unchanged.
 
+- [x] Execute the fixed outcome-only Elo–Davidson 1X2 challenger study
+  ([pre-registration #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7513900109);
+  [SELECT-only query](research/sql/p1_development_elo_davidson_observation.sql)).
+  Completed 2026-12-08; five-fold champion reproduction, 1197 paired
+  validation fixtures, known-team subset and probability checks passed.
+  One initial SQL alias syntax refusal corrected without changing the model.
+  Private numeric results and model comparison are not published. No
+  validation-season rating updates, tuning, holdout/prospective access,
+  model promotion or scoreline/xG claim.
+
 Use a frozen champion and incremental challengers: Poisson, Dixon–Coles,
 Elo/dynamic strength, time decay, then feature-based models where warranted.
 Compare on common eligible chronological cohorts with Log Loss, Brier, RPS,
