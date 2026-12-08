@@ -1,0 +1,72 @@
+name: Football Charts current-season trial
+on:
+  push:
+    branches: [research/football-charts-rpl-current-probe]
+    paths: ['.github/workflows/football-charts-current-season-probe.yml']
+permissions: {}
+jobs:
+  current-season:
+    if: github.repository == 'StanleyLl0yd/FootballForecast' && github.actor == 'StanleyLl0yd'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Observe one documented free current-season results endpoint
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, ssl, urllib.request, urllib.error
+          from datetime import datetime, timezone
+          from hashlib import sha256
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  raise urllib.error.URLError("redirect refused")
+          url = "https://api.football-charts.com/api/v1/leagues/russia/results/?season=2026-2027"
+          opener = urllib.request.build_opener(NoRedirect(), urllib.request.HTTPSHandler(context=ssl.create_default_context()))
+          try:
+              with opener.open(urllib.request.Request(url, headers={"Accept":"application/json","User-Agent":"FootballForecast-Private-Source-Trial/1"}), timeout=15) as response:
+                  if response.status != 200 or response.headers.get_content_type() != "application/json":
+                      raise ValueError("unexpected response")
+                  raw = response.read(1000001)
+              if not 2 <= len(raw) <= 1000000:
+                  raise ValueError("response bound")
+              obj = json.loads(raw)
+              if not isinstance(obj, dict):
+                  print("FC_TRIAL=UNRECOGNIZED_ENVELOPE")
+                  raise SystemExit(0)
+              season = obj.get("season")
+              league = obj.get("league")
+              if season != "2026-2027" or league != "russia":
+                  print("FC_TRIAL=UNVERIFIED_SCOPE")
+                  raise SystemExit(0)
+              rows = obj.get("results", obj.get("matches", obj.get("data")))
+              if not isinstance(rows, list) or not 1 <= len(rows) <= 240 or not all(isinstance(row, dict) for row in rows):
+                  print("FC_TRIAL=UNRECOGNIZED_ROWS")
+                  raise SystemExit(0)
+              # Do not publish rows, scores, third-party probabilities or IDs.
+              # Explicit UTC dates only; never inspect a historical season.
+              stamps = []
+              for row in rows:
+                  stamp = row.get("kickoff_utc")
+                  if not isinstance(stamp, str):
+                      continue
+                  try:
+                      dt = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+                  except ValueError:
+                      continue
+                  if dt.utcoffset() != timezone.utc.utcoffset(dt):
+                      continue
+                  if not datetime(2026,7,1,tzinfo=timezone.utc) <= dt < datetime(2027,7,1,tzinfo=timezone.utc):
+                      print("FC_TRIAL=OUT_OF_SCOPE")
+                      raise SystemExit(0)
+                  stamps.append(dt)
+              print("FC_TRIAL=OBSERVED_CURRENT_SEASON")
+              print("FC_ROWS="+str(len(rows)))
+              print("FC_EXPLICIT_UTC="+str(len(stamps)))
+              print("FC_UNIQUE_ROW_BYTES="+str(len({sha256(json.dumps(row,sort_keys=True,separators=(",",":")).encode()).hexdigest() for row in rows})))
+              print("FC_SOURCE_CREDIT=Data by football-charts.com")
+              print("FC_NO_IMPORT_NO_TRAINING_NO_PUBLICATION=true")
+          except urllib.error.HTTPError as error:
+              print("FC_TRIAL=HTTP_"+str(error.code))
+          except (urllib.error.URLError, TimeoutError, ValueError, OSError):
+              print("FC_TRIAL=UNAVAILABLE_OR_INVALID")
+          PY
