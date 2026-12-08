@@ -9,6 +9,12 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 
 - [x] Real frozen private Poisson model, immutable A5 pre-match cohort:
   eight fixtures, six forecasts and two abstentions.
+- [ ] Restore an eligible current-season catalog refresh when source and
+  redistribution boundaries allow it. Live 2026-12-08 public SELECT confirmed
+  catalog staleness (33 overdue scheduled, no future scheduled). Report the
+  actual last row modification and overdue status to users; never equate
+  missing catalog rows with missing football matches. Keep private M4
+  acquisition and public catalog eligibility separate.
 - [x] Preliminary provider-agreement evaluation and protected aggregate
   storage code integrated (#395–397). Keep known adverse/unresolved
   cases excluded; separate from formal A6 settlement.

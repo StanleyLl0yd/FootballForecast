@@ -76,3 +76,35 @@ export async function readOverdueScheduledFixtures(
     return {state:'unavailable',fixtures:[]};
   }
 }
+
+export type LatestCatalogUpdate =
+  | {state:'ready'; updatedAt:string|null}
+  | {state:'not_configured'|'unavailable'; updatedAt:null};
+
+// A row modification timestamp is not a successful source synchronization.
+export async function readLatestCatalogUpdate(
+  fetchImpl:typeof fetch=fetch,
+  env:Record<string,string|undefined>=process.env,
+  nowMs:number=Date.now()
+):Promise<LatestCatalogUpdate>{
+  if(!env.NEXT_PUBLIC_SUPABASE_URL||!env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY)
+    return {state:'not_configured',updatedAt:null};
+  if(!Number.isFinite(nowMs)||nowMs<=0)
+    return {state:'unavailable',updatedAt:null};
+  try{
+    const client=createAnonymousReadClient(fetchImpl,env);
+    const {data,error}=await client.from('ff_matches')
+      .select('updated_at')
+      .gte('kickoff_at','2026-07-01T00:00:00Z')
+      .order('updated_at',{ascending:false}).limit(1);
+    if(error||!Array.isArray(data)||data.length>1)
+      throw Error('Invalid public catalog update response');
+    if(!data.length)return {state:'ready',updatedAt:null};
+    const updatedAt=data[0].updated_at;
+    if(!explicitTimestamp(updatedAt)||Date.parse(updatedAt)>nowMs)
+      throw Error('Invalid catalog update timestamp');
+    return {state:'ready',updatedAt};
+  }catch{
+    return {state:'unavailable',updatedAt:null};
+  }
+}

@@ -88,6 +88,18 @@ sealed results, rather than calling a reference-only adapter trainable.
 
 The strictly local, fail-closed [multi-source empirical accuracy protocol](M0_SOURCE_ACCURACY_PROTOCOL.md) implements field-specific matched official-reference comparisons, Wilson uncertainty and independent-upstream warnings. It was a historical M0 research-only protocol; it did not activate ingestion, whereas the protected M1 source pipeline is now operational.
 
+### Current public catalog limitation (verified 2026-12-08)
+
+A live SELECT-only check restricted to current-season public matches found 136
+2026/27 records: 103 finished, 33 overdue scheduled, zero future scheduled.
+Latest saved match modification: 2026-11-01 20:56:53 UTC. This is a stale
+catalog, not evidence that subsequent RPL matches did not take place.
+The dashboard now reports the latest available row modification (not a
+source synchronization receipt) and overdue scheduled count; the match list
+labels its stored results and bounded diagnostic. The public catalog is
+separate from protected M4 captures and preliminary aggregates. No new
+source route, redistribution grant, public forecast or holdout use is implied.
+
 ### Accepted M1 operations (last source snapshot verified 2026-11-01)
 
 M0 and [M1 #124](https://github.com/StanleyLl0yd/FootballForecast/issues/124) are **ACCEPTED** (M1 owner signoff 2026-11-02); **M2 was opened for bounded research under [#182](https://github.com/StanleyLl0yd/FootballForecast/issues/182) and is now accepted with a first fixed Poisson private research evaluation; no authorized production model, calibration deployment or public forecast publication exists.** Protected Footbolno data ingestion has published **616 canonical RPL matches (583 finished, 33 scheduled)**, with **4 immutable full source snapshots / 2880 private match records**, 2 compact source-byte observations, and 7 audited current-match transitions as of 2026-11-01 20:56 UTC. Four results from 2026-11-01 were safely imported from one complete licensed snapshot with 720 quality-gated records; sealed 2025/26 holdout did not change. There are still **zero published forecasts and zero trained models**. The fail-closed gate remains active for any future source drift; do not substitute editorial scores manually. See [M1 #124](https://github.com/StanleyLl0yd/FootballForecast/issues/124) and [resolved freshness #168](https://github.com/StanleyLl0yd/FootballForecast/issues/168).
