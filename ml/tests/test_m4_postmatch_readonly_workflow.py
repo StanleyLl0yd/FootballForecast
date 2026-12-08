@@ -126,7 +126,8 @@ def test_owner_private_workflow_has_fixed_permissions_environment_and_no_writes(
     assert "807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa" in workflow
     assert "default_transaction_read_only=on" in script
     assert "REPEATABLE READ READ ONLY" in script
-    assert "c.fixture_key like 'rpl-2026-27-r15-%'" in script
+    assert "c.fixture_key like %s" in script
+    assert 'f"rpl-2026-27-r{round_number}-%"' in script
     assert "where c.competition='RPL' and c.season='2026/27'" in script
     assert "databaseWrite" in script
     assert "publisherAuthenticityAttested" in script
@@ -216,7 +217,7 @@ def test_result_fetch_cannot_follow_external_redirect():
     assert "MATCHTV_URL" in source
     assert "MATCHTV_PATHS" not in source
     assert '"https://matchtv.ru" + matchtv_path' not in source
-    assert "set(MATCHTV_MATCH_IDS)" in source
+    assert "set(ids)" in source
     assert "parse_matchtv_result_candidate(" in source
     assert "verify_unattested_postmatch_score_digests(" in source
     assert "verify_postmatch_digest_clock(" not in source
@@ -276,23 +277,49 @@ def test_manual_coverage_never_counts_abstain_as_forecast():
         module._manual_review_counts(anchors, kinds, {"not-a-fixture": reviews["0"]})
 
 @pytest.fixture
-def synthetic_readonly_run(monkeypatch):
+def synthetic_readonly_run(monkeypatch, request):
     """Actual worker, with only external I/O replaced by synthetic fixtures."""
     env = _owner_env(monkeypatch)
     monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://synthetic.invalid/oidc")
     monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "synthetic-only")
     monkeypatch.delenv("M4_MANUAL_REVIEW_JSON", raising=False)
     module = _load()
+    monkeypatch.delenv("M4_PRELIMINARY_ROUND", raising=False)
+    round_number = getattr(request, "param", 15)
+    directed, days = DIRECTED, MATCHTV_DAYS
+    forecast_count = 6
+    if round_number == 18:
+        from football_forecast.evaluation import m4_postmatch_sources
+        from football_forecast.research import m4_rpl_rounds
+        from football_forecast.research.m4_future_rpl_independent import matchtv_round_days
+
+        # Synthetic shifted dates, never an actual R18 calendar or results.
+        shifted = tuple(
+            ((datetime.fromisoformat(slot.replace("Z", "+00:00")) + timedelta(days=11))
+             .strftime("%Y-%m-%dT%H:%M:%SZ"), home, away)
+            for slot, (home, away) in DIRECTED.items()
+        )
+        monkeypatch.setitem(m4_rpl_rounds._ROUNDS, 18, shifted)
+        directed = m4_rpl_rounds.round_directed(18)
+        ids = {
+            "rpl-2026-27-r18-" +
+            datetime.fromisoformat(slot.replace("Z", "+00:00")).strftime("%Y%m%d-%H%M"):
+            str(900001 + i) for i, slot in enumerate(directed)
+        }
+        monkeypatch.setitem(m4_postmatch_sources._FUTURE_MATCHTV_IDS, 18, ids)
+        monkeypatch.setitem(module._REVIEWED_PRELIMINARY_EXCLUSIONS, 18, (next(iter(ids)),))
+        days = matchtv_round_days(18)
+        forecast_count = 5
     now = datetime.now(UTC).replace(microsecond=0)
     provider_names = MATCHTV_NAMES | {"dynamo_moscow": "Динамо Москва"}
     rows, responses, scores = [], {}, {}
-    for i, (slot, (home, away)) in enumerate(sorted(DIRECTED.items())):
+    for i, (slot, (home, away)) in enumerate(sorted(directed.items())):
         kickoff = datetime.fromisoformat(slot.replace("Z", "+00:00"))
-        key = "rpl-2026-27-r15-" + kickoff.strftime("%Y%m%d-%H%M")
-        source_id = "synthetic:round15." + str(i)
+        key = f"rpl-2026-27-r{round_number}-" + kickoff.strftime("%Y%m%d-%H%M")
+        source_id = f"synthetic:round{round_number}." + str(i)
         home_id, away_id = "synthetic:" + home, "synthetic:" + away
         committed = kickoff - timedelta(hours=2)
-        kind = "FORECAST" if i < 6 else "ABSTAIN"
+        kind = "FORECAST" if i < forecast_count else "ABSTAIN"
         rows.append((
             key, kickoff, home, away, source_id, home_id, away_id,
             committed, committed, kind, "PRIVATE_SHADOW_UNAPPROVED",
@@ -312,17 +339,17 @@ def synthetic_readonly_run(monkeypatch):
             match["resultKind"] = "played"
         responses[home_id] = match
 
-    calendar = ["<h3>Тур 15</h3>"]
-    for marker, day in MATCHTV_DAYS:
+    calendar = [f"<h3>Тур {round_number}</h3>"]
+    for marker, day in days:
         calendar.append("<h4>" + marker + "</h4>")
-        for slot, (home, away) in sorted(DIRECTED.items()):
+        for slot, (home, away) in sorted(directed.items()):
             if slot.startswith(day):
                 h, a = scores[slot]
                 calendar.append(
                     f"<a>{MATCHTV_NAMES[home]} {h} {MATCHTV_NAMES[away]} {a}</a>"
                 )
     calendar_body = (
-        "<html><body>" + "".join(calendar) + "<h3>Тур 16</h3>"
+        "<html><body>" + "".join(calendar) + f"<h3>Тур {round_number + 1}</h3>"
         + "x" * 2048 + "</body></html>"
     ).encode()
 
@@ -501,6 +528,7 @@ def test_actual_readonly_main_aggregate_and_privacy(
         "set transaction isolation level REPEATABLE READ READ ONLY"
     )
     assert cursor.execute.call_args_list[1].args[0].lstrip().startswith("select ")
+    assert cursor.execute.call_args_list[1].args[1] == ("rpl-2026-27-r15-%",)
     connection.rollback.assert_called_once_with()
 
 
@@ -537,8 +565,8 @@ def test_preliminary_protected_computation_uses_only_eligible_verified_pairs(
     summaries = []
     actual = module.summarize_provider_agreement
 
-    def capture(*args):
-        summary = actual(*args)
+    def capture(*args, **kwargs):
+        summary = actual(*args, **kwargs)
         summaries.append(summary)
         return summary
 
@@ -579,7 +607,8 @@ def test_completed_preliminary_cohort_refuses_before_forecast_read_or_network(
     with pytest.raises(DataError):
         module.main()
     assert cursor.execute.call_count == 2
-    assert "where cohort='RPL_2026_27_R15'" in cursor.execute.call_args_list[1].args[0]
+    assert "where cohort=%s" in cursor.execute.call_args_list[1].args[0]
+    assert cursor.execute.call_args_list[1].args[1] == ("RPL_2026_27_R15",)
     cursor.fetchall.assert_not_called()
     assert not requests and not tokens
     store.assert_not_called()
@@ -654,3 +683,80 @@ def test_preliminary_team_refuses_with_fixed_category_and_no_write(
     assert module.STAGE == "PRELIMINARY_NO_ELIGIBLE_OPENFOOT_" + category
     assert len(requests) == request_count and not tokens
     store.assert_not_called()
+
+
+@pytest.mark.parametrize("synthetic_readonly_run", [18], indirect=True)
+def test_future_round_worker_uses_actual_coverage_and_no_r15_data(
+    synthetic_readonly_run, monkeypatch, capsys,
+):
+    module, _, _, cursor, requests, tokens, _, _ = synthetic_readonly_run
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.STORE_MODE)
+    monkeypatch.setenv("M4_PRELIMINARY_ROUND", "18")
+    cursor.fetchall.return_value = [
+        (*row, row[0], None, "b" * 64,
+         .5 if row[9] == "FORECAST" else None,
+         .3 if row[9] == "FORECAST" else None,
+         .2 if row[9] == "FORECAST" else None,
+         None if row[9] == "FORECAST" else "INPUT_UNVERIFIED",
+         row[7] - timedelta(minutes=1))
+        for row in cursor.fetchall.return_value
+    ]
+    from football_forecast.evaluation.m4_preliminary_metrics_store import store_receipt
+
+    saved = []
+
+    def store(_connection, summary, run, attempt, sha):
+        saved.append(summary)
+        return store_receipt(run, attempt, sha)
+
+    monkeypatch.setattr(module, "store_summary", store)
+    module.main()
+    assert len(saved) == 1
+    summary = saved[0]
+    assert (summary.round_number, summary.tracked_fixtures, summary.forecasts,
+            summary.abstentions, summary.preliminary_scored, summary.excluded_forecasts
+            ) == (18, 8, 5, 3, 4, 1)
+    assert summary.forecast_coverage == 5 / 8
+    assert summary.evaluated_forecast_fraction == 4 / 5
+    assert len(requests) == len(tokens) == 8
+    assert cursor.execute.call_args_list[1].args[1] == ("RPL_2026_27_R18",)
+    assert cursor.execute.call_args_list[2].args[1] == ("rpl-2026-27-r18-%",)
+    assert loads(capsys.readouterr().out) == store_receipt("44512345678", "1", "a" * 40)
+
+
+@pytest.mark.parametrize("round_value", ["17", "18", "019", "31", "15 OR 1=1", ""])
+def test_unreviewed_round_refuses_before_private_io(monkeypatch, round_value):
+    _owner_env(monkeypatch)
+    module = _load()
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.STORE_MODE)
+    monkeypatch.setenv("M4_PRELIMINARY_ROUND", round_value)
+    read = MagicMock()
+    monkeypatch.setattr(module, "_read_immutable_a5", read)
+    with pytest.raises(DataError):
+        module.main()
+    read.assert_not_called()
+
+
+@pytest.mark.parametrize("synthetic_readonly_run", [18], indirect=True)
+def test_future_round_without_explicit_exclusion_review_refuses_before_read(
+    synthetic_readonly_run, monkeypatch,
+):
+    module, _, _, cursor, requests, tokens, _, _ = synthetic_readonly_run
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.STORE_MODE)
+    monkeypatch.setenv("M4_PRELIMINARY_ROUND", "18")
+    monkeypatch.delitem(module._REVIEWED_PRELIMINARY_EXCLUSIONS, 18)
+    with pytest.raises(DataError):
+        module.main()
+    cursor.execute.assert_not_called()
+    assert not requests and not tokens
+
+
+@pytest.mark.parametrize("synthetic_readonly_run", [18], indirect=True)
+def test_future_round_never_enters_strict_legacy_path(synthetic_readonly_run, monkeypatch):
+    module, _, _, cursor, requests, tokens, _, _ = synthetic_readonly_run
+    monkeypatch.setenv("M4_RESULT_READONLY_MODE", module.MANUAL_MODE)
+    monkeypatch.setenv("M4_PRELIMINARY_ROUND", "18")
+    with pytest.raises(DataError):
+        module.main()
+    cursor.execute.assert_not_called()
+    assert not requests and not tokens

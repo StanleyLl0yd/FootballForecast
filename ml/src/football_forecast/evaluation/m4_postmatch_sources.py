@@ -65,9 +65,14 @@ def postmatch_round_ids(round_number: int):
         datetime.fromisoformat(slot.replace("Z", "+00:00")).strftime("%Y%m%d-%H%M")
         for slot in directed
     }
-    if (set(ids) != expected or len(set(ids.values())) != 8
+    if (type(ids) is not dict or set(ids) != expected
             or any(type(value) is not str or re.fullmatch(r"[0-9]{1,20}", value) is None
-                   for value in ids.values())):
+                   for value in ids.values())
+            or len(set(ids.values())) != 8):
+        _deny()
+    if any(set(ids.values()).intersection(other.values())
+           for number, other in {15: MATCHTV_MATCH_IDS, **_FUTURE_MATCHTV_IDS}.items()
+           if number != round_number):
         _deny()
     return MappingProxyType(dict(ids))
 
