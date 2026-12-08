@@ -94,7 +94,9 @@ def store_summary(connection, summary, run, attempt, sha):
             cur.execute("set transaction isolation level read committed read write")
             phase = "COHORT"
             # Serialize aggregate writers and take a fresh snapshot after the lock.
-            cur.execute("lock table ff_private.ff_m4_preliminary_metrics in share row exclusive mode")
+            cur.execute(
+                "lock table ff_private.ff_m4_preliminary_metrics in share row exclusive mode"
+            )
             require_unstored_cohort(cur)
             phase = "INSERT"
             cur.execute(
