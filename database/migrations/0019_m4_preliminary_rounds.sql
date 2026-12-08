@@ -5,7 +5,7 @@ alter table ff_private.ff_m4_preliminary_metrics
   drop constraint ff_m4_preliminary_metrics_forecasts_check,
   drop constraint ff_m4_preliminary_metrics_abstentions_check,
   drop constraint ff_m4_preliminary_metrics_preliminary_scored_check,
-  drop constraint ff_m4_preliminary_metrics_excluded_forecasts_check,
+  drop constraint ff_m4_preliminary_metrics_check,
   add constraint ff_m4_preliminary_round_counts check (
     (cohort='RPL_2026_27_R15' and forecasts=6 and abstentions=2
       and preliminary_scored between 1 and 4)
