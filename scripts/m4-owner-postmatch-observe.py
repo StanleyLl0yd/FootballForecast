@@ -9,6 +9,7 @@ attestation or result settlement. Only the separately authorized aggregate
 mode may append one private metrics row. No individual data in logs/artifacts.
 """
 import os
+import re
 import ssl
 import sys
 from datetime import UTC, datetime, timedelta
@@ -28,13 +29,14 @@ from football_forecast.evaluation.m4_manual_result_review import (
     parse_manual_review_batch,
 )
 from football_forecast.evaluation.m4_postmatch_sources import (
-    MATCHTV_MATCH_IDS,
+    _verify_anchor,
     OPENFOOT_REFUSAL_CATEGORIES,
     A5PostmatchAnchor,
     OpenFootObservationRefused,
     parse_matchtv_result_candidate,
     parse_openfoot_score_observation,
     parse_openfoot_team_score_observation,
+    postmatch_round_ids,
 )
 from football_forecast.evaluation.m4_preliminary_metrics_store import (
     STORE_MODE,
@@ -70,6 +72,7 @@ STAGE = "OWNER_GATE"
 READONLY_MODE = "M4_RESULT_READONLY"
 MANUAL_MODE = "M4_RESULT_MANUAL_REVIEW_READONLY"
 PRELIMINARY_MODE = "M4_PRELIMINARY_METRICS_READONLY"
+_REVIEWED_PRELIMINARY_EXCLUSIONS: dict[int, tuple[str, ...]] = {}
 MAX_JSON = 150_000
 MAX_HTML = 8_000_000
 FROZEN_MODEL_SHA = "b3eeb4cf950c38507572c6c6b4e3db7f133cf7cc2ee0593b2d940c66394b0a0c"
@@ -114,6 +117,23 @@ def _gate():
         if not os.getenv(name):
             _deny()
     return key
+
+
+def _preliminary_context(mode):
+    raw = os.getenv("M4_PRELIMINARY_ROUND", "15")
+    if raw == "15":
+        return 15, tuple(sorted(PENDING_KDK_FIXTURES))
+    if (mode not in (PRELIMINARY_MODE, STORE_MODE)
+            or re.fullmatch(r"1[89]|2[0-9]|30", raw) is None):
+        _deny()
+    round_number = int(raw)
+    ids = postmatch_round_ids(round_number)
+    exclusions = _REVIEWED_PRELIMINARY_EXCLUSIONS.get(round_number)
+    if (type(exclusions) is not tuple or len(exclusions) > 8
+            or any(type(key) is not str or key not in ids for key in exclusions)
+            or len(set(exclusions)) != len(exclusions)):
+        _deny()
+    return round_number, exclusions
 
 
 def _manual_input():
@@ -164,7 +184,10 @@ def _connection():
     )
 
 
-def _read_immutable_a5(*, preliminary=False):
+def _read_immutable_a5(*, preliminary=False, round_number=15):
+    if not preliminary and round_number != 15:
+        _deny()
+    ids = postmatch_round_ids(round_number)
     # Only the separate preliminary mode reads probabilities.
     extra = (
         ",e.fixture_key,e.previous_entry_id,e.idempotency_sha256,"
@@ -175,7 +198,7 @@ def _read_immutable_a5(*, preliminary=False):
     with _connection() as conn, conn.cursor() as cur:
         cur.execute("set transaction isolation level REPEATABLE READ READ ONLY")
         if preliminary:
-            require_unstored_cohort(cur)
+            require_unstored_cohort(cur, round_number)
         cur.execute(
             """select c.fixture_key,c.kickoff_at,c.home_club_key,c.away_club_key,
                       p.source_match_id,p.home_provider_team_id,
@@ -190,8 +213,9 @@ def _read_immutable_a5(*, preliminary=False):
                join ff_private.ff_m4_shadow_entries e on e.capture_id=c.id
                join ff_private.ff_m4_candidate_models m on m.id=e.model_id
                where c.competition='RPL' and c.season='2026/27'
-                 and c.fixture_key like 'rpl-2026-27-r15-%'
-               order by c.kickoff_at,c.fixture_key"""
+                 and c.fixture_key like %s
+               order by c.kickoff_at,c.fixture_key""",
+            (f"rpl-2026-27-r{round_number}-%",),
         )
         rows = cur.fetchall()
         conn.rollback()
@@ -247,9 +271,9 @@ def _read_immutable_a5(*, preliminary=False):
                 prior=UNIFORM_1X2_BASELINE if kind == "FORECAST" else None,
                 abstention_reason=reason,
             ))
-    if set(seen_ids) != set(MATCHTV_MATCH_IDS):
+    if set(seen_ids) != set(ids):
         _deny()
-    if kinds.count("FORECAST") != 6 or kinds.count("ABSTAIN") != 2:
+    if round_number == 15 and (kinds.count("FORECAST"), kinds.count("ABSTAIN")) != (6, 2):
         _deny()
     if preliminary:
         return tuple(anchors), tuple(kinds), tuple(versions)
@@ -288,6 +312,7 @@ def main():
     mode = os.getenv("M4_RESULT_READONLY_MODE")
     manual_mode = mode == MANUAL_MODE
     preliminary_mode = mode in (PRELIMINARY_MODE, STORE_MODE)
+    round_number, known_exclusions = _preliminary_context(mode)
     manual_input = _manual_input()
     manual_reviews = {}
     STAGE = "IMMUTABLE_A5_READ"
@@ -295,11 +320,20 @@ def main():
     preliminary_pairs = []
     preliminary_refusals = set()
     if preliminary_mode:
-        anchors, kinds, versions = _read_immutable_a5(preliminary=True)
-        # Validate all original forecasts, including excluded slots, before I/O.
-        summarize_provider_agreement(
-            versions, (), tuple(sorted(PENDING_KDK_FIXTURES)), datetime.now(UTC),
+        anchors, kinds, versions = _read_immutable_a5(
+            preliminary=True, round_number=round_number,
         )
+        # Validate all original forecasts and identities before I/O.
+        inspected_at = datetime.now(UTC)
+        summarize_provider_agreement(
+            versions, (), known_exclusions, inspected_at, round_number=round_number,
+        )
+        for anchor in anchors:
+            _verify_anchor(anchor, inspected_at, round_number=round_number)
+        if not any(kind == "FORECAST" and anchor.fixture.fixture_key not in known_exclusions
+                   for anchor, kind in zip(anchors, kinds, strict=True)):
+            STAGE = "PRELIMINARY_NO_ELIGIBLE_PROVIDER_PAIRS"
+            _deny()
     else:
         anchors, kinds = _read_immutable_a5()
     opener = build_opener(_NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
@@ -313,7 +347,7 @@ def main():
     for ordinal, anchor in enumerate(anchors, 1):
         fixture = anchor.fixture
         if preliminary_mode and (
-            kinds[ordinal - 1] == "ABSTAIN" or fixture.fixture_key in PENDING_KDK_FIXTURES
+            kinds[ordinal - 1] == "ABSTAIN" or fixture.fixture_key in known_exclusions
         ):
             continue
         STAGE = "POSTMATCH_SOURCE_" + str(ordinal)
@@ -332,7 +366,7 @@ def main():
         try:
             if preliminary_mode:
                 primary = parse_openfoot_team_score_observation(
-                    primary_body, anchor, primary_observed,
+                    primary_body, anchor, primary_observed, round_number=round_number,
                 )
             else:
                 primary = parse_openfoot_score_observation(
@@ -361,7 +395,7 @@ def main():
         else:
             _deny()
         STAGE = "POSTMATCH_INDEPENDENT_" + str(ordinal)
-        # Only the current-season round-15 calendar. Individual MatchTV
+        # Only the reviewed current-season calendar. Individual MatchTV
         # detail pages embed the sealed 2025/26 H2H and MUST NOT be fetched.
         corroboration_body = _fetch(
             opener, MATCHTV_URL,
@@ -371,7 +405,7 @@ def main():
         corroboration_observed = datetime.now(UTC)
         try:
             corroboration = parse_matchtv_result_candidate(
-                corroboration_body, anchor, corroboration_observed,
+                corroboration_body, anchor, corroboration_observed, round_number=round_number,
             )
         except DataError:
             if preliminary_mode:
@@ -395,7 +429,7 @@ def main():
         evidence = verify_unattested_postmatch_score_digests(
             fixture, primary, corroboration, primary_body,
             corroboration_body, primary_token, corroboration_token,
-            jwks, github_env, compared_at,
+            jwks, github_env, compared_at, round_number=round_number,
         )
         if (not evidence.github_digest_time_attested
                 or evidence.publisher_authenticity_attested
@@ -439,8 +473,8 @@ def main():
     if preliminary_mode:
         STAGE = "PRELIMINARY_PRIVATE_COMPUTATION"
         summary = summarize_provider_agreement(
-            versions, tuple(preliminary_pairs), tuple(sorted(PENDING_KDK_FIXTURES)),
-            datetime.now(UTC),
+            versions, tuple(preliminary_pairs), known_exclusions,
+            datetime.now(UTC), round_number=round_number,
         )
         # Public repository: no metrics, count of included outcomes, per-fixture
         # labels or reversible metric digest in the receipt. This is a rehearsal

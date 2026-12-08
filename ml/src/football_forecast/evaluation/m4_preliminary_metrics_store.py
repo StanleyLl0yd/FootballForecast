@@ -5,6 +5,7 @@ from math import isfinite, log
 from pathlib import Path
 
 from football_forecast.data.contracts import DataError
+from football_forecast.evaluation.m4_postmatch_sources import postmatch_round_ids
 from football_forecast.evaluation.m4_preliminary_provider_evaluation import PreliminarySummary
 
 STORE_MODE = "M4_PRELIMINARY_METRICS_STORE"
@@ -36,13 +37,19 @@ def _identity(run, attempt, sha):
     return int(run), int(attempt), sha
 
 
-def require_unstored_cohort(cursor):
-    """Refuse ordinary R15 replay; no private result values are read."""
+def _cohort_key(round_number):
+    postmatch_round_ids(round_number)
+    return f"RPL_2026_27_R{round_number}"
+
+
+def require_unstored_cohort(cursor, round_number=15):
+    """Refuse ordinary completed-cohort replay without reading metric values."""
     cursor.execute(
         """select exists (select 1 from ff_private.ff_m4_preliminary_metrics
-                          where cohort='RPL_2026_27_R15')"""
+                          where cohort=%s)""", (_cohort_key(round_number),),
     )
-    if cursor.fetchone() != (False,):
+    row = cursor.fetchone()
+    if type(row) is not tuple or len(row) != 1 or row[0] is not False:
         _deny()
 
 
@@ -52,15 +59,21 @@ def store_summary(connection, summary, run, attempt, sha):
     if type(summary) is not PreliminarySummary:
         _deny()
     n = summary.preliminary_scored
+    forecasts, abstentions = summary.forecasts, summary.abstentions
+    cohort = _cohort_key(summary.round_number)
     if (
         summary.classification != CLASSIFICATION
         or any(type(x) is not int for x in (
             summary.tracked_fixtures, summary.forecasts, summary.abstentions,
             n, summary.excluded_forecasts,
         ))
-        or (summary.tracked_fixtures, summary.forecasts, summary.abstentions) != (8, 6, 2)
-        or not 1 <= n <= 4 or summary.excluded_forecasts != 6 - n
-        or summary.forecast_coverage != .75 or summary.evaluated_forecast_fraction != n / 6
+        or summary.tracked_fixtures != 8
+        or not 1 <= forecasts <= 8 or not 0 <= abstentions <= 7
+        or forecasts + abstentions != 8
+        or not 1 <= n <= forecasts or summary.excluded_forecasts != forecasts - n
+        or (summary.round_number == 15 and ((forecasts, abstentions) != (6, 2) or n > 4))
+        or summary.forecast_coverage != forecasts / 8
+        or summary.evaluated_forecast_fraction != n / forecasts
         or any(x is not False for x in (
             summary.played_final_attested, summary.kdk_clearance_attested,
             summary.provider_receipts_authenticated, summary.settlement_authorized,
@@ -82,7 +95,7 @@ def store_summary(connection, summary, run, attempt, sha):
         or not .222222221 <= metrics[5] <= .555555557
     ):
         _deny()
-    values = (*identity, n, 6 - n, *metrics)
+    values = (*identity, cohort, 8, forecasts, abstentions, n, forecasts - n, *metrics)
     # The caller supplies the existing TLS-pinned connection with read-only
     # default. Override for this transaction only, after all network checks.
     # Text float8 output can be rounded by server/session extra_float_digits=0.
@@ -97,17 +110,19 @@ def store_summary(connection, summary, run, attempt, sha):
             cur.execute(
                 "lock table ff_private.ff_m4_preliminary_metrics in share row exclusive mode"
             )
-            require_unstored_cohort(cur)
+            require_unstored_cohort(cur, summary.round_number)
             phase = "INSERT"
             cur.execute(
                 """insert into ff_private.ff_m4_preliminary_metrics (
-                     github_run_id,github_run_attempt,code_sha,preliminary_scored,excluded_forecasts,
+                     github_run_id,github_run_attempt,code_sha,cohort,
+                     tracked_fixtures,forecasts,abstentions,preliminary_scored,excluded_forecasts,
                      mean_log_loss,mean_brier,mean_rps,prior_log_loss,prior_brier,prior_rps
-                   ) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", values,
+                   ) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", values,
             )
             phase = "READBACK"
             cur.execute(
-                """select github_run_id,github_run_attempt,code_sha,
+                """select github_run_id,github_run_attempt,code_sha,cohort,
+                          tracked_fixtures,forecasts,abstentions,
                           preliminary_scored,excluded_forecasts,
                           mean_log_loss,mean_brier,mean_rps,prior_log_loss,prior_brier,prior_rps
                    from ff_private.ff_m4_preliminary_metrics
