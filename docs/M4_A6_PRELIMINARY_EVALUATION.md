@@ -190,3 +190,16 @@ storage outcome and keeps the 2026-11-24 A5 snapshot explicitly historical.
 It does not query the private database, disclose metric values or actual
 inclusion counts, grant privileges, execute workflows or imply live status.
 The existing private connection remains the retrieval path for numeric metrics.
+
+## Completed-cohort replay protection (2026-12-08)
+
+Ordinary R15 preliminary runs refuse when its private aggregate already exists,
+before reading immutable forecast probabilities or making provider/OIDC calls.
+The aggregate writer also serializes concurrent writers using a table lock
+and a fresh READ COMMITTED existence check in its existing write transaction.
+This prevents a repeated protected command or new run/attempt from appending
+another ordinary R15 aggregate. Existing schema, immutable history, owner
+authorization, RLS and grants remain unchanged. The guard applies to this
+worker, not arbitrary privileged SQL; a genuinely corrected result requires
+a separately reviewed correction/revision path. Strict/manual read-only
+evidence review remains distinct. No live R15 retry is needed for testing.

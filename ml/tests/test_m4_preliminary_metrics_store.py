@@ -29,6 +29,7 @@ def _connection():
     driver = MagicMock()
     conn = driver.__enter__.return_value
     cur = conn.cursor.return_value.__enter__.return_value
+    cur.fetchone.return_value = (False,)
     cur.fetchall.return_value = [VALUES]
     return driver, cur
 
@@ -37,13 +38,30 @@ def test_single_aggregate_transaction_and_readback():
     driver, cur = _connection()
     assert store_summary(driver, _summary(), *IDENTITY) == store_receipt(*IDENTITY)
     driver.__enter__.return_value.cursor.assert_called_once_with(binary=True)
-    assert cur.execute.call_count == 3
-    assert cur.execute.call_args_list[0].args == ("set transaction read write",)
-    assert cur.execute.call_args_list[1].args[1] == VALUES
-    assert cur.execute.call_args_list[2].args[1] == VALUES[:2]
+    assert cur.execute.call_count == 5
+    assert cur.execute.call_args_list[0].args == (
+        "set transaction isolation level read committed read write",
+    )
+    assert cur.execute.call_args_list[1].args[0] == (
+        "lock table ff_private.ff_m4_preliminary_metrics in share row exclusive mode"
+    )
+    assert "where cohort='RPL_2026_27_R15'" in cur.execute.call_args_list[2].args[0]
+    assert cur.execute.call_args_list[3].args[1] == VALUES
+    assert cur.execute.call_args_list[4].args[1] == VALUES[:2]
     assert all("ff_m4_preliminary_metrics" in x.args[0]
                for x in cur.execute.call_args_list[1:])
     assert driver.__exit__.call_args.args == (None, None, None)
+
+
+@pytest.mark.parametrize("existing", [(True,), None, ()])
+def test_existing_or_unknown_cohort_refuses_before_insert(existing):
+    driver, cur = _connection()
+    cur.fetchone.return_value = existing
+    with pytest.raises(PreliminaryStorageRefused) as exc:
+        store_summary(driver, _summary(), *IDENTITY)
+    assert exc.value.phase == "COHORT"
+    assert cur.execute.call_count == 3
+    assert driver.__exit__.call_args.args[0] is DataError
 
 
 def test_failed_readback_propagates_rollback():
@@ -56,12 +74,13 @@ def test_failed_readback_propagates_rollback():
 
 
 @pytest.mark.parametrize("phase,index", [
-    ("TRANSACTION", 0), ("INSERT", 1), ("READBACK", 2), ("COMMIT", 3),
+    ("TRANSACTION", 0), ("COHORT", 1), ("COHORT", 2),
+    ("INSERT", 3), ("READBACK", 4), ("COMMIT", 5),
 ])
 def test_storage_error_reports_only_fixed_phase(phase, index):
     driver, cur = _connection()
     error = RuntimeError("synthetic private SQL payload")
-    if index < 3:
+    if index < 5:
         cur.execute.side_effect = [None] * index + [error]
     else:
         driver.__exit__.side_effect = error
@@ -70,7 +89,7 @@ def test_storage_error_reports_only_fixed_phase(phase, index):
     assert exc.value.phase == phase
     assert str(exc.value) == "M4 preliminary aggregate storage refused"
     assert exc.value.__suppress_context__ is True
-    if index < 3:
+    if index < 5:
         assert driver.__exit__.call_args.args[0] is RuntimeError
 
 

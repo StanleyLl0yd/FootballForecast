@@ -1,11 +1,14 @@
 """Synthetic committed aggregate round-trip in the disposable PG17 CI service."""
 import os
+from concurrent.futures import ThreadPoolExecutor
 from math import log
+from threading import Barrier
 
 import psycopg
 
 from football_forecast.evaluation.m4_preliminary_metrics_store import (
     CLASSIFICATION,
+    PreliminaryStorageRefused,
     store_receipt,
     store_summary,
 )
@@ -47,9 +50,34 @@ def main():
     summary = PreliminarySummary(
         CLASSIFICATION, 8, 6, 2, 2, 4, .75, 2 / 6, *METRICS,
     )
-    # Exercise the actual production store, including the read-only default,
-    # transaction override, insert, exact readback and context-manager commit.
-    assert store_summary(connect(readonly=True), summary, *RUN) == store_receipt(*RUN)
+    # Competing real writers on an initially empty disposable table.
+    # Exactly one commits, even with different run IDs.
+    barrier = Barrier(2)
+    second_run = ("989876800", "1", "b" * 40)
+
+    def attempt(identity):
+        with connect(readonly=True) as conn:
+            barrier.wait(timeout=10)
+        try:
+            assert store_summary(connect(readonly=True), summary, *identity) == store_receipt(*identity)
+            return identity
+        except PreliminaryStorageRefused as exc:
+            assert exc.phase == "COHORT"
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(attempt, (RUN, second_run)))
+    winners = [identity for identity in results if identity is not None]
+    assert len(winners) == 1
+    winner = winners[0]
+    # A later attempt of the same or a different run also cannot append.
+    for identity in ((winner[0], "2", winner[2]), ("989876801", "1", "c" * 40)):
+        try:
+            store_summary(connect(readonly=True), summary, *identity)
+        except PreliminaryStorageRefused as exc:
+            assert exc.phase == "COHORT"
+        else:
+            raise AssertionError("duplicate cohort write accepted")
     with connect(readonly=True) as conn, conn.cursor(binary=True) as cur:
         assert cur.execute(
             """select github_run_id,github_run_attempt,code_sha,
@@ -60,9 +88,9 @@ def main():
                       settlement_authorized,model_approved,publication_authorized,
                       holdout_2025_26_read
                from ff_private.ff_m4_preliminary_metrics"""
-        ).fetchall() == [(int(RUN[0]), int(RUN[1]), RUN[2], 2, 4, *METRICS, *([False] * 6))]
+        ).fetchall() == [(int(winner[0]), int(winner[1]), winner[2], 2, 4, *METRICS, *([False] * 6))]
     # This is the final Python job step, in the ephemeral CI database only.
-    print("PASS: actual preliminary aggregate writer committed exact binary float8 round-trip")
+    print("PASS: single cohort commit under competing writers, exact binary float8 round-trip")
 
 
 if __name__ == "__main__":

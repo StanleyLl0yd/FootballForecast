@@ -39,6 +39,7 @@ from football_forecast.evaluation.m4_postmatch_sources import (
 from football_forecast.evaluation.m4_preliminary_metrics_store import (
     STORE_MODE,
     PreliminaryStorageRefused,
+    require_unstored_cohort,
     store_summary,
 )
 from football_forecast.evaluation.m4_preliminary_provider_evaluation import (
@@ -173,6 +174,8 @@ def _read_immutable_a5(*, preliminary=False):
     )
     with _connection() as conn, conn.cursor() as cur:
         cur.execute("set transaction isolation level REPEATABLE READ READ ONLY")
+        if preliminary:
+            require_unstored_cohort(cur)
         cur.execute(
             """select c.fixture_key,c.kickoff_at,c.home_club_key,c.away_club_key,
                       p.source_match_id,p.home_provider_team_id,
