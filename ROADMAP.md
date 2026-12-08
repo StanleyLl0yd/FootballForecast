@@ -42,9 +42,10 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   without adding unnecessary web privileges. The owner prospective screen
   shows the dated verified R15 storage outcome separately from the historical
   A5 snapshot; numeric metrics remain in the private database. Track
-  corrections and exclusions. Recurring evaluation implementation is under review:
-  reviewed round identities, actual coverage, independent aggregate cohorts and
-  explicit adverse-result exclusions. No new round is admitted until verified.
+  corrections and exclusions. Recurring evaluation #413 released: reviewed round identities, actual
+  coverage, independent aggregate cohorts and explicit adverse-result exclusions;
+  disposable PG17 migration and competing writer tests passed. Live 0019 remains
+  unapplied. No new round is admitted until verified.
 - [ ] Complete remaining strict A6, A7 and A8 requirements when executable.
   #333 and #393/#394 are separate final verification work, not prerequisites
   for the preliminary or independent prospective pipeline.
@@ -69,11 +70,14 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   failed. Numeric results remain private; no promotion or parameter tuning.
   Frozen candidate, R15 and consumed holdout unchanged.
 
-- [ ] Evaluate one fixed venue-pooled Poisson challenger with balanced exposure
+- [x] Evaluate one fixed venue-pooled Poisson challenger with balanced exposure
   shrinkage on the identical five development folds
   ([pre-registration #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7513413026);
   [SELECT-only query](research/sql/p1_development_poisson_pooled_observation.sql)).
-  No changes to the frozen champion or holdout; private results only.
+  Completed 2026-12-08; five-fold champion reproduction, paired coverage,
+  known-team subset and probability checks passed. Private numeric results
+  and model comparison are not published. One identical SELECT-only retrieval
+  retry after response parsing failed. Frozen champion and holdout unchanged.
 
 Use a frozen champion and incremental challengers: Poisson, Dixon–Coles,
 Elo/dynamic strength, time decay, then feature-based models where warranted.
