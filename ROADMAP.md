@@ -58,6 +58,15 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   accepted M3 record, consumed holdout and prospective R15 unchanged.
   No challenger promotion or public performance claim.
 
+- [x] Execute the fixed Dixon–Coles low-score correction study privately
+  on the same chronological development folds
+  ([pre-registration #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7485636371);
+  [SELECT-only query](research/sql/p1_development_dixon_coles_observation.sql)).
+  Completed 2026-12-07; exact paired-cohort and probability checks passed.
+  One identical read-only retrieval retry was needed after response parsing
+  failed. Numeric results remain private; no promotion or parameter tuning.
+  Frozen candidate, R15 and consumed holdout unchanged.
+
 Use a frozen champion and incremental challengers: Poisson, Dixon–Coles,
 Elo/dynamic strength, time decay, then feature-based models where warranted.
 Compare on common eligible chronological cohorts with Log Loss, Brier, RPS,
