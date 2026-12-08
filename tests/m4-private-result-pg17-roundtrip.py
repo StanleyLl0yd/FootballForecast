@@ -4,6 +4,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from json import loads
+from pathlib import Path
 
 import psycopg
 from psycopg import sql
@@ -13,6 +14,8 @@ from football_forecast.evaluation.m4_manual_ledger_prepare import prepare_manual
 
 sys.path.insert(0, "ml/tests")
 from test_m4_postmatch_sources import _ledger_preparation_case  # noqa: E402
+
+HISTORY_SQL = Path('research/sql/m4_owner_forecast_history.sql').read_text(encoding='utf-8')
 
 TABLES = (
     "ff_m4_candidate_models", "ff_m4_future_captures", "ff_m4_time_proofs",
@@ -300,6 +303,57 @@ def main():
             ]
             try:
                 anchors = bootstrap(cur, records)
+                with conn.cursor(binary=True, row_factory=psycopg.rows.dict_row) as report:
+                    rows = report.execute(HISTORY_SQL).fetchall()
+                    assert len(rows) == len(records)
+                    assert {row["fixture_key"] for row in rows} == {
+                        record.anchor.fixture.fixture_key for record in records
+                    }
+                    for row in rows:
+                        assert row["zenit_match"] == (
+                            "zenit" in (row["home_club_key"], row["away_club_key"])
+                        )
+                        assert row["entry_kind"] == "FORECAST" and row["revision"] == 1
+                        assert (row["home_win"], row["draw"], row["away_win"]) == (.5, .3, .2)
+                        assert row["expected_total"] == 2.0
+                        assert row["lead_minutes"] >= 15
+                        assert row["publication_allowed"] is False
+                        assert "source_oidc_jwt" not in row and "model_bytes" not in row
+                # A later abstention must not erase the first forecast.
+                with conn.transaction(force_rollback=True):
+                    cur.execute("alter table ff_private.ff_m4_shadow_entries "
+                                "disable trigger ff_m4_entry_pre_kickoff")
+                    cur.execute(
+                        """insert into ff_private.ff_m4_shadow_entries (
+                               capture_id,model_id,fixture_key,revision,previous_entry_id,
+                               idempotency_sha256,entry_kind,abstention_reason,committed_at
+                           )
+                           select capture_id,model_id,fixture_key,2,id,
+                                  repeat('f',64),'ABSTAIN','SYNTHETIC_TEST',
+                                  committed_at+interval '1 second'
+                           from ff_private.ff_m4_shadow_entries where id=%s""",
+                        (anchors[0][1],),
+                    )
+                    with conn.cursor(binary=True, row_factory=psycopg.rows.dict_row) as report:
+                        rows = report.execute(HISTORY_SQL).fetchall()
+                        revisions = [row for row in rows
+                                     if row["fixture_key"] == records[0].anchor.fixture.fixture_key]
+                        assert [row["revision"] for row in revisions] == [1, 2]
+                        assert [row["entry_kind"] for row in revisions] == ["FORECAST", "ABSTAIN"]
+                        assert revisions[1]["abstention_reason"] == "SYNTHETIC_TEST"
+                        assert all(revisions[1][name] is None for name in (
+                            "home_win", "draw", "away_win", "expected_home",
+                            "expected_away", "expected_total",
+                        ))
+                for role in ("anon", "authenticated", "service_role"):
+                    try:
+                        with conn.transaction(force_rollback=True):
+                            cur.execute(sql.SQL("set local role {}").format(sql.Identifier(role)))
+                            cur.execute(HISTORY_SQL)
+                    except psycopg.errors.InsufficientPrivilege:
+                        pass
+                    else:
+                        raise AssertionError("private history accessible to client role")
                 assume_disposable_invoker(cur)
                 for record, (capture, entry) in zip(records, anchors, strict=True):
                     lock_anchor(cur, capture, entry)
