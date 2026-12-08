@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 
 from football_forecast.data.contracts import DataError
-from football_forecast.evaluation.m4_postmatch_sources import MATCHTV_MATCH_IDS
+from football_forecast.evaluation.m4_postmatch_sources import postmatch_round_ids
 from football_forecast.evaluation.m4_result_admission import (
     FrozenFixtureIdentity,
     ProviderResultClaim,
@@ -23,11 +23,11 @@ from football_forecast.evaluation.m4_result_oidc import (
     MAX_PRIMARY_BYTES,
     PRIMARY_AUDIENCE,
 )
-from football_forecast.research.m4_future_rpl_identity import DIRECTED
 from football_forecast.research.m4_github_time_attestation import (
     POSTMATCH_WORKFLOW,
     verify_github_time_jwt,
 )
+from football_forecast.research.m4_rpl_rounds import round_directed
 
 MIN_POSTMATCH = timedelta(minutes=90)
 MAX_STALENESS = timedelta(minutes=5)
@@ -67,7 +67,9 @@ def _utc(value):
     )
 
 
-def _validate_untrusted_score_claim(fixture, claim, expected_issuer, verified_at):
+def _validate_untrusted_score_claim(
+    fixture, claim, expected_issuer, verified_at, *, round_number=15,
+):
     # "trusted" only means structurally consistent with A5, never truthful.
     if (
         type(claim) is not ProviderResultClaim
@@ -102,9 +104,10 @@ def _validate_untrusted_score_claim(fixture, claim, expected_issuer, verified_at
             _deny()
     else:
         # The current-season calendar NEVER certifies an actual played final.
+        ids = postmatch_round_ids(round_number)
         if (
-            claim.source_fixture_ref !=
-                "matchtv:" + MATCHTV_MATCH_IDS[fixture.fixture_key]
+            fixture.fixture_key not in ids
+            or claim.source_fixture_ref != "matchtv:" + ids[fixture.fixture_key]
             or claim.status != "score_displayed_unverified"
             or claim.result_kind != "unknown"
         ):
@@ -122,8 +125,12 @@ def verify_unattested_postmatch_score_digests(
     trusted_github_jwks: tuple[dict, ...],
     github_env: dict[str, str],
     verified_at: datetime,
+    *,
+    round_number=15,
 ) -> UnattestedScoreDigestClock:
     """Return a read-only private byte-clock, NOT a played result candidate."""
+    ids = postmatch_round_ids(round_number)
+    directed = round_directed(round_number)
     if (
         type(fixture) is not FrozenFixtureIdentity
         or not _utc(verified_at)
@@ -133,13 +140,13 @@ def verify_unattested_postmatch_score_digests(
         or type(fixture.fixture_key) is not str
         or type(fixture.source_match_id) is not str
         or re.fullmatch(r"[A-Za-z0-9_.:-]{2,160}", fixture.source_match_id) is None
-        or fixture.fixture_key not in MATCHTV_MATCH_IDS
+        or fixture.fixture_key not in ids
         or (
-            fixture.kickoff_at.strftime("%Y-%m-%dT%H:%M:%SZ") not in DIRECTED
+            fixture.kickoff_at.strftime("%Y-%m-%dT%H:%M:%SZ") not in directed
         )
         or fixture.fixture_key !=
-            "rpl-2026-27-r15-" + fixture.kickoff_at.strftime("%Y%m%d-%H%M")
-        or (fixture.home_club_key, fixture.away_club_key) != DIRECTED[
+            f"rpl-2026-27-r{round_number}-" + fixture.kickoff_at.strftime("%Y%m%d-%H%M")
+        or (fixture.home_club_key, fixture.away_club_key) != directed[
             fixture.kickoff_at.strftime("%Y-%m-%dT%H:%M:%SZ")
         ]
         or type(primary_body) is not bytes
@@ -153,8 +160,12 @@ def verify_unattested_postmatch_score_digests(
         or type(github_env) is not dict
     ):
         _deny()
-    _validate_untrusted_score_claim(fixture, primary, "openfoot", verified_at)
-    _validate_untrusted_score_claim(fixture, corroboration, "matchtv", verified_at)
+    _validate_untrusted_score_claim(
+        fixture, primary, "openfoot", verified_at, round_number=round_number,
+    )
+    _validate_untrusted_score_claim(
+        fixture, corroboration, "matchtv", verified_at, round_number=round_number,
+    )
     if (
         primary.observed_at > corroboration.observed_at
         or primary.source_response_sha256 == corroboration.source_response_sha256

@@ -4,7 +4,7 @@ from datetime import datetime
 from math import fsum
 
 from football_forecast.data.contracts import DataError
-from football_forecast.evaluation.m4_postmatch_sources import MATCHTV_MATCH_IDS
+from football_forecast.evaluation.m4_postmatch_sources import postmatch_round_ids
 from football_forecast.evaluation.m4_private_prospective import (
     UNIFORM_1X2_BASELINE,
     ShadowVersion,
@@ -23,7 +23,7 @@ from football_forecast.evaluation.scoring import (
     log_loss,
     ranked_probability_score,
 )
-from football_forecast.research.m4_future_rpl_identity import DIRECTED
+from football_forecast.research.m4_rpl_rounds import round_directed
 
 FROZEN_MODEL_SHA = "b3eeb4cf950c38507572c6c6b4e3db7f133cf7cc2ee0593b2d940c66394b0a0c"
 
@@ -61,6 +61,7 @@ class PreliminarySummary:
     model_approved: bool = False
     publication_authorized: bool = False
     holdout_2025_26_read: bool = False
+    round_number: int = 15
 
 
 def _deny():
@@ -72,6 +73,8 @@ def summarize_provider_agreement(
     pairs: tuple[ProviderPair, ...],
     known_exclusions: tuple[str, ...],
     inspected_at: datetime,
+    *,
+    round_number=15,
 ) -> PreliminarySummary:
     """No I/O. Protected caller must verify A5 and fresh provider receipts.
 
@@ -85,18 +88,22 @@ def summarize_provider_agreement(
         or not _utc(inspected_at)
     ):
         _deny()
+    ids = postmatch_round_ids(round_number)
+    directed = round_directed(round_number)
     validated = summarize_private_shadow(versions, (), inspected_at)
-    if (validated.final_forecasts, validated.final_abstentions) != (6, 2):
+    forecasts, abstentions = validated.final_forecasts, validated.final_abstentions
+    if forecasts + abstentions != 8 or (round_number == 15 and (forecasts, abstentions) != (6, 2)):
         _deny()
     rows = {row.fixture_key: row for row in versions}
-    if set(rows) != set(MATCHTV_MATCH_IDS):
+    if set(rows) != set(ids):
         _deny()
     for row in rows.values():
         slot = row.kickoff_at.strftime("%Y-%m-%dT%H:%M:%SZ")
         if (
             row.revision != 1 or row.model_sha256 != FROZEN_MODEL_SHA
-            or row.fixture_key != "rpl-2026-27-r15-" + row.kickoff_at.strftime("%Y%m%d-%H%M")
-            or slot not in DIRECTED
+            or row.fixture_key !=
+                f"rpl-2026-27-r{round_number}-" + row.kickoff_at.strftime("%Y%m%d-%H%M")
+            or slot not in directed
             or (row.kind == "FORECAST" and row.prior != UNIFORM_1X2_BASELINE)
         ):
             _deny()
@@ -121,7 +128,7 @@ def summarize_provider_agreement(
         slot = row.kickoff_at.strftime("%Y-%m-%dT%H:%M:%SZ")
         if (
             fixture.kickoff_at != row.kickoff_at
-            or (fixture.home_club_key, fixture.away_club_key) != DIRECTED[slot]
+            or (fixture.home_club_key, fixture.away_club_key) != directed[slot]
             or fixture.competition != "RPL" or fixture.season != "2026/27"
             or not _utc(pair.compared_at) or pair.compared_at > inspected_at
         ):
@@ -130,8 +137,12 @@ def summarize_provider_agreement(
             continue
         primary, other = pair.primary, pair.corroboration
         try:
-            _validate_untrusted_score_claim(fixture, primary, "openfoot", pair.compared_at)
-            _validate_untrusted_score_claim(fixture, other, "matchtv", pair.compared_at)
+            _validate_untrusted_score_claim(
+                fixture, primary, "openfoot", pair.compared_at, round_number=round_number,
+            )
+            _validate_untrusted_score_claim(
+                fixture, other, "matchtv", pair.compared_at, round_number=round_number,
+            )
         except DataError:
             continue
         if (
@@ -161,10 +172,12 @@ def summarize_provider_agreement(
     n = len(model_scores)
     return PreliminarySummary(
         classification="PRIVATE_PRELIMINARY_PROVIDER_AGREEMENT_UNVERIFIED",
-        tracked_fixtures=8, forecasts=6, abstentions=2,
-        preliminary_scored=n, excluded_forecasts=6 - n,
-        forecast_coverage=6 / 8, evaluated_forecast_fraction=n / 6,
+        tracked_fixtures=8, forecasts=forecasts, abstentions=abstentions,
+        preliminary_scored=n, excluded_forecasts=forecasts - n,
+        forecast_coverage=forecasts / 8,
+        evaluated_forecast_fraction=n / forecasts if forecasts else 0.0,
         mean_log_loss=mean(model_scores, 0), mean_brier=mean(model_scores, 1),
         mean_rps=mean(model_scores, 2), prior_log_loss=mean(baseline_scores, 0),
         prior_brier=mean(baseline_scores, 1), prior_rps=mean(baseline_scores, 2),
+        round_number=round_number,
     )

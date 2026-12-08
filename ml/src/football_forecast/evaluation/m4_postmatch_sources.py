@@ -5,23 +5,24 @@ HTTP body, and MatchTV text are all untrusted until an independent protected
 worker proves current HTTPS retrieval, authentic OIDC byte time and source
 independence. A site's "finished" display can still conceal technical awards.
 Never score, write a DB result, approve a model or publish on this evidence.
-Only prospective RPL 2026/27 round 15. Never inspect the 2025/26 holdout.
+Only explicitly reviewed prospective RPL 2026/27 rounds. Never inspect the 2025/26 holdout.
 """
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from types import MappingProxyType
 
 from football_forecast.data.contracts import DataError
 from football_forecast.evaluation.m4_result_admission import (
     FrozenFixtureIdentity,
     ProviderResultClaim,
 )
-from football_forecast.research.m4_future_rpl_identity import DIRECTED, _club
+from football_forecast.research.m4_future_rpl_identity import _club
 from football_forecast.research.m4_future_rpl_independent import (
-    MATCHTV_DAYS,
     MATCHTV_NAMES,
     VisibleText,
+    matchtv_round_days,
 )
 from football_forecast.research.m4_future_rpl_source import (
     COMPETITION,
@@ -29,6 +30,7 @@ from football_forecast.research.m4_future_rpl_source import (
     _json,
     _utc,
 )
+from football_forecast.research.m4_rpl_rounds import round_directed
 
 MAX_MATCHTV_BYTES = 8_000_000
 MIN_RESULT_AGE = timedelta(minutes=90)
@@ -44,6 +46,32 @@ MATCHTV_MATCH_IDS = {
     "rpl-2026-27-r15-20261122-1330": "552665052",  # Dinamo Mkh - Spartak
     "rpl-2026-27-r15-20261122-1600": "552665049",  # Rodina - Lokomotiv
 }
+# Populate only after reviewing a future round's exact calendar crosswalk.
+_FUTURE_MATCHTV_IDS: dict[int, dict[str, str]] = {}
+
+
+def postmatch_round_ids(round_number: int):
+    if type(round_number) is not int:
+        _deny()
+    if round_number == 15:
+        ids = MATCHTV_MATCH_IDS
+    elif 18 <= round_number <= 30 and round_number in _FUTURE_MATCHTV_IDS:
+        ids = _FUTURE_MATCHTV_IDS[round_number]
+    else:
+        _deny()
+    directed = round_directed(round_number)
+    expected = {
+        f"rpl-2026-27-r{round_number}-" +
+        datetime.fromisoformat(slot.replace("Z", "+00:00")).strftime("%Y%m%d-%H%M")
+        for slot in directed
+    }
+    if (set(ids) != expected or len(set(ids.values())) != 8
+            or any(type(value) is not str or re.fullmatch(r"[0-9]{1,20}", value) is None
+                   for value in ids.values())):
+        _deny()
+    return MappingProxyType(dict(ids))
+
+
 # Individual MatchTV detail pages contain prior-season H2H rows and MUST
 # NOT be fetched. Only the current-season 2026/27 calendar is used.
 
@@ -59,7 +87,7 @@ def _deny() -> None:
     raise DataError("M4-A6: unverified post-match source/identity/played claim")
 
 
-def _verify_anchor(anchor: A5PostmatchAnchor, observed_at: datetime):
+def _verify_anchor(anchor: A5PostmatchAnchor, observed_at: datetime, *, round_number=15):
     if (type(anchor) is not A5PostmatchAnchor
             or type(anchor.fixture) is not FrozenFixtureIdentity
             or type(observed_at) is not datetime
@@ -71,17 +99,21 @@ def _verify_anchor(anchor: A5PostmatchAnchor, observed_at: datetime):
             or anchor.home_provider_id == anchor.away_provider_id):
         _deny()
     f = anchor.fixture
+    ids = postmatch_round_ids(round_number)
+    directed = round_directed(round_number)
+    if type(f.kickoff_at) is not datetime or f.kickoff_at.tzinfo != UTC:
+        _deny()
     slot = f.kickoff_at.strftime("%Y-%m-%dT%H:%M:%SZ")
-    key = "rpl-2026-27-r15-" + f.kickoff_at.strftime("%Y%m%d-%H%M")
+    key = f"rpl-2026-27-r{round_number}-" + f.kickoff_at.strftime("%Y%m%d-%H%M")
     if (
         f.fixture_key != key
-        or slot not in DIRECTED
-        or (f.home_club_key, f.away_club_key) != DIRECTED[slot]
+        or slot not in directed
+        or (f.home_club_key, f.away_club_key) != directed[slot]
         or f.competition != "RPL"
         or f.season != SEASON
         or f.kickoff_at.tzinfo != UTC
         or observed_at < f.kickoff_at + MIN_RESULT_AGE
-        or key not in MATCHTV_MATCH_IDS
+        or key not in ids
     ):
         _deny()
     return f
@@ -207,14 +239,14 @@ def parse_openfoot_score_observation(
 
 
 def parse_openfoot_team_score_observation(
-    body: bytes, anchor: A5PostmatchAnchor, observed_at: datetime,
+    body: bytes, anchor: A5PostmatchAnchor, observed_at: datetime, *, round_number=15,
 ) -> ProviderResultClaim:
     """Select the immutable A5 ID from one free Starter current-season club page.
 
     Validate scope and unique IDs for every row. Non-target outcomes are not
     interpreted; the full response digest still binds the selected claim.
     """
-    fixture = _verify_anchor(anchor, observed_at)
+    fixture = _verify_anchor(anchor, observed_at, round_number=round_number)
     rows = _openfoot_rows(body, 30, team_page=True)
     by_id = {}
     same_slot = 0
@@ -268,9 +300,9 @@ def parse_openfoot_result_candidate(
 
 
 def parse_matchtv_result_candidate(
-    body: bytes, anchor: A5PostmatchAnchor, observed_at: datetime,
+    body: bytes, anchor: A5PostmatchAnchor, observed_at: datetime, *, round_number=15,
 ) -> ProviderResultClaim:
-    """Parse only the current 2026/27 round-15 calendar score *claims*.
+    """Parse only the reviewed current-season calendar score *claims*.
 
     Individual MatchTV detail pages embed historical H2H matches from the
     sealed 2025/26 season, so the protected worker MUST NOT fetch those pages.
@@ -279,7 +311,10 @@ def parse_matchtv_result_candidate(
     result_kind=unknown. The A6 candidate comparator MUST reject it until
     separately authenticated, genuinely played-final evidence exists.
     """
-    fixture = _verify_anchor(anchor, observed_at)
+    fixture = _verify_anchor(anchor, observed_at, round_number=round_number)
+    directed = round_directed(round_number)
+    ids = postmatch_round_ids(round_number)
+    days = matchtv_round_days(round_number)
     if type(body) is not bytes or not 512 <= len(body) <= MAX_MATCHTV_BYTES:
         _deny()
     try:
@@ -288,10 +323,11 @@ def parse_matchtv_result_candidate(
     except (UnicodeError, ValueError) as exc:
         raise DataError("M4-A6: invalid MatchTV current-season HTML") from exc
     visible = re.sub(r"\s+", " ", " ".join(parser.fragments))
-    section = re.search(r"\bТур\s+15\b(.*?)\bТур\s+16\b",
+    heading = rf"\bТур\s+{round_number}\b"
+    section = re.search(heading + rf"(.*?)\bТур\s+{round_number + 1}\b",
                         visible, re.IGNORECASE)
     if (section is None
-            or len(re.findall(r"\bТур\s+15\b", visible, re.IGNORECASE)) != 1
+            or len(re.findall(heading, visible, re.IGNORECASE)) != 1
             or len(section.group(1)) > 80_000
             or re.search(
                 r"техническ|присужд|аннулир|не состоял|отмен[её]н|прерван",
@@ -299,21 +335,21 @@ def parse_matchtv_result_candidate(
             )):
         _deny()
     round_text = section.group(1)
-    markers = [label for label, _ in MATCHTV_DAYS]
+    markers = [label for label, _ in days]
     if any(round_text.count(marker) != 1 for marker in markers):
         _deny()
     starts = [round_text.index(marker) for marker in markers]
     if starts != sorted(starts):
         _deny()
     by_day = {}
-    for i, (_, day) in enumerate(MATCHTV_DAYS):
+    for i, (_, day) in enumerate(days):
         by_day[day] = round_text[
             starts[i] + len(markers[i]):
             starts[i + 1] if i + 1 < len(starts) else len(round_text)
         ]
     found = {}
-    for slot, (home, away) in DIRECTED.items():
-        expected = datetime.fromisoformat(slot.replace("Z", "+00:00"))
+    for slot, (home, away) in directed.items():
+        expected = datetime.fromisoformat(slot.replace("Z", "+00:00")) + timedelta(hours=3)
         text = by_day.get(expected.date().isoformat(), "")
         # Require scored-link ordering: HOME <home goals> AWAY <away goals>.
         # Reject HOME AWAY HH:MM because even 10:00 could be a kickoff time.
@@ -329,14 +365,14 @@ def parse_matchtv_result_candidate(
         h, a = int(matches[0].group(1)), int(matches[0].group(2))
         _score(h, a)
         found[slot] = (h, a)
-    if set(found) != set(DIRECTED):
+    if set(found) != set(directed):
         _deny()
     home_goals, away_goals = found[
         fixture.kickoff_at.strftime("%Y-%m-%dT%H:%M:%SZ")
     ]
     return ProviderResultClaim(
         issuer="matchtv",
-        source_fixture_ref="matchtv:" + MATCHTV_MATCH_IDS[fixture.fixture_key],
+        source_fixture_ref="matchtv:" + ids[fixture.fixture_key],
         fixture_key=fixture.fixture_key, kickoff_at=fixture.kickoff_at,
         home_club_key=fixture.home_club_key,
         away_club_key=fixture.away_club_key, observed_at=observed_at,
