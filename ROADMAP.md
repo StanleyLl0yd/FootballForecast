@@ -69,6 +69,12 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   failed. Numeric results remain private; no promotion or parameter tuning.
   Frozen candidate, R15 and consumed holdout unchanged.
 
+- [ ] Evaluate one fixed venue-pooled Poisson challenger with balanced exposure
+  shrinkage on the identical five development folds
+  ([pre-registration #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7513413026);
+  [SELECT-only query](research/sql/p1_development_poisson_pooled_observation.sql)).
+  No changes to the frozen champion or holdout; private results only.
+
 Use a frozen champion and incremental challengers: Poisson, Dixon–Coles,
 Elo/dynamic strength, time decay, then feature-based models where warranted.
 Compare on common eligible chronological cohorts with Log Loss, Brier, RPS,
