@@ -17,7 +17,8 @@ from football_forecast.evaluation.m4_preliminary_metrics_store import (
 from football_forecast.evaluation.m4_preliminary_provider_evaluation import PreliminarySummary
 
 IDENTITY = ("900001", "1", "a" * 40)
-VALUES = (900001, 1, "a" * 40, 2, 4, .5, .3, .2, log(3), 2 / 3, 5 / 9)
+VALUES = (900001, 1, "a" * 40, "RPL_2026_27_R15", 8, 6, 2, 2, 4,
+          .5, .3, .2, log(3), 2 / 3, 5 / 9)
 
 
 def _summary():
@@ -45,7 +46,8 @@ def test_single_aggregate_transaction_and_readback():
     assert cur.execute.call_args_list[1].args[0] == (
         "lock table ff_private.ff_m4_preliminary_metrics in share row exclusive mode"
     )
-    assert "where cohort='RPL_2026_27_R15'" in cur.execute.call_args_list[2].args[0]
+    assert "where cohort=%s" in cur.execute.call_args_list[2].args[0]
+    assert cur.execute.call_args_list[2].args[1] == ("RPL_2026_27_R15",)
     assert cur.execute.call_args_list[3].args[1] == VALUES
     assert cur.execute.call_args_list[4].args[1] == VALUES[:2]
     assert all("ff_m4_preliminary_metrics" in x.args[0]
@@ -53,7 +55,7 @@ def test_single_aggregate_transaction_and_readback():
     assert driver.__exit__.call_args.args == (None, None, None)
 
 
-@pytest.mark.parametrize("existing", [(True,), None, ()])
+@pytest.mark.parametrize("existing", [(True,), None, (), (0,), [False]])
 def test_existing_or_unknown_cohort_refuses_before_insert(existing):
     driver, cur = _connection()
     cur.fetchone.return_value = existing
@@ -95,6 +97,7 @@ def test_storage_error_reports_only_fixed_phase(phase, index):
 
 @pytest.mark.parametrize("changes", [
     {"preliminary_scored": 5}, {"excluded_forecasts": 5},
+    {"round_number": 17}, {"round_number": 18}, {"round_number": "15"},
     {"mean_log_loss": float("nan")}, {"mean_brier": float("inf")},
     {"prior_log_loss": 2.0}, {"settlement_authorized": True},
     {"model_approved": True}, {"played_final_attested": True},

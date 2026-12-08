@@ -1,6 +1,8 @@
 """Synthetic committed aggregate round-trip in the disposable PG17 CI service."""
 import os
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import datetime, timedelta
 from math import log
 from threading import Barrier
 
@@ -89,8 +91,38 @@ def main():
                       holdout_2025_26_read
                from ff_private.ff_m4_preliminary_metrics"""
         ).fetchall() == [(int(winner[0]), int(winner[1]), winner[2], 2, 4, *METRICS, *([False] * 6))]
+    # Synthetic second cohort, confined to this disposable CI process.
+    from football_forecast.evaluation import m4_postmatch_sources
+    from football_forecast.research import m4_rpl_rounds
+
+    shifted = tuple(
+        ((datetime.fromisoformat(slot.replace("Z", "+00:00")) + timedelta(days=11))
+         .strftime("%Y-%m-%dT%H:%M:%SZ"), home, away)
+        for slot, (home, away) in m4_rpl_rounds.round_directed(15).items()
+    )
+    m4_rpl_rounds._ROUNDS[18] = shifted
+    m4_postmatch_sources._FUTURE_MATCHTV_IDS[18] = {
+        "rpl-2026-27-r18-" +
+        datetime.fromisoformat(slot.replace("Z", "+00:00")).strftime("%Y%m%d-%H%M"):
+        str(900001 + i) for i, (slot, _, _) in enumerate(shifted)
+    }
+    future = replace(
+        summary, round_number=18, forecasts=8, abstentions=0, preliminary_scored=7,
+        excluded_forecasts=1, forecast_coverage=1.0, evaluated_forecast_fraction=7 / 8,
+    )
+    future_run = ("989876802", "1", "d" * 40)
+    assert store_summary(connect(readonly=True), future, *future_run) == store_receipt(*future_run)
+    with connect(readonly=True) as conn, conn.cursor(binary=True) as cur:
+        assert cur.execute(
+            """select cohort,tracked_fixtures,forecasts,abstentions,
+                      preliminary_scored,excluded_forecasts,mean_log_loss
+               from ff_private.ff_m4_preliminary_metrics order by cohort"""
+        ).fetchall() == [
+            ("RPL_2026_27_R15", 8, 6, 2, 2, 4, PRECISE),
+            ("RPL_2026_27_R18", 8, 8, 0, 7, 1, PRECISE),
+        ]
     # This is the final Python job step, in the ephemeral CI database only.
-    print("PASS: single cohort commit under competing writers, exact binary float8 round-trip")
+    print("PASS: independent cohort commits, competing writer refusal, exact binary float8 round-trip")
 
 
 if __name__ == "__main__":

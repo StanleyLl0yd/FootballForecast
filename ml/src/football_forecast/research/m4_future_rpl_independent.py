@@ -137,6 +137,22 @@ MATCHTV_DAYS = (
 )
 
 
+def matchtv_round_days(round_number: int) -> tuple[tuple[str, str], ...]:
+    directed = round_directed(round_number)
+    local_dates = sorted({
+        (datetime.fromisoformat(slot.replace("Z", "+00:00")) + timedelta(hours=3)).date()
+        for slot in directed
+    })
+    months = ("января", "февраля", "марта", "апреля", "мая", "июня",
+              "июля", "августа", "сентября", "октября", "ноября", "декабря")
+    weekdays = ("понедельник", "вторник", "среда", "четверг",
+                "пятница", "суббота", "воскресенье")
+    return tuple(
+        (f"{day.day:02d} {months[day.month - 1]} {weekdays[day.weekday()]}", day.isoformat())
+        for day in local_dates
+    )
+
+
 def verify_live_matchtv_calendar(
     raw: bytes, observed_at: datetime, *, round_number: int = 15,
 ) -> str:
@@ -166,18 +182,7 @@ def verify_live_matchtv_calendar(
     if section is None or len(re.findall(heading, visible, re.IGNORECASE)) != 1:
         raise DataError("M4_MATCHTV_ROUND")
     round_text = section.group(1)
-    local_dates = sorted({
-        (datetime.fromisoformat(slot.replace("Z", "+00:00")) + timedelta(hours=3)).date()
-        for slot in directed
-    })
-    months = ("января", "февраля", "марта", "апреля", "мая", "июня",
-              "июля", "августа", "сентября", "октября", "ноября", "декабря")
-    weekdays = ("понедельник", "вторник", "среда", "четверг",
-                "пятница", "суббота", "воскресенье")
-    matchtv_days = tuple(
-        (f"{day.day:02d} {months[day.month - 1]} {weekdays[day.weekday()]}", day.isoformat())
-        for day in local_dates
-    )
+    matchtv_days = matchtv_round_days(round_number)
     markers = [day[0] for day in matchtv_days]
     if any(round_text.count(marker) != 1 for marker in markers):
         raise DataError("M4_MATCHTV_DAYS")
