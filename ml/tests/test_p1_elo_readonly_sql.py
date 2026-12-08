@@ -46,7 +46,7 @@ def audit(source):
         "20.0*((CASE o.label WHEN 0 THEN 1.0 WHEN 1 THEN 0.5 ELSE 0.0 END)",
         "(w.q+0.4)/(w.q+0.8+1.0/w.q)",
         "WHERE (SELECT ok FROM order_gate)",
-        "JOIN ratings s ON s.n=l.n",
+        "JOIN ratings s ON s.n=l.n\n), elo AS (",
         "JOIN eligible e ON e.season_order=f.season_order",
         "coalesce((s.r->>e.home_team_id::text)::float8,1500.0)+65.0",
         "coalesce((s.r->>e.away_team_id::text)::float8,1500.0))/800.0",
