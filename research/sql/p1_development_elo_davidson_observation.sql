@@ -93,16 +93,16 @@ WITH RECURSIVE seasons(season,season_order) AS (
  home_team_id::text ht,away_team_id::text at,label
  FROM eligible WHERE season_order<6 AND (SELECT ok FROM gate)
 ), team_days AS (
- SELECT (kickoff_at AT TIME ZONE 'UTC')::date day,home_team_id team
+ SELECT (kickoff_at AT TIME ZONE 'UTC')::date AS match_day,home_team_id team
  FROM eligible WHERE season_order<6
  UNION ALL
- SELECT (kickoff_at AT TIME ZONE 'UTC')::date day,away_team_id team
+ SELECT (kickoff_at AT TIME ZONE 'UTC')::date AS match_day,away_team_id team
  FROM eligible WHERE season_order<6
 ), order_gate AS (
  SELECT (SELECT count(*)=1433 FROM ordered)
  AND (SELECT count(*)=count(DISTINCT (season,source_match_id))
  AND bool_and(home_team_id<>away_team_id) FROM eligible)
- AND (SELECT count(*)=2866 AND count(*)=count(DISTINCT (day,team))
+ AND (SELECT count(*)=2866 AND count(*)=count(DISTINCT (match_day,team))
  FROM team_days) AS ok
 ), ratings(n,r) AS (
  SELECT 0::bigint,'{}'::jsonb
