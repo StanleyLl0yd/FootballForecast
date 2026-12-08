@@ -1,6 +1,6 @@
 # FootballForecast product roadmap
 
-**Current: 2026-12-07. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
+**Current: 2026-12-08. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
 The owner approved Product-First, Forecast-Driven, Evidence-Based,
 Autonomous, Release-Oriented Development. See [AGENTS.md](AGENTS.md)
 and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
@@ -52,6 +52,11 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   coverage, independent aggregate cohorts and explicit adverse-result exclusions;
   disposable PG17 migration and competing writer tests passed. Live 0019 remains
   unapplied. No new round is admitted until verified.
+  Owner-only SELECT reports for immutable forecast revisions (including Zenit)
+  and stored preliminary metrics provide a private retrieval path without
+  granting the web application access. Cumulative metrics weight by evaluated
+  matches, not rounds. Both exact-head reports passed independent live SELECT-only
+  verification; #416 integrated. Strict A7 acceptance remains open.
 - [ ] Complete remaining strict A6, A7 and A8 requirements when executable.
   #333 and #393/#394 are separate final verification work, not prerequisites
   for the preliminary or independent prospective pipeline.

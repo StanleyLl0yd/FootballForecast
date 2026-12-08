@@ -226,3 +226,30 @@ settlement, model change or holdout use. Synthetic shifted fixtures in CI are
 not factual R18 observations. Activate a real future cohort only after
 confirmed exact calendar, directed identities, immutable pre-kickoff capture
 and post-match review of known exclusions.
+
+## Private analytical retrieval
+
+Use the existing authorized private database connection, in a read-only
+transaction, to run the repository's SELECT-only reports:
+
+- [Forecast history](../research/sql/m4_owner_forecast_history.sql): one row
+  per immutable signed-proof-linked revision, ordered by UTC kickoff and
+  revision. Includes directed clubs, Zenit indicator, 1X2 probabilities,
+  expected goals and total, pre-kickoff lead, model version and capture-run
+  provenance. ABSTAIN remains explicit with null probabilities/goals.
+  No final-result join, recomputation, model bytes, tokens or source IDs.
+  The query does not independently verify historical RS256 signatures.
+- [Preliminary evaluation](../research/sql/m4_owner_preliminary_report.sql):
+  one row per stored ordinary cohort, with coverage, evaluated fraction,
+  excluded forecasts, paired proper scores, baseline deltas (negative
+  means lower loss), and run provenance. When multiple cohorts exist, a
+  separate cumulative row weights every mean by its evaluated match count.
+  Missing cohorts are not zeroes; no row is returned for duplicate eligible
+  cohorts. No confidence interval or model-skill claim is inferred from
+  these aggregates.
+
+These are private result sets, not public workflow outputs or web APIs.
+Do not paste results into public GitHub issues, logs, artifacts or repository
+files. No new grants, schema, source requests or model changes are needed.
+Disposable PG17 tests exercise the queries against synthetic ledger and
+aggregate rows only. Strict A6/A7 remain open.
