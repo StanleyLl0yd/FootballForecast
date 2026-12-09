@@ -41,6 +41,7 @@ jobs:
         shell: bash
         env:
           M4_WINDOW_AUTHORIZED: 'true'
+          OPENFOOT_API_KEY: ${{ secrets.OPENFOOT_API_KEY }}
           PGHOST: ${{ secrets.M1_PGHOST }}
           PGUSER: ${{ secrets.M1_PGUSER }}
           PGDATABASE: ${{ secrets.M1_PGDATABASE }}

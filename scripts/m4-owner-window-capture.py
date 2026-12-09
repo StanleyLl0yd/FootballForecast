@@ -21,11 +21,17 @@ from football_forecast.research.m4_future_rpl_independent import (
     MATCHTV_SEASON_URL,
     MAX_CALENDAR_BYTES,
 )
+from football_forecast.research.m4_future_rpl_source import COMPETITION, MAX_BYTES_PER_DAY
 from football_forecast.research.m4_future_shadow import FROZEN_MODEL_SHA256, sealed_candidate_from_row
 from football_forecast.research.m4_private_candidate import private_candidate_distribution
 from football_forecast.research.m4_window_calendar import (
     discover_window_fixtures,
+    scheduled_displays,
     unambiguous_provider_ids,
+)
+from football_forecast.research.m4_window_kickoff import (
+    corroborate_scheduled_day,
+    pending_schedule_days,
 )
 
 
@@ -156,6 +162,91 @@ def store(cur, fixture, model_id, prediction, digest, observed_at):
     return "STORED"
 
 
+
+def fetch_openfoot_day(day):
+    """Bounded permitted current-season exact-day source; never query TBA."""
+    key = os.getenv("OPENFOOT_API_KEY", "")
+    if not key.startswith("of_live_") or not 16 <= len(key) <= 264:
+        raise DataError("M4_WINDOW_EXACT_SOURCE_CREDENTIAL")
+    opener = build_opener(NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
+    endpoint = "https://openfootapi.com/v1/matches?competition=" + COMPETITION
+    # One request per date; later cycles handle an empty/unavailable day.
+    req = Request(endpoint + "&date=" + day, headers={
+        "Accept": "application/json", "Authorization": "Bearer " + key,
+        "User-Agent": "FootballForecast-M4-Private-Window/1",
+    }, method="GET")
+    with opener.open(req, timeout=15) as response:
+        if response.status != 200 or response.headers.get_content_type() != "application/json":
+            raise DataError("M4_WINDOW_EXACT_SOURCE_UNAVAILABLE")
+        raw = response.read(MAX_BYTES_PER_DAY + 1)
+    if not 2 <= len(raw) <= MAX_BYTES_PER_DAY:
+        raise DataError("M4_WINDOW_EXACT_SOURCE_BOUND")
+    return raw, datetime.now(UTC)
+
+
+def refine_known_fixtures(conn, raw, observed_at, model_id, ids):
+    """Append changed, corroborated schedule metadata; no new model output."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("set transaction read only")
+        if cur.execute(
+            "select to_regclass('ff_private.ff_m4_window_schedule_revisions') is not null"
+        ).fetchone() != (True,):
+            return 0
+        anchors = {
+            row[0]: row[1:] for row in cur.execute(
+                """select f.fixture_key,f.id,s.id,s.revision,s.round_number,
+                          s.scheduled_kickoff_at,s.source_match_id
+                   from ff_private.ff_m4_window_forecasts f
+                   left join lateral (
+                     select id,revision,round_number,scheduled_kickoff_at,source_match_id
+                     from ff_private.ff_m4_window_schedule_revisions
+                     where fixture_key=f.fixture_key order by revision desc limit 1
+                   ) s on true
+                   where f.model_id=%s and f.revision=1""", (model_id,),
+            ).fetchall()
+        }
+    days = pending_schedule_days(
+        scheduled_displays(raw, observed_at),
+        {key: (row[3], row[4]) for key, row in anchors.items()},
+        observed_at,
+    )
+    failed = 0
+    # Four distinct UTC days maximum per scheduled cycle, no optional retries.
+    for day in days:
+        try:
+            body, provider_at = fetch_openfoot_day(day)
+            agreed = corroborate_scheduled_day(body, tuple(days[day]), ids, provider_at)
+        except (DataError, OSError, ValueError):
+            failed += 1
+            continue
+        for display in days[day]:
+            match_id = agreed.get(display.key)
+            if match_id is None:
+                continue
+            anchor, previous, revision, _, _, previous_match = anchors[display.key]
+            if previous_match is not None and previous_match != match_id:
+                continue
+            try:
+                with conn.transaction(), conn.cursor() as cur:
+                    row = cur.execute(
+                        """insert into ff_private.ff_m4_window_schedule_revisions
+                           (window_forecast_id,fixture_key,revision,previous_id,round_number,
+                            scheduled_kickoff_at,source_match_id,matchtv_sha256,openfoot_sha256,
+                            matchtv_observed_at,openfoot_observed_at,code_sha,github_run_id,github_run_attempt)
+                           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                           returning window_forecast_id,scheduled_kickoff_at,actual_kickoff_attested""",
+                        (anchor, display.key, (revision or 0)+1, previous, display.round_number,
+                         display.candidate_kickoff, match_id, sha256(raw).hexdigest(),
+                         sha256(body).hexdigest(), observed_at, provider_at, os.environ["GITHUB_SHA"],
+                         int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])),
+                    ).fetchone()
+                    if row != (anchor, display.candidate_kickoff, False):
+                        raise DataError("M4_WINDOW_EXACT_READBACK")
+            except (DataError, psycopg.Error, ValueError):
+                failed += 1
+    return failed
+
+
 def main():
     gate()
     with connect() as conn:
@@ -169,9 +260,6 @@ def main():
             model_id, candidate, ids = private_model_and_ids(cur)
         raw, observed_at = fetch_calendar()
         fixtures = discover_window_fixtures(raw, observed_at)
-        if not fixtures:
-            print("M4_WINDOW_NO_ELIGIBLE_FIXTURES")
-            return
         digest = sha256(raw).hexdigest()
         failed = 0
         # A match-level failure rolls back only that match, not its peers.
@@ -182,6 +270,7 @@ def main():
                     store(cur, fixture, model_id, prediction, digest, observed_at)
             except (DataError, psycopg.Error, ValueError):
                 failed += 1
+        failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
         if failed:
             # Do not publish match-level statuses, counts, or private details.
             print("M4_WINDOW_PARTIAL_FAILURE")

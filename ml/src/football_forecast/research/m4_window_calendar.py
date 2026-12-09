@@ -54,7 +54,7 @@ _DAY = re.compile(
 )
 _PAIR = re.compile(
     rf"(?<!\w)(?P<home>{_NAMES})\s+(?P<away>{_NAMES})\s+"
-    r"(?:TBA|(?:[01]\d|2[0-3]):[0-5]\d)(?![\w:])",
+    r"(?P<clock>TBA|(?:[01]\d|2[0-3]):[0-5]\d)(?![\w:])",
     re.IGNORECASE,
 )
 
@@ -77,12 +77,30 @@ class WindowFixture:
         return datetime.combine(self.window_start, time.min, tzinfo=MSK).astimezone(UTC)
 
 
-def discover_window_fixtures(raw: bytes, observed_at: datetime) -> tuple[WindowFixture, ...]:
-    """Independently admit valid matches in the next available future round.
+@dataclass(frozen=True, slots=True)
+class ScheduledDisplay:
+    round_number: int
+    home: str
+    away: str
+    local_day: date
+    clock: str
 
-    Missing, scored, repeated or conflicting pairs are not admitted. No
-    eight-match completeness gate. A displayed hour is not certified here.
-    """
+    @property
+    def key(self) -> str:
+        return f"rpl-2026-27-{self.home}-{self.away}"
+
+    @property
+    def candidate_kickoff(self) -> datetime | None:
+        # Even a displayed clock is not yet a corroborated scheduled time.
+        if self.clock.upper() == "TBA" or self.clock == "00:00":
+            return None
+        return datetime.combine(
+            self.local_day, time.fromisoformat(self.clock), tzinfo=MSK,
+        ).astimezone(UTC)
+
+
+def scheduled_displays(raw: bytes, observed_at: datetime) -> tuple[ScheduledDisplay, ...]:
+    """Parse only scheduled rows of the 2027 part of the current season."""
     if (type(raw) is not bytes or not 1 <= len(raw) <= MAX_CALENDAR_BYTES
             or not isinstance(observed_at, datetime) or observed_at.tzinfo != UTC):
         raise DataError("M4_WINDOW_INVALID_SOURCE")
@@ -99,7 +117,6 @@ def discover_window_fixtures(raw: bytes, observed_at: datetime) -> tuple[WindowF
         number = int(heading[1])
         if number not in _WINDOWS or rounds[number] != 1:
             continue
-        start, end = map(date.fromisoformat, _WINDOWS[number])
         section = visible[heading.end():headings[index + 1].start()
                           if index + 1 < len(headings) else len(visible)]
         days = list(_DAY.finditer(section))
@@ -108,7 +125,7 @@ def discover_window_fixtures(raw: bytes, observed_at: datetime) -> tuple[WindowF
                 local_day = date(2027, MONTHS.index(marker[2].casefold()) + 1, int(marker[1]))
             except ValueError:
                 continue
-            if (not start <= local_day <= end
+            if (not date(2027, 1, 1) <= local_day < date(2027, 7, 1)
                     or WEEKDAYS[local_day.weekday()] != marker[3].casefold()):
                 continue
             segment = section[marker.end():days[day_index + 1].start()
@@ -116,17 +133,30 @@ def discover_window_fixtures(raw: bytes, observed_at: datetime) -> tuple[WindowF
             for pair in _PAIR.finditer(segment):
                 home, away = (_NAME_TO_SLUG[pair[k].casefold()] for k in ("home", "away"))
                 if home != away:
-                    candidates.append(WindowFixture(number, home, away, start, end))
-    # Detect contradictions before selecting a round: duplicate directed
-    # fixture across different rounds, or a club playing twice in a round.
+                    candidates.append(ScheduledDisplay(
+                        number, home, away, local_day, pair["clock"],
+                    ))
     by_pair = Counter(f.key for f in candidates)
     by_club = Counter((f.round_number, club) for f in candidates for club in (f.home, f.away))
-    eligible = [
-        f for f in candidates
-        if by_pair[f.key] == 1
+    return tuple(
+        f for f in candidates if by_pair[f.key] == 1
         and by_club[f.round_number, f.home] == by_club[f.round_number, f.away] == 1
-        and observed_at + timedelta(minutes=15) <= f.earliest_utc
-    ]
+    )
+
+
+def discover_window_fixtures(raw: bytes, observed_at: datetime) -> tuple[WindowFixture, ...]:
+    """Independently admit valid matches in the next available future round.
+
+    Missing, scored, repeated or conflicting pairs are not admitted. No
+    eight-match completeness gate. A displayed hour is not certified here.
+    """
+    eligible = []
+    for row in scheduled_displays(raw, observed_at):
+        start, end = map(date.fromisoformat, _WINDOWS[row.round_number])
+        if start <= row.local_day <= end:
+            fixture = WindowFixture(row.round_number, row.home, row.away, start, end)
+            if observed_at + timedelta(minutes=15) <= fixture.earliest_utc:
+                eligible.append(fixture)
     if not eligible:
         return ()
     next_round = min(f.round_number for f in eligible)
