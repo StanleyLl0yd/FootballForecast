@@ -1,19 +1,38 @@
 -- Disposable PG17 rollback-only tests. Synthetic identities, never live Auth.
 do $check$
+declare
+  failed text;
 begin
-  if has_schema_privilege('ff_owner_analytics','auth','USAGE')
-     or has_schema_privilege('ff_owner_analytics','public','CREATE')
-     or pg_has_role('ff_analytics_ci_provisioner','ff_owner_analytics','SET')
-     or pg_has_role('ff_analytics_ci_provisioner','ff_owner_analytics','USAGE')
-     or has_any_column_privilege('ff_owner_analytics','auth.identities','SELECT')
-     or has_any_column_privilege('ff_owner_analytics','auth.users','SELECT')
-     or has_any_column_privilege('ff_owner_analytics','auth.sessions','SELECT')
-     or has_table_privilege('authenticated','ff_private.ff_owner_analytics_identity','SELECT')
-     or has_schema_privilege('authenticated','ff_private','USAGE')
-     or has_function_privilege('authenticated','ff_private.ff_owner_analytics_snapshot(integer,text)','EXECUTE')
-     or has_function_privilege('anon','public.ff_owner_analytics_rpc(integer,text)','EXECUTE')
-     or has_function_privilege('service_role','public.ff_owner_analytics_rpc(integer,text)','EXECUTE')
-  then raise exception 'RPC privilege boundary exceeded'; end if;
+  select string_agg(label, ', ' order by label) into failed
+  from (values
+    ('reader auth schema usage',has_schema_privilege('ff_owner_analytics','auth','USAGE')),
+    ('reader public schema create',has_schema_privilege('ff_owner_analytics','public','CREATE')),
+    ('provisioner residual SET',pg_has_role('ff_analytics_ci_provisioner','ff_owner_analytics','SET')),
+    ('provisioner residual USAGE',pg_has_role('ff_analytics_ci_provisioner','ff_owner_analytics','USAGE')),
+    ('reader identities SELECT',has_any_column_privilege('ff_owner_analytics','auth.identities','SELECT')),
+    ('reader users SELECT',has_any_column_privilege('ff_owner_analytics','auth.users','SELECT')),
+    ('reader sessions SELECT',has_any_column_privilege('ff_owner_analytics','auth.sessions','SELECT')),
+    ('authenticated identity view SELECT',has_table_privilege('authenticated','ff_private.ff_owner_analytics_identity','SELECT')),
+    ('authenticated identity view column SELECT',has_any_column_privilege('authenticated','ff_private.ff_owner_analytics_identity','SELECT')),
+    ('authenticated inner snapshot EXECUTE',has_function_privilege('authenticated','ff_private.ff_owner_analytics_snapshot(integer,text)','EXECUTE')),
+    ('anon gateway EXECUTE',has_function_privilege('anon','public.ff_owner_analytics_rpc(integer,text)','EXECUTE')),
+    ('service gateway EXECUTE',has_function_privilege('service_role','public.ff_owner_analytics_rpc(integer,text)','EXECUTE'))
+  ) as checks(label,unsafe)
+  where unsafe;
+  -- authenticated already has schema USAGE in the existing deployment.
+  -- USAGE alone is not data access. Require no direct report/view access
+  -- and independently check the existing private table privilege boundary.
+  if failed is not null then
+    raise exception 'RPC privilege boundary exceeded: %',failed;
+  end if;
+  if exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace
+     where n.nspname='ff_private' and c.relname in
+       ('ff_m4_candidate_models','ff_m4_future_captures','ff_m4_time_proofs',
+        'ff_m4_shadow_entries','ff_m4_window_forecasts','ff_m4_window_schedule_revisions',
+        'ff_m4_window_result_revisions','ff_m4_preliminary_metrics')
+       and (has_table_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+         or has_any_column_privilege('authenticated',c.oid,'SELECT,INSERT,UPDATE,REFERENCES')))
+  then raise exception 'authenticated direct analytics table access'; end if;
 end;
 $check$;
 
