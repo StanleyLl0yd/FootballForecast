@@ -46,14 +46,24 @@ Unknown or failed data reads remain unavailable, never a fake zero or result.
 
 ## Activation metadata check
 
-The existing protected `m4-owner-window-capture.yml` has a separate owner-only
-`/m4-owner-analytics-pooler-check` command on #304. It compares only the existing
-verified `M1_PGHOST` configuration with the publicly documented Supabase
-`aws-0-eu-central-1.pooler.supabase.com` candidate for the verified project
-region. It emits one fixed match/unverified status, never the configured host,
-credential, environment value, private data or source response. No database or
-source/network request, no capture or evaluation and no extra secret access.
-Only a successful exact match establishes this candidate from existing protected
-configuration; a refusal leaves activation blocked rather than trying guessed
-hosts. Run only on reviewed protected main after integration; the command does
-not provision a role or activate a secret.
+The protected `m4-owner-window-capture.yml` has a separate owner-only
+`/m4-owner-analytics-pooler-check` command on #304. The first fixed candidate
+check on released #426 returned UNVERIFIED (run 48313463440), as the existing
+`M1_PGHOST` does not match the example `aws-0` host. Supabase explicitly states
+that the shared pooler cluster index is not derivable from the region:
+https://supabase.com/kb/troubleshooting/tenant-or-user-not-found.
+
+Use only the already verified configured host, not a guessed endpoint. The
+command accepts the exact documented shared-pooler hostname form for the
+independently verified eu-central-1 region, with a canonical numeric index
+of at most three digits. It emits only this validated public routing index
+or a fixed DIRECT_HOST_ONLY/UNVERIFIED status. It never outputs the configured
+host, credentials, connection string, arbitrary substring, private rows or
+source responses. No database or source/network request, no capture or
+evaluation, no extra secret access. A direct or unrecognized host leaves
+session pooler activation blocked. Run only on reviewed protected main; the
+command neither provisions a role nor activates a secret.
+
+## Managed PostgreSQL provisioning compatibility
+
+Supabase PostgreSQL 17 uses a non-superuser `postgres` with CREATEROLE. Newly created roles give the creator ADMIN, not SET, by default. The first live provisioning attempt failed atomically at the function ownership transfer (SQLSTATE 42501); both roles and the function remained absent. The generated SQL now grants EXECUTE before ownership transfer, temporarily grants SET (not INHERIT or ADMIN) on the newly created definer only to the current provisioner, and revokes that exact self-grant and temporary schema CREATE before commit. No additional membership is given to either analytics role. The managed provisioner's implicit ADMIN-only membership remains unchanged. CI provisions under a disposable non-superuser CREATEROLE schema/table owner and verifies the absence of residual SET/INHERIT/CREATE plus the original read/denial contract. No credential or real data is included in provisioning SQL.

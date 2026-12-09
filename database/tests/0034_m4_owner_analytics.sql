@@ -12,6 +12,23 @@ begin
   if exists(select 1 from pg_auth_members am join pg_roles r on r.oid=am.member
       where r.rolname in ('ff_owner_analytics','ff_owner_analytics_definer'))
   then raise exception 'unexpected analytics role membership'; end if;
+  if current_user <> 'postgres' then raise exception 'CI test must restore administrative role'; end if;
+  if pg_has_role('ff_analytics_ci_provisioner','ff_owner_analytics_definer','SET')
+     or pg_has_role('ff_analytics_ci_provisioner','ff_owner_analytics_definer','USAGE')
+     or has_schema_privilege('ff_owner_analytics_definer','ff_private','CREATE')
+     or has_schema_privilege('ff_owner_analytics','ff_private','CREATE')
+     or exists(select 1 from pg_auth_members am
+       join pg_roles target on target.oid=am.roleid
+       join pg_roles member on member.oid=am.member
+       where target.rolname in ('ff_owner_analytics','ff_owner_analytics_definer')
+         and member.rolname='ff_analytics_ci_provisioner'
+         and (am.set_option or am.inherit_option))
+  then raise exception 'temporary provisioning privilege retained'; end if;
+  if not exists(select 1 from pg_proc p join pg_roles r on r.oid=p.proowner
+     where p.oid='ff_private.ff_owner_analytics_snapshot(integer,text)'::regprocedure
+       and r.rolname='ff_owner_analytics_definer' and p.prosecdef)
+     or not has_function_privilege('ff_owner_analytics','ff_private.ff_owner_analytics_snapshot(integer,text)','EXECUTE')
+  then raise exception 'function ownership or reader grant invalid'; end if;
   foreach actor in array array['anon','authenticated','service_role'] loop
     if has_function_privilege(actor,'ff_private.ff_owner_analytics_snapshot(integer,text)','EXECUTE')
     then raise exception 'browser/service role may invoke analytics'; end if;

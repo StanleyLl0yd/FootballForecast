@@ -70,9 +70,9 @@ jobs:
           export PGSSLROOTCERT="$work/ca.crt"
           python scripts/m4-owner-window-capture.py
 
-  # One bounded comparison against existing verified connection metadata.
-  # The expected hostname is the public Supabase documentation example for
-  # the independently verified project region, not a production assumption.
+  # Only extract the non-credential cluster index from the already configured
+  # shared Supabase pooler for the independently verified project region.
+  # Never print the host, a connection string or an arbitrary secret substring.
   owner-analytics-pooler-metadata:
     if: >-
       github.repository == 'StanleyLl0yd/FootballForecast' &&
@@ -93,14 +93,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Confirm the documented candidate without revealing configuration
+      - name: Classify validated public pooler routing metadata
         shell: bash
         env:
           CONFIGURED_HOST: ${{ secrets.M1_PGHOST }}
         run: |
           set -euo pipefail
-          if [[ "${CONFIGURED_HOST:-}" == "aws-0-eu-central-1.pooler.supabase.com" ]]; then
-            echo 'M4_OWNER_ANALYTICS_POOLER_METADATA_MATCH'
+          if [[ "${CONFIGURED_HOST:-}" =~ ^aws-(0|[1-9][0-9]{0,2})-eu-central-1\.pooler\.supabase\.com$ ]]; then
+            printf 'M4_OWNER_ANALYTICS_POOLER_CLUSTER_INDEX=%s\n' "${BASH_REMATCH[1]}"
+          elif [[ "${CONFIGURED_HOST:-}" =~ ^db\.[a-z0-9]{20}\.supabase\.co$ ]]; then
+            echo 'M4_OWNER_ANALYTICS_DIRECT_HOST_ONLY'
+            exit 2
           else
             echo 'M4_OWNER_ANALYTICS_POOLER_METADATA_UNVERIFIED'
             exit 2
