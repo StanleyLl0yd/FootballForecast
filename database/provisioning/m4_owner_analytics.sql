@@ -339,8 +339,14 @@ where (p_round=0 or p_round between 15 and 30)
   and (p_team='' or p_team ~ '^[a-z][a-z0-9_]{0,63}$');
 $analytics$;
 revoke all on function ff_private.ff_owner_analytics_snapshot(integer,text) from public,anon,authenticated,service_role;
+-- Grant the fixed read entry point while the provisioner still owns the function.
+grant execute on function ff_private.ff_owner_analytics_snapshot(integer,text) to ff_owner_analytics;
+-- PG16+ non-superuser CREATEROLE receives ADMIN but not SET on newly created roles.
+-- Add only the provisioner's own temporary SET grant, then remove that grant.
+grant ff_owner_analytics_definer to current_user with admin false, inherit false, set true granted by current_user;
 grant create on schema ff_private to ff_owner_analytics_definer;
 alter function ff_private.ff_owner_analytics_snapshot(integer,text) owner to ff_owner_analytics_definer;
 revoke create on schema ff_private from ff_owner_analytics_definer;
-grant execute on function ff_private.ff_owner_analytics_snapshot(integer,text) to ff_owner_analytics;
--- No login password, role membership, data change, public/browser grant or RLS bypass.
+revoke ff_owner_analytics_definer from current_user granted by current_user;
+-- No login password, reader/definer role memberships, data change or RLS bypass.
+-- The managed CREATEROLE provisioner's automatic ADMIN-only grant is unchanged.

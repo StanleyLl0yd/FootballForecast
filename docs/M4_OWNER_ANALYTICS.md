@@ -57,3 +57,7 @@ Only a successful exact match establishes this candidate from existing protected
 configuration; a refusal leaves activation blocked rather than trying guessed
 hosts. Run only on reviewed protected main after integration; the command does
 not provision a role or activate a secret.
+
+## Managed PostgreSQL provisioning compatibility
+
+Supabase PostgreSQL 17 uses a non-superuser `postgres` with CREATEROLE. Newly created roles give the creator ADMIN, not SET, by default. The first live provisioning attempt failed atomically at the function ownership transfer (SQLSTATE 42501); both roles and the function remained absent. The generated SQL now grants EXECUTE before ownership transfer, temporarily grants SET (not INHERIT or ADMIN) on the newly created definer only to the current provisioner, and revokes that exact self-grant and temporary schema CREATE before commit. No additional membership is given to either analytics role. The managed provisioner's implicit ADMIN-only membership remains unchanged. CI provisions under a disposable non-superuser CREATEROLE schema/table owner and verifies the absence of residual SET/INHERIT/CREATE plus the original read/denial contract. No credential or real data is included in provisioning SQL.

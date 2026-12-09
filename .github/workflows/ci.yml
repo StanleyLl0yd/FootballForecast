@@ -52,7 +52,7 @@ jobs:
         shell: bash
         run: |
           node scripts/build-owner-analytics-sql.mjs --check
-          { printf 'begin;\n'; cat database/provisioning/m4_owner_analytics.sql database/tests/0034_m4_owner_analytics.sql; printf "\nset local role ff_owner_analytics;\nselect ff_private.ff_owner_analytics_snapshot(0,'');\nreset role;\nrollback;\n"; } |
+          { printf 'begin;\n'; cat database/tests/fixtures/m4_owner_analytics_provisioner.sql database/provisioning/m4_owner_analytics.sql; printf '\nreset role;\n'; cat database/tests/0034_m4_owner_analytics.sql; printf "\nset local role ff_owner_analytics;\nselect ff_private.ff_owner_analytics_snapshot(0,'');\nreset role;\nrollback;\n"; } |
             docker exec -i "${{ job.services.postgres.id }}" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres |
             node --experimental-strip-types tests/m4-owner-analytics-pg17-contract.mjs
       - name: Commit and replay 720 synthetic source rows against disposable PostgreSQL 17
