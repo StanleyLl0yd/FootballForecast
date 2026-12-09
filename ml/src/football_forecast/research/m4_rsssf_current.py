@@ -160,12 +160,18 @@ def parse_current_rsssf(data: bytes, observed_day: date) -> tuple[CurrentFixture
             _fail("too many fixtures in round")
         if len(rows) == 240:
             break
-    if (
-        round_number != 30 or len(rows) != 240
-        or any(counts[i] != 8 or round_clubs.get(i) != CLUBS for i in range(1, 31))
-        or len({(x.home, x.away) for x in rows}) != 240
-    ):
-        _fail("incomplete or duplicated fixture graph")
+    unique_pairs = len({(x.home, x.away) for x in rows})
+    complete_rounds = sum(
+        counts[i] == 8 and round_clubs.get(i) == CLUBS for i in range(1, 31)
+    )
+    if round_number != 30 or len(rows) != 240 or complete_rounds != 30 or unique_pairs != 240:
+        # Only aggregate diagnostics; an invalid graph still fails closed.
+        _fail(
+            f"incomplete or duplicated fixture graph: rows={len(rows)}, "
+            f"unique_pairs={unique_pairs}, complete_rounds={complete_rounds}, "
+            f"last_round={round_number}, "
+            f"scored={sum(x.home_goals is not None for x in rows)}"
+        )
     return tuple(rows)
 
 
@@ -182,7 +188,9 @@ def audit_current_rsssf(data: bytes, observed_day: date) -> dict[str, object]:
         "clubs": len(CLUBS),
         "scored": len(scored),
         "past_unscored": sum(x.window_end < observed_day for x in pending),
-        "current_window_unscored": sum(x.window_start <= observed_day <= x.window_end for x in pending),
+        "current_window_unscored": sum(
+            x.window_start <= observed_day <= x.window_end for x in pending
+        ),
         "future_unscored": sum(x.window_start > observed_day for x in pending),
         "last_scored_day": max((x.window_end.isoformat() for x in scored), default=None),
         "zenit_fixtures": sum("Zenit" in (x.home, x.away) for x in rows),

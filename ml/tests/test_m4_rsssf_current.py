@@ -64,3 +64,16 @@ def test_missing_fixture_rejected():
     line = next(line for line in source.splitlines() if " 1-0 " in line)
     with pytest.raises(DataError, match="incomplete"):
         audit_current_rsssf(source.replace(line+"\n", "", 1).encode(), date(2026, 12, 9))
+
+
+def test_duplicate_directed_pair_reports_only_aggregate_failure():
+    source = sample()
+    lines = source.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.startswith("Round 16 "))
+    # Reverse all eight home/away pairings in the mirrored round; the
+    # round roster remains valid, but the directed graph has duplicates.
+    for i in range(start + 1, start + 9):
+        home, away = lines[i].split(" 1-0 ")
+        lines[i] = f"{away} 1-0 {home}"
+    with pytest.raises(DataError, match=r"rows=240, unique_pairs=232, complete_rounds=30"):
+        audit_current_rsssf("\n".join(lines).encode(), date(2026, 12, 9))
