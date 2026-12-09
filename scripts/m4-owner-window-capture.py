@@ -10,7 +10,7 @@ import os
 import re
 import ssl
 import sys
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from hashlib import sha256
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
@@ -29,7 +29,10 @@ from football_forecast.research.m4_window_calendar import (
     scheduled_displays,
     unambiguous_provider_ids,
 )
-from football_forecast.research.m4_window_kickoff import corroborate_scheduled_day
+from football_forecast.research.m4_window_kickoff import (
+    corroborate_scheduled_day,
+    pending_schedule_days,
+)
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -202,20 +205,14 @@ def refine_known_fixtures(conn, raw, observed_at, model_id, ids):
                    where f.model_id=%s and f.revision=1""", (model_id,),
             ).fetchall()
         }
-    days = {}
-    for display in scheduled_displays(raw, observed_at):
-        target = display.candidate_kickoff
-        prior = anchors.get(display.key)
-        if prior is None or target is None or observed_at + timedelta(minutes=15) > target:
-            continue
-        if prior[4] is not None and observed_at + timedelta(minutes=15) > prior[4]:
-            continue
-        if (prior[3], prior[4]) == (display.round_number, target):
-            continue
-        days.setdefault(target.date().isoformat(), []).append(display)
+    days = pending_schedule_days(
+        scheduled_displays(raw, observed_at),
+        {key: (row[3], row[4]) for key, row in anchors.items()},
+        observed_at,
+    )
     failed = 0
     # Four distinct UTC days maximum per scheduled cycle, no optional retries.
-    for day in sorted(days)[:4]:
+    for day in days:
         try:
             body, provider_at = fetch_openfoot_day(day)
             agreed = corroborate_scheduled_day(body, tuple(days[day]), ids, provider_at)

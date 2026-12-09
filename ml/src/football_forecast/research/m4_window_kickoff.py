@@ -35,6 +35,9 @@ def corroborate_scheduled_day(
     if (meta["access"].get("plan") != "starter"
             or meta.get("unavailable") not in (None, [], {})):
         raise DataError("M4_WINDOW_EXACT_SOURCE_SCOPE")
+    scope = meta.get("scope")
+    if scope is not None and (type(scope) is not dict or scope.get("window") is not None):
+        raise DataError("M4_WINDOW_EXACT_SOURCE_SCOPE")
     pagination = meta.get("pagination")
     if pagination is not None and (
         type(pagination) is not dict or pagination.get("next_cursor") not in (None, "")
@@ -90,3 +93,24 @@ def corroborate_scheduled_day(
             continue
         result[candidate.key] = match_id
     return result
+
+
+def pending_schedule_days(
+    displays: tuple[ScheduledDisplay, ...],
+    tracked: dict[str, tuple[int | None, datetime | None]],
+    observed_at: datetime,
+) -> dict[str, list[ScheduledDisplay]]:
+    """Only changed future tracked exact clocks, at most four UTC dates."""
+    days: dict[str, list[ScheduledDisplay]] = {}
+    cutoff = observed_at + timedelta(minutes=15)
+    for display in displays:
+        target = display.candidate_kickoff
+        prior = tracked.get(display.key)
+        if prior is None or target is None or cutoff > target:
+            continue
+        if prior[1] is not None and cutoff > prior[1]:
+            continue
+        if prior == (display.round_number, target):
+            continue
+        days.setdefault(target.date().isoformat(), []).append(display)
+    return {day: days[day] for day in sorted(days)[:4]}

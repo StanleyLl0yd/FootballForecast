@@ -133,7 +133,9 @@ def scheduled_displays(raw: bytes, observed_at: datetime) -> tuple[ScheduledDisp
             for pair in _PAIR.finditer(segment):
                 home, away = (_NAME_TO_SLUG[pair[k].casefold()] for k in ("home", "away"))
                 if home != away:
-                    candidates.append(ScheduledDisplay(number, home, away, local_day, pair["clock"]))
+                    candidates.append(ScheduledDisplay(
+                        number, home, away, local_day, pair["clock"],
+                    ))
     by_pair = Counter(f.key for f in candidates)
     by_club = Counter((f.round_number, club) for f in candidates for club in (f.home, f.away))
     return tuple(

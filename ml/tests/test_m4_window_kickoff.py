@@ -5,7 +5,10 @@ import pytest
 
 from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_window_calendar import scheduled_displays
-from football_forecast.research.m4_window_kickoff import corroborate_scheduled_day
+from football_forecast.research.m4_window_kickoff import (
+    corroborate_scheduled_day,
+    pending_schedule_days,
+)
 
 NOW = datetime(2026, 12, 9, tzinfo=UTC)
 IDS = {"zenit": "club-z", "fakel": "club-f", "rostov": "club-r", "cska": "club-c"}
@@ -69,3 +72,17 @@ def test_paid_or_wrong_season_scope_refused():
     match["season"] = "other"
     with pytest.raises(DataError):
         corroborate_scheduled_day(envelope(match), displays(), IDS, NOW)
+
+
+def test_source_requests_only_for_changed_tracked_exact_clocks():
+    first, second, tba = displays()
+    assert pending_schedule_days((first, second, tba), {
+        first.key: (first.round_number, first.candidate_kickoff),
+        tba.key: (None, None),
+    }, NOW) == {}
+    assert pending_schedule_days((first, second, tba), {
+        first.key: (None, None), second.key: (None, None), tba.key: (None, None),
+    }, NOW) == {"2027-02-26": [first, second]}
+    assert pending_schedule_days((first,), {
+        first.key: (18, datetime(2026, 12, 8, tzinfo=UTC)),
+    }, NOW) == {}
