@@ -41,9 +41,15 @@ test('filters are bounded and permit all current RPL teams',()=>{
 });
 test('dedicated connection rejects privileged accounts, foreign hosts and TLS overrides',()=>{
   const project='https://abcdefghijklmnopqrst.supabase.co';
-  const valid='postgresql://ff_owner_analytics:synthetic-test-password@db.abcdefghijklmnopqrst.supabase.co:5432/postgres';
+  const direct=new URL('postgresql://db.abcdefghijklmnopqrst.supabase.co:5432/postgres');
+  direct.username='ff_owner_analytics';
+  direct.password=['synthetic','test','password'].join('-');
+  const valid=direct.toString();
   assert.equal(analyticsConnection(valid,project)?.username,'ff_owner_analytics');
-  const pool='postgresql://ff_owner_analytics.abcdefghijklmnopqrst:synthetic-test-password@aws-0-eu-central-1.pooler.supabase.com:5432/postgres';
+  const sessionPool=new URL('postgresql://aws-0-eu-central-1.pooler.supabase.com:5432/postgres');
+  sessionPool.username='ff_owner_analytics.abcdefghijklmnopqrst';
+  sessionPool.password=direct.password;
+  const pool=sessionPool.toString();
   assert.equal(analyticsConnection(pool,project)?.port,5432);
   for(const bad of [valid.replace('ff_owner_analytics','postgres'),valid+'?sslmode=disable',
     valid.replace('db.abcdefghijklmnopqrst.supabase.co','attacker.example'),
@@ -56,7 +62,7 @@ test('only the protected server reader accesses the database, without cache or l
   const route=readFileSync(new URL('../app/(console)/admin/analytics/page.tsx',import.meta.url),'utf8');
   assert.match(reader,/import 'server-only'/);
   assert.ok(reader.indexOf('await requireOwner()')<reader.indexOf('const raw=process.env'));
-  assert.ok(reader.indexOf('await requireOwner()')<reader.indexOf('const sql=postgres('));
+  assert.ok(reader.indexOf('await requireOwner()')<reader.indexOf('sql=postgres('));
   assert.match(reader,/rejectUnauthorized:true/);
   assert.match(reader,/sql\.begin\('read only'/);
   assert.match(reader,/ff_owner_analytics_snapshot\(\$\{scope\.round\},\$\{scope\.team\}\)/);
@@ -65,4 +71,25 @@ test('only the protected server reader accesses the database, without cache or l
   assert.match(route,/dynamic='force-dynamic'/);
   assert.match(route,/revalidate=0/);
   assert.doesNotMatch(route,/'use client'|'use server'|dangerouslySetInnerHTML|process\.env/);
+});
+
+test('abstentions and pending aggregate metrics are not numeric zeroes',()=>{
+  const absent={...f,entry_kind:'ABSTAIN',abstention_reason:'UNKNOWN_MODEL_CLUB_ID',
+    home_win:null,draw:null,away_win:null,expected_home:null,expected_away:null,
+    derived_top_scorelines:null,derived_score_grid_tail:null,derived_over_2_5:null,
+    derived_under_2_5:null,derived_both_teams_score:null,lifecycle_status:'ABSTAIN'};
+  const metric={scope:'ALL_WINDOW_FIXTURES',tracked_fixtures:2,forecasts:1,abstentions:1,
+    preliminary_scored:0,forecast_coverage:.5,evaluated_forecast_fraction:0,
+    mean_log_loss:null,mean_brier:null,mean_rps:null,prior_log_loss:null,prior_brier:null,
+    prior_rps:null,log_loss_delta:null,brier_delta:null,rps_delta:null,not_scored:1,
+    pending:1,adverse:0,unresolved:0,latest_result_observation:null};
+  assert.ok(parseOwnerSnapshot({...base,window_forecasts:[absent],window_metrics:[metric]}));
+  assert.equal(parseOwnerSnapshot({...base,window_metrics:[{...metric,mean_log_loss:0}]}),null);
+  assert.equal(parseOwnerSnapshot({...base,window_forecasts:[{...absent,home_win:0}]}),null);
+  const scored={...metric,preliminary_scored:1,evaluated_forecast_fraction:1,
+    mean_log_loss:.7,prior_log_loss:1.1,log_loss_delta:-.4,
+    mean_brier:.4,prior_brier:.6,brier_delta:-.2,mean_rps:.2,prior_rps:.3,rps_delta:-.1,
+    not_scored:0,pending:0,latest_result_observation:NOW};
+  assert.ok(parseOwnerSnapshot({...base,window_metrics:[scored]}));
+  assert.equal(parseOwnerSnapshot({...base,window_metrics:[{...scored,log_loss_delta:.5}]}),null);
 });

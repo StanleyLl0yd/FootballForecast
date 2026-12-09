@@ -60,7 +60,7 @@ function MatchCard({f}:{f:Forecast}) {
       <small>Наблюдения: расписание {f.latest_schedule_revision??'—'}, результат {f.latest_result_revision??'—'}.
         Фактическое начало и финальное решение не удостоверены.</small>
     </div>}
-    <p className="forecast-provenance">Первоначальная версия прогноза сохранена до матча; запись: {displayTime(committed)}.
+    <p className="forecast-provenance">Предматчевая версия {f.revision}; запись: {displayTime(committed)}.
       {' '}Фиксированная модель Пуассона.</p>
   </article>;
 }
@@ -116,8 +116,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   const scope=parseOwnerScope(await searchParams);
   const data=await readOwnerAnalytics(scope);
   const s=data.state==='ready'?data.snapshot:null;
-  const nowDay=s?new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Moscow',year:'numeric',month:'2-digit',day:'2-digit'})
-    .format(new Date(s.read_at)):'';
+  const nowDay=s?new Date(Date.parse(s.read_at)+3*60*60*1000).toISOString().slice(0,10):'';
   const upcoming=s?s.window_forecasts.filter(f=>(f.agreed_scheduled_local_day??f.window_end)>=nowDay
     &&f.latest_result_state===null):[];
   const archived=s?s.window_forecasts.filter(f=>!upcoming.includes(f)):[];

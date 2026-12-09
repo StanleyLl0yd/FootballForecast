@@ -13,12 +13,13 @@ export async function readOwnerAnalytics(scope:Scope):Promise<AnalyticsRead> {
   if(!raw)return {state:'not_configured'};
   const connection=analyticsConnection(raw,process.env.NEXT_PUBLIC_SUPABASE_URL);
   if(!connection)return {state:'unavailable'};
-  const sql=postgres({
-    ...connection,ssl:{rejectUnauthorized:true,servername:connection.host},
-    max:1,prepare:false,connect_timeout:5,idle_timeout:5,
-    onnotice:()=>{},
-  });
+  let sql:ReturnType<typeof postgres>|undefined;
   try {
+    sql=postgres({
+      ...connection,ssl:{rejectUnauthorized:true,servername:connection.host},
+      max:1,prepare:false,connect_timeout:5,idle_timeout:5,
+      onnotice:()=>{},
+    });
     const value=await sql.begin('read only',async tx=>{
       await tx`set local statement_timeout = '8000ms'`;
       const [identity]=await tx`select current_user as username`;
@@ -32,6 +33,6 @@ export async function readOwnerAnalytics(scope:Scope):Promise<AnalyticsRead> {
     // Never log a driver exception, connection string, query result or row.
     return {state:'unavailable'};
   } finally {
-    try {await sql.end({timeout:1});} catch { /* No private diagnostic output. */ }
+    try {await sql?.end({timeout:1});} catch { /* No private diagnostic output. */ }
   }
 }
