@@ -100,3 +100,18 @@ test('abstentions and pending aggregate metrics are not numeric zeroes',()=>{
   assert.ok(parseOwnerSnapshot({...base,window_metrics:[scored]}));
   assert.equal(parseOwnerSnapshot({...base,window_metrics:[{...scored,log_loss_delta:.5}]}),null);
 });
+
+test('pooler metadata check is owner-gated and emits only a fixed comparison status',()=>{
+  const workflow=readFileSync(new URL('../../../.github/workflows/m4-owner-window-capture.yml',import.meta.url),'utf8');
+  const job=workflow.split('  owner-analytics-pooler-metadata:')[1];
+  assert.ok(job);
+  for(const gate of ["github.ref == 'refs/heads/main'","github.event.issue.number == 304",
+    "github.event.comment.user.id == 131160519","github.event.comment.author_association == 'OWNER'",
+    "github.event.comment.body == '/m4-owner-analytics-pooler-check'",'!github.event.issue.pull_request',
+    "github.event_name == 'issue_comment'",'permissions: {}','environment: m1-source-import'])
+    assert.ok(job.includes(gate),gate);
+  assert.deepEqual([...job.matchAll(/secrets\.([A-Z0-9_]+)/g)].map(m=>m[1]),['M1_PGHOST']);
+  assert.match(job,/M4_OWNER_ANALYTICS_POOLER_METADATA_MATCH/);
+  assert.match(job,/M4_OWNER_ANALYTICS_POOLER_METADATA_UNVERIFIED/);
+  assert.doesNotMatch(job,/uses:|curl |psql |python |echo.*CONFIGURED_HOST|print.*CONFIGURED_HOST/);
+});

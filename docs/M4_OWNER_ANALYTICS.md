@@ -43,3 +43,17 @@ totals and BTTS, explicit abstentions, status and revisions, R15 and window
 proper scores/coverage and baseline deltas. Team and round filters are bound
 parameters; Zenit has a quick filter. Metrics stay same-cohort, not team-level.
 Unknown or failed data reads remain unavailable, never a fake zero or result.
+
+## Activation metadata check
+
+The existing protected `m4-owner-window-capture.yml` has a separate owner-only
+`/m4-owner-analytics-pooler-check` command on #304. It compares only the existing
+verified `M1_PGHOST` configuration with the publicly documented Supabase
+`aws-0-eu-central-1.pooler.supabase.com` candidate for the verified project
+region. It emits one fixed match/unverified status, never the configured host,
+credential, environment value, private data or source response. No database or
+source/network request, no capture or evaluation and no extra secret access.
+Only a successful exact match establishes this candidate from existing protected
+configuration; a refusal leaves activation blocked rather than trying guessed
+hosts. Run only on reviewed protected main after integration; the command does
+not provision a role or activate a secret.
