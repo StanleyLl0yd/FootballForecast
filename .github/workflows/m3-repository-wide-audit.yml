@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
 permissions: {contents: read}
 concurrency:
-  group: m3-a8-whole-repo-audit
+  # Keep exact-main and each PR independent; retain every pending run within its ref.
+  group: m3-a8-whole-repo-audit-${{ github.ref }}
   queue: max
   cancel-in-progress: false
 jobs:
