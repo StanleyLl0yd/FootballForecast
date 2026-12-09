@@ -7,6 +7,18 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 
 ## P0 — operational RPL forecasts and evaluation
 
+**Owner-approved 2026-12-09:** deliver the separate preliminary date-window
+cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS.md).
+- [ ] P0.1–3: dynamically discover individual future scheduled matches,
+  accept reviewed calendar windows, reuse frozen model/verified club IDs,
+  persist private immutable forecasts/abstentions with server clock and
+  independent per-fixture transactions. Deploy 0020 and verify real cycle.
+- [ ] P0.4: automatically observe updated windows and corroborate exact
+  kickoff; preserve linked revisions, do not overwrite early forecasts.
+- [ ] P0.5: automate actual post-match evaluation of eligible individual
+  window forecasts; confirm actual kickoff, exclude unresolved results,
+  keep preliminary and strict A6 metrics distinct.
+
 - [x] Real frozen private Poisson model, immutable A5 pre-match cohort:
   eight fixtures, six forecasts and two abstentions.
 - [ ] Restore an eligible current-season catalog refresh when source and
@@ -42,8 +54,8 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   zero new captures. Do not retry R17 or backdate. Review the next eligible
   future cohort and secure recurring execution. R18 is scheduled for late
   February 2027, but exact independent kickoff minutes are not confirmed.
-  Do not admit placeholder times. All full-round/identity/time
-  gates remain mandatory; avoid routine owner commands if safely possible.
+  Do not admit placeholder times. All full-round/identity/time gates remain
+  mandatory for the separate strict tier, not preliminary window forecasts.
 - [ ] Repeat post-match preliminary evaluation; make results useful privately
   without adding unnecessary web privileges. The owner prospective screen
   shows the dated verified R15 storage outcome separately from the historical
