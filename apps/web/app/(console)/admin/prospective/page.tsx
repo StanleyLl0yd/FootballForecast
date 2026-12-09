@@ -23,6 +23,7 @@ export default async function Page(){
         rel="noreferrer">Первый цикл прогнозирования ↗</a>
         {' · '}<a href="https://github.com/StanleyLl0yd/FootballForecast/actions/runs/48274546576"
           rel="noreferrer">Проверка цикла оценки ↗</a></p>
+      <p><a className="sources-method" href="/admin/analytics">Приватный кабинет прогнозов и метрик ↗</a></p>
       <h3>Приватные отчёты</h3>
       <p>Готовые запросы только для чтения через действующее закрытое подключение к базе
         (в том числе через подключённый Supabase в ChatGPT):</p>

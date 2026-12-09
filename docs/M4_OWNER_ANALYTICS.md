@@ -29,3 +29,15 @@ provisioning. Do not put a database password in Git, chat, logs, public
 artifacts, a NEXT_PUBLIC variable or preview deployments. No production grants
 or secrets have been changed. Until an authorized server connection is
 available, the UI must fail closed and identify the data as unavailable.
+
+## Owner experience
+
+The server-rendered /admin/analytics route checks existing owner identity before
+opening any connection, rejects non-dedicated credentials and arbitrary hosts,
+uses verified TLS and a bounded read-only transaction, validates the exact
+snapshot shape, and never logs database errors or private rows. It displays
+current-window and strict history separately, 1X2/model goals/likely scores,
+totals and BTTS, explicit abstentions, status and revisions, R15 and window
+proper scores/coverage and baseline deltas. Team and round filters are bound
+parameters; Zenit has a quick filter. Metrics stay same-cohort, not team-level.
+Unknown or failed data reads remain unavailable, never a fake zero or result.
