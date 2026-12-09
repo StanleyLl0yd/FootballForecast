@@ -69,3 +69,39 @@ jobs:
           openssl x509 -in "$work/ca.crt" -noout -checkend 86400 >/dev/null
           export PGSSLROOTCERT="$work/ca.crt"
           python scripts/m4-owner-window-capture.py
+
+  # One bounded comparison against existing verified connection metadata.
+  # The expected hostname is the public Supabase documentation example for
+  # the independently verified project region, not a production assumption.
+  owner-analytics-pooler-metadata:
+    if: >-
+      github.repository == 'StanleyLl0yd/FootballForecast' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'StanleyLl0yd' &&
+      github.actor_id == '131160519' &&
+      github.triggering_actor == 'StanleyLl0yd' &&
+      github.event_name == 'issue_comment' &&
+      github.event.action == 'created' &&
+      github.event.issue.number == 304 &&
+      !github.event.issue.pull_request &&
+      github.event.comment.user.id == 131160519 &&
+      github.event.comment.user.login == 'StanleyLl0yd' &&
+      github.event.comment.author_association == 'OWNER' &&
+      github.event.comment.body == '/m4-owner-analytics-pooler-check'
+    permissions: {}
+    environment: m1-source-import
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm the documented candidate without revealing configuration
+        shell: bash
+        env:
+          CONFIGURED_HOST: ${{ secrets.M1_PGHOST }}
+        run: |
+          set -euo pipefail
+          if [[ "${CONFIGURED_HOST:-}" == "aws-0-eu-central-1.pooler.supabase.com" ]]; then
+            echo 'M4_OWNER_ANALYTICS_POOLER_METADATA_MATCH'
+          else
+            echo 'M4_OWNER_ANALYTICS_POOLER_METADATA_UNVERIFIED'
+            exit 2
+          fi
