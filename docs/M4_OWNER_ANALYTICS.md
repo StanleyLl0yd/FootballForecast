@@ -34,7 +34,9 @@ available, the UI must fail closed and identify the data as unavailable.
 
 The server-rendered /admin/analytics route checks existing owner identity before
 opening any connection, rejects non-dedicated credentials and arbitrary hosts,
-uses verified TLS and a bounded read-only transaction, validates the exact
+uses verified TLS with the existing pinned Supabase root CA (bundled for serverless
+runtime, checked against the canonical certificate and DER fingerprint in CI)
+and a bounded read-only transaction, validates the exact
 snapshot shape, and never logs database errors or private rows. It displays
 current-window and strict history separately, 1X2/model goals/likely scores,
 totals and BTTS, explicit abstentions, status and revisions, R15 and window

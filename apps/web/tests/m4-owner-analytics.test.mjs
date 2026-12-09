@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {analyticsConnection} from '../lib/owner-analytics-connection.ts';
+import {X509Certificate} from 'node:crypto';
+import {analyticsConnection, SUPABASE_ROOT_CA} from '../lib/owner-analytics-connection.ts';
 import {parseOwnerScope,parseOwnerSnapshot} from '../lib/owner-analytics-contract.ts';
 
 const NOW='2026-12-09T11:00:00+00:00';
@@ -57,13 +58,19 @@ test('dedicated connection rejects privileged accounts, foreign hosts and TLS ov
     assert.equal(analyticsConnection(bad,project),null);
   assert.equal(analyticsConnection(valid,undefined),null);
 });
+test('bundled Supabase CA matches the canonical pinned certificate',()=>{
+  const canonical=readFileSync(new URL('../../../security/certs/supabase-root-2021-ca.crt',import.meta.url),'utf8');
+  assert.equal(SUPABASE_ROOT_CA,canonical);
+  assert.equal(new X509Certificate(SUPABASE_ROOT_CA).fingerprint256.replaceAll(':','').toLowerCase(),
+    '807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa');
+});
 test('only the protected server reader accesses the database, without cache or logs',()=>{
   const reader=readFileSync(new URL('../lib/owner-analytics.ts',import.meta.url),'utf8');
   const route=readFileSync(new URL('../app/(console)/admin/analytics/page.tsx',import.meta.url),'utf8');
   assert.match(reader,/import 'server-only'/);
   assert.ok(reader.indexOf('await requireOwner()')<reader.indexOf('const raw=process.env'));
   assert.ok(reader.indexOf('await requireOwner()')<reader.indexOf('sql=postgres('));
-  assert.match(reader,/rejectUnauthorized:true/);
+  assert.match(reader,/ssl:\{ca:SUPABASE_ROOT_CA,rejectUnauthorized:true,servername:connection\.host\}/);
   assert.match(reader,/sql\.begin\('read only'/);
   assert.match(reader,/ff_owner_analytics_snapshot\(\$\{scope\.round\},\$\{scope\.team\}\)/);
   assert.doesNotMatch(reader,/console\.(log|error|warn)|service_role|SUPABASE_SERVICE|NEXT_PUBLIC.*DATABASE_URL/);

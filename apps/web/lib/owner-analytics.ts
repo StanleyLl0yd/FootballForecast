@@ -1,7 +1,7 @@
 import 'server-only';
 import postgres from 'postgres';
 import {requireOwner} from './auth';
-import {analyticsConnection} from './owner-analytics-connection';
+import {analyticsConnection, SUPABASE_ROOT_CA} from './owner-analytics-connection';
 import {parseOwnerSnapshot, type Scope, type Snapshot} from './owner-analytics-contract';
 
 export type AnalyticsRead = {state:'ready';snapshot:Snapshot}|{state:'not_configured'|'unavailable'};
@@ -16,7 +16,7 @@ export async function readOwnerAnalytics(scope:Scope):Promise<AnalyticsRead> {
   let sql:ReturnType<typeof postgres>|undefined;
   try {
     sql=postgres({
-      ...connection,ssl:{rejectUnauthorized:true,servername:connection.host},
+      ...connection,ssl:{ca:SUPABASE_ROOT_CA,rejectUnauthorized:true,servername:connection.host},
       max:1,prepare:false,connect_timeout:5,idle_timeout:5,
       onnotice:()=>{},
     });
