@@ -236,8 +236,13 @@ transaction, to run the repository's SELECT-only reports:
   per immutable signed-proof-linked revision, ordered by UTC kickoff and
   revision. Includes directed clubs, Zenit indicator, 1X2 probabilities,
   expected goals and total, pre-kickoff lead, model version and capture-run
-  provenance. ABSTAIN remains explicit with null probabilities/goals.
-  No final-result join, recomputation, model bytes, tokens or source IDs.
+  provenance. Derived analytical columns reconstruct the top three scorelines
+  from the frozen independent-Poisson intensities on the same 0..8 grid,
+  without renormalizing; residual grid mass is explicit. Over/under 2.5 and
+  both teams to score integrate the unbounded Poisson model. These are
+  deterministic read-time derivations, not newly persisted forecasts or
+  calibrated market estimates. Unknown model/rate or ABSTAIN returns null
+  derived fields. No final-result join, model fitting, model bytes, tokens or source IDs.
   The query does not independently verify historical RS256 signatures.
 - [Preliminary evaluation](../research/sql/m4_owner_preliminary_report.sql):
   one row per stored ordinary cohort, with coverage, evaluated fraction,

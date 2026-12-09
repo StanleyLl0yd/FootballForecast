@@ -56,7 +56,10 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
   and stored preliminary metrics provide a private retrieval path without
   granting the web application access. Cumulative metrics weight by evaluated
   matches, not rounds. Both exact-head reports passed independent live SELECT-only
-  verification; #416 integrated. Strict A7 acceptance remains open.
+  verification; #416 released. Add practical private Poisson scoreline, goal
+  total and both-teams-to-score derivations from the immutable forecast rates;
+  keep the 0..8 tail explicit and abstentions null. No model or storage change.
+  Strict A7 acceptance remains open.
 - [ ] Complete remaining strict A6, A7 and A8 requirements when executable.
   #333 and #393/#394 are separate final verification work, not prerequisites
   for the preliminary or independent prospective pipeline.

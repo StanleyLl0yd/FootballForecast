@@ -4,6 +4,7 @@ import sys
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from json import loads
+from math import exp, isclose
 from pathlib import Path
 
 import psycopg
@@ -11,6 +12,7 @@ from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from football_forecast.evaluation.m4_manual_ledger_prepare import prepare_manual_ledger_record
+from football_forecast.models.poisson import poisson_score_distribution
 
 sys.path.insert(0, "ml/tests")
 from test_m4_postmatch_sources import _ledger_preparation_case  # noqa: E402
@@ -316,6 +318,18 @@ def main():
                         assert row["entry_kind"] == "FORECAST" and row["revision"] == 1
                         assert (row["home_win"], row["draw"], row["away_win"]) == (.5, .3, .2)
                         assert row["expected_total"] == 2.0
+                        reference = poisson_score_distribution(1.2, 0.8, cutoff=8)
+                        expected = sorted(reference.scores.items(), key=lambda item: (-item[1], item[0]))[:3]
+                        actual = row["derived_top_scorelines"]
+                        assert len(actual) == 3
+                        for score, ((home, away), probability) in zip(actual, expected, strict=True):
+                            assert (score["home"], score["away"]) == (home, away)
+                            assert isclose(score["probability"], probability, abs_tol=1e-12)
+                        assert isclose(row["derived_score_grid_tail"], reference.tail_mass, abs_tol=1e-12)
+                        assert isclose(row["derived_over_2_5"], 1 - 5 * exp(-2), abs_tol=1e-12)
+                        assert isclose(row["derived_under_2_5"], 5 * exp(-2), abs_tol=1e-12)
+                        assert isclose(row["derived_both_teams_score"],
+                                       (1 - exp(-1.2)) * (1 - exp(-0.8)), abs_tol=1e-12)
                         assert row["lead_minutes"] >= 15
                         assert row["publication_allowed"] is False
                         assert "source_oidc_jwt" not in row and "model_bytes" not in row
@@ -343,7 +357,9 @@ def main():
                         assert revisions[1]["abstention_reason"] == "SYNTHETIC_TEST"
                         assert all(revisions[1][name] is None for name in (
                             "home_win", "draw", "away_win", "expected_home",
-                            "expected_away", "expected_total",
+                            "expected_away", "expected_total", "derived_top_scorelines",
+                            "derived_score_grid_tail", "derived_over_2_5",
+                            "derived_under_2_5", "derived_both_teams_score",
                         ))
                 for role in ("anon", "authenticated", "service_role"):
                     try:
