@@ -81,6 +81,27 @@ run 48267017537 PASS; independent readback confirmed no unverified exact
 kickoff rows and unchanged original history. See
 [private schedule report](../research/sql/m4_owner_window_schedule_history.sql).
 
+## Changed calendar days (under review)
+
+0023 extends the existing schedule ledger, not the model or original
+forecasts. If a tracked directed pair moves outside its original reviewed
+window, changes an agreed day/round, or loses a previously agreed exact
+clock, corroborate the new Moscow day using the already permitted free
+Starter current-season home-club route. If a previously untracked next-round
+match lies outside the planned window (or the conservative round cutoff
+has already passed), it can receive an initial single-day forecast only
+when both sources agree on the date and the server is at least 15 minutes
+before Moscow midnight of that day. Both observations are saved atomically
+with the initial forecast. Ordinary unchanged TBA fixtures need no additional
+request. At most four extra club pages per cycle; no historical/holdout
+route. Date disagreement, ambiguity, unknown IDs, played/adverse status or
+expired day is refused independently. A date-only agreement has NULL kickoff;
+only explicit equal hours yield exact agreement. Prior schedule cutoff and
+original immutable forecast chronology remain binding; no new model output
+on a schedule revision. Previous exact rows remain unchanged. The owner report
+shows DATE_AGREEMENT separately from SCHEDULE_AGREEMENT. Migration not yet
+installed; real changed dates still need actual source observations.
+
 ## Preliminary post-match evaluation (operational; played-match verification pending)
 
 0022 stores append-only private result-observation revisions tied to the

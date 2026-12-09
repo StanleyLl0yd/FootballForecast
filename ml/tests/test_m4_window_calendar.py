@@ -64,3 +64,11 @@ def test_mapping_refuses_ambiguous_names_and_ids():
         ("baltika", "shared"), ("rostov", "old"), ("rostov", "new"),
         ("rubin", "other"), ("unknown", "bad"),
     ]) == {"zenit": "known", "rubin": "other"}
+
+
+def test_scored_and_scheduled_conflict_never_creates_forecast():
+    rows = discover_window_fixtures(page(
+        "Тур 18 26 февраля пятница Зенит Акрон TBA Зенит 2 Акрон 1 "
+        "Краснодар Рубин TBA",
+    ), NOW)
+    assert [row.key for row in rows] == ["rpl-2026-27-krasnodar-rubin"]

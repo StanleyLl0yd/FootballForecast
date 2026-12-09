@@ -16,6 +16,9 @@ select f.fixture_key,f.round_number,f.home_club_key,f.away_club_key,
        original.committed_at as original_forecast_committed_at,
        schedule.revision as latest_schedule_revision,
        schedule.scheduled_kickoff_at as agreed_scheduled_kickoff_at,
+       coalesce(schedule.agreed_local_day,
+         (schedule.scheduled_kickoff_at at time zone 'Europe/Moscow')::date)
+         as agreed_scheduled_local_day,
        schedule.committed_at as schedule_observation_committed_at,
        outcome.revision as latest_result_revision,
        outcome.state as latest_result_state,
@@ -28,7 +31,8 @@ select f.fixture_key,f.round_number,f.home_club_key,f.away_club_key,
             when outcome.state='ADVERSE' then 'ADVERSE'
             when outcome.state='UNRESOLVED' then 'UNRESOLVED'
             when outcome.state='AGREED' then 'PRELIMINARY_RESULT_AGREEMENT'
-            when schedule.id is not null then 'SCHEDULE_AGREEMENT'
+            when schedule.scheduled_kickoff_at is not null then 'SCHEDULE_AGREEMENT'
+            when schedule.id is not null then 'DATE_AGREEMENT'
             else 'WINDOW_ONLY' end as lifecycle_status,
        coalesce(f.revision=1 and f.entry_kind='FORECAST' and outcome.state='AGREED'
          and f.committed_at+interval '15 minutes'<=
@@ -41,7 +45,8 @@ join ff_private.ff_m4_candidate_models m on m.id=f.model_id
 join ff_private.ff_m4_window_forecasts original on original.fixture_key=f.fixture_key
   and original.model_id=f.model_id and original.revision=1
 left join lateral (
-  select s.id,s.revision,s.scheduled_kickoff_at,s.committed_at
+  select s.id,s.revision,s.scheduled_kickoff_at,s.committed_at,
+         (to_jsonb(s)->>'agreed_local_day')::date as agreed_local_day
   from ff_private.ff_m4_window_schedule_revisions s
   where s.window_forecast_id=original.id and s.fixture_key=original.fixture_key
     and not (s.publication_allowed or s.actual_kickoff_attested or s.holdout_2025_26_read)

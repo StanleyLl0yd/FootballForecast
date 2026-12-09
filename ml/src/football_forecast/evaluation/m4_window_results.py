@@ -21,9 +21,9 @@ from football_forecast.research.m4_future_rpl_source import COMPETITION, SEASON,
 from football_forecast.research.m4_window_calendar import (
     _DAY,
     _NAME_TO_SLUG,
-    _NAMES,
     _PAIR,
     _ROUND,
+    _SCORE_PAIR,
     MONTHS,
     MSK,
     WEEKDAYS,
@@ -32,11 +32,6 @@ from football_forecast.research.m4_window_kickoff import _valid_id
 
 _ADVERSE = re.compile(
     r"техническ|присужд|аннулир|не состоял|отмен[её]н|прерван|дисквалифиц",
-    re.IGNORECASE,
-)
-_SCORE = re.compile(
-    rf"(?<!\w)(?P<home>{_NAMES})\s+(?P<h>\d{{1,2}})\s+"
-    rf"(?P<away>{_NAMES})\s+(?P<a>\d{{1,2}})(?![\w:])",
     re.IGNORECASE,
 )
 _ADVERSE_FIELDS = (
@@ -104,7 +99,7 @@ def calendar_results(raw: bytes, observed_at: datetime) -> dict[str, CalendarRes
             for pair in _PAIR.finditer(segment):
                 home, away = (_NAME_TO_SLUG[pair[k].casefold()] for k in ("home", "away"))
                 scheduled_pairs.add(f"rpl-2026-27-{home}-{away}")
-            for pair in _SCORE.finditer(segment):
+            for pair in _SCORE_PAIR.finditer(segment):
                 home, away = (_NAME_TO_SLUG[pair[k].casefold()] for k in ("home", "away"))
                 if home == away:
                     continue

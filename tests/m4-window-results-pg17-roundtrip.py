@@ -134,11 +134,28 @@ def main():
                 (first['id'], first['fixture_key'], KICKOFF, 'synthetic-'+first['fixture_key'],
                  ISSUED, ISSUED, ISSUED),
             )
+            cur.execute(
+                """insert into ff_private.ff_m4_window_schedule_revisions (
+                     window_forecast_id,fixture_key,revision,round_number,agreed_local_day,
+                     source_match_id,matchtv_sha256,openfoot_sha256,matchtv_observed_at,
+                     openfoot_observed_at,code_sha,github_run_id,github_run_attempt,committed_at)
+                   values (%s,%s,1,18,%s,%s,repeat('a',64),repeat('b',64),%s,%s,
+                     repeat('c',40),9922004,1,%s)""",
+                (second['id'], second['fixture_key'], DAY, 'synthetic-'+second['fixture_key'],
+                 ISSUED, ISSUED, ISSUED),
+            )
             cur.execute('alter table ff_private.ff_m4_window_schedule_revisions '
                         'enable trigger ff_m4_window_schedule_clock')
-            scheduled = forecast_by_key(cur)[first['fixture_key']]
+            by_key = forecast_by_key(cur)
+            date_only = by_key[second['fixture_key']]
+            assert date_only['lifecycle_status'] == 'DATE_AGREEMENT'
+            assert date_only['agreed_scheduled_local_day'] == DAY
+            assert date_only['agreed_scheduled_kickoff_at'] is None
+            assert date_only['kickoff_at'] is None and not date_only['actual_kickoff_attested']
+            scheduled = by_key[first['fixture_key']]
             assert scheduled['lifecycle_status'] == 'SCHEDULE_AGREEMENT'
             assert scheduled['agreed_scheduled_kickoff_at'] == KICKOFF
+            assert scheduled['agreed_scheduled_local_day'] == DAY
             assert scheduled['kickoff_at'] is None and not scheduled['actual_kickoff_attested']
             derived = ("derived_top_scorelines", "derived_score_grid_tail", "derived_over_2_5",
                        "derived_under_2_5", "derived_both_teams_score")
