@@ -19,9 +19,11 @@ to bypass safeguards; independent work may proceed when one item is blocked.
   preliminary evaluation and same-cohort baseline deltas. Distinguish
   not-yet-played, unknown, disputed and preliminary results. Verify owner
   access and non-owner denial, no private client/public payload leakage and
-  actual data retrieval. Preserve existing least privilege; no browser-role
-  grants, broad service access or new secrets by default. If required access
-  is unavailable, document the specific blocker and continue other tasks.
+  actual data retrieval. Owner-approved 2026-12-09: use the existing GitHub
+  OAuth session and a single authenticated-only RPC checking current provider
+  identity and session in PostgreSQL. Reuse scoped NOLOGIN roles and FORCE RLS;
+  no direct private-table grants, broad service access, DB login or new secret.
+  Direct server password/pooler activation is superseded.
 - [ ] **P0.7 — catalog freshness.** Last confirmed current-season public
   catalog read (2026-12-08): 136 fixtures, 103 finished, 33 overdue scheduled,
   zero future scheduled; latest row modification 2026-11-01. PitchAPI free

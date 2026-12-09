@@ -140,7 +140,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
           <button type="submit">Показать</button>
           <a className="sources-method" href="/admin/analytics?team=zenit">Только Зенит</a>
         </form></>:<p>{data.state==='not_configured'?
-          'Выделенное серверное чтение ещё не подключено. Прогнозы остаются в приватной базе.':
+          'Приватная аналитика ещё не настроена. Прогнозы остаются в защищённой базе.':
           'Не удалось безопасно прочитать приватные данные. Числа не подставляются; попробуйте позже.'}</p>}
       {overflow&&<p role="status">Достигнут предел 1000 записей. Выберите тур или команду, чтобы увидеть оставшуюся историю.</p>}
     </section>

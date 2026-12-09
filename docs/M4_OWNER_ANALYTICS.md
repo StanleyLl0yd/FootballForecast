@@ -1,69 +1,56 @@
 # P0.6 — private owner analytics
 
-This is an implementation branch, not permission to change production access.
+**Owner decision 2026-12-09:** reuse existing GitHub OAuth via Supabase Auth
+and the Supabase Data API. The previous direct PostgreSQL connection design
+is superseded before any credential was created. #428 successfully provisioned
+the two restricted NOLOGIN roles and fixed read-only snapshot; keep them.
+No new password, Vercel environment variable, pooler activation or service key.
 
-## Narrow server boundary
+## Reviewed access boundary
 
-Existing Vercel metadata exposes only the Supabase publishable key, app base URL,
-and owner GitHub ID. The current authenticated client cannot read the FORCE-RLS
-private ledgers. Do not reuse the administrative ingest password, a service-role
-key, a JWT signing secret, or add browser-role grants.
+- Vercel server route checks the current provider identity using trusted
+  `auth.getUser()` and `APP_OWNER_GITHUB_ID`, then calls the RPC with the same
+  signed session, existing publishable key, bounded scope and timeout.
+- Only `authenticated` receives EXECUTE on the exact new
+  `public.ff_owner_analytics_rpc(integer,text)`. Anonymous and service
+  roles cannot execute it. Every other public routine and relation remains
+  covered by the strict public-surface attestation.
+- The RPC runs as the existing `ff_owner_analytics` NOLOGIN, NOBYPASSRLS
+  reader, with locked search path. Before any report read, it requires
+  a current GitHub identity matching the established numeric owner ID,
+  verified JWT subject and an existing session for that same user.
+  Unlinked, banned, anonymous, missing or revoked sessions fail closed.
+  No caller-controlled identity argument or mutable user metadata.
+- A private security-barrier view, owned by the managed provisioner with
+  existing Auth catalog access, returns only a boolean for that session.
+  The restricted reader receives no access to the Auth schema/tables or
+  other identity data. The existing private snapshot remains inaccessible
+  directly to browser and service roles; its separate NOLOGIN definer has
+  the original eight FORCE-RLS policies and column restrictions.
+- Neither role gains LOGIN, BYPASSRLS, administrative privileges or direct
+  mutation privileges. Temporary schema CREATE and provisioner SET are
+  revoked within the provisioning transaction.
 
-The proposed dedicated server login `ff_owner_analytics` can only execute
-`ff_private.ff_owner_analytics_snapshot(integer,text)` in the private schema.
-The function has fixed report SQL, no dynamic SQL, a locked search path, and a
-separate NOLOGIN, NOBYPASSRLS owner with scoped column SELECT grants and RLS
-policies. Neither role receives model bytes, OIDC receipts, source bodies,
-provider identifiers or mutation privileges. Canonical existing owner reports
-are used; `node scripts/build-owner-analytics-sql.mjs --check` verifies the
-generated provisioning file. Separate window and strict preliminary cohorts
-are not combined. Filtered forecast/history arrays are limited to 1001 rows
-(overflow explicitly indicated by the UI); metrics stay full-cohort.
+## Deployment and verification
 
-`database/provisioning/m4_owner_analytics.sql` is deliberately not an automatic
-migration. CI executes it in a rollback-only disposable PG17 transaction.
-Both roles start NOLOGIN. Actual role/policy creation, dedicated password/login
-activation, production-only server credential and real authenticated owner
-retrieval require explicit authorization of that access boundary and secure
-provisioning. Do not put a database password in Git, chat, logs, public
-artifacts, a NEXT_PUBLIC variable or preview deployments. No production grants
-or secrets have been changed. Until an authorized server connection is
-available, the UI must fail closed and identify the data as unavailable.
+`database/provisioning/m4_owner_analytics.sql` is the already-applied base
+provisioning. `database/provisioning/m4_owner_analytics_rpc.sql` is separately
+applied only after owner-approved reviewed integration and mandatory checks.
+It requires both roles, exact snapshot, and unique current owner identity.
+CI reproduces managed non-superuser provisioning, positive owner and negative
+non-owner/forged metadata/missing or mismatched/revoked session/unlinked/banned/
+anonymous/service role cases, exact public-surface posture and the existing
+snapshot validator. No real identity or session data is copied into fixtures.
+After activation, verify catalog, anonymous API refusal and real owner
+retrieval without exposing tokens or payloads. Application failures remain
+unavailable, not invented zeros. Do not claim acceptance from synthetic tests.
 
 ## Owner experience
 
-The server-rendered /admin/analytics route checks existing owner identity before
-opening any connection, rejects non-dedicated credentials and arbitrary hosts,
-uses verified TLS with the existing pinned Supabase root CA (bundled for serverless
-runtime, checked against the canonical certificate and DER fingerprint in CI)
-and a bounded read-only transaction, validates the exact
-snapshot shape, and never logs database errors or private rows. It displays
-current-window and strict history separately, 1X2/model goals/likely scores,
-totals and BTTS, explicit abstentions, status and revisions, R15 and window
-proper scores/coverage and baseline deltas. Team and round filters are bound
-parameters; Zenit has a quick filter. Metrics stay same-cohort, not team-level.
-Unknown or failed data reads remain unavailable, never a fake zero or result.
-
-## Activation metadata check
-
-The protected `m4-owner-window-capture.yml` has a separate owner-only
-`/m4-owner-analytics-pooler-check` command on #304. The first fixed candidate
-check on released #426 returned UNVERIFIED (run 48313463440), as the existing
-`M1_PGHOST` does not match the example `aws-0` host. Supabase explicitly states
-that the shared pooler cluster index is not derivable from the region:
-https://supabase.com/kb/troubleshooting/tenant-or-user-not-found.
-
-Use only the already verified configured host, not a guessed endpoint. The
-command accepts the exact documented shared-pooler hostname form for the
-independently verified eu-central-1 region, with a canonical numeric index
-of at most three digits. It emits only this validated public routing index
-or a fixed DIRECT_HOST_ONLY/UNVERIFIED status. It never outputs the configured
-host, credentials, connection string, arbitrary substring, private rows or
-source responses. No database or source/network request, no capture or
-evaluation, no extra secret access. A direct or unrecognized host leaves
-session pooler activation blocked. Run only on reviewed protected main; the
-command neither provisions a role nor activates a secret.
-
-## Managed PostgreSQL provisioning compatibility
-
-Supabase PostgreSQL 17 uses a non-superuser `postgres` with CREATEROLE. Newly created roles give the creator ADMIN, not SET, by default. The first live provisioning attempt failed atomically at the function ownership transfer (SQLSTATE 42501); both roles and the function remained absent. The generated SQL now grants EXECUTE before ownership transfer, temporarily grants SET (not INHERIT or ADMIN) on the newly created definer only to the current provisioner, and revokes that exact self-grant and temporary schema CREATE before commit. No additional membership is given to either analytics role. The managed provisioner's implicit ADMIN-only membership remains unchanged. CI provisions under a disposable non-superuser CREATEROLE schema/table owner and verifies the absence of residual SET/INHERIT/CREATE plus the original read/denial contract. No credential or real data is included in provisioning SQL.
+The server-rendered /admin/analytics route remains dynamic and uncached. It
+displays the existing separate window and strict history, 1X2, expected model
+goals (not measured xG), likely scores, totals, BTTS, abstentions, status and
+revisions, R15 and window proper scores, coverage and same-cohort baseline
+deltas. Team and round filters remain bounded; Zenit has a quick filter.
+No changes to frozen models, historical data, source rights, immutable
+predictions, post-match protocol or consumed holdout.

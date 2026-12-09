@@ -25,10 +25,12 @@ of practical value, without waiting for a blocked item:
    schedule/result revisions, 1X2, model expected goals, likely scores,
    totals, BTTS, abstentions, coverage and preliminary evaluation. Reuse
    the existing protected owner routes and verified SQL reports. Design
-   for server-side owner authorization, minimal read scope, no public or
-   client exposure, no secret expansion and no browser-role grants. Do not
-   bypass current access boundaries; if a new privilege or credential is
-   genuinely necessary, isolate that decision and continue independent work.
+   for server-side owner authorization, minimal read scope and no public
+   data exposure or secret expansion. Owner decision 2026-12-09: use existing
+   GitHub OAuth and one authenticated Supabase RPC independently checking
+   the current trusted identity and live session. Grant only that guarded
+   RPC EXECUTE to authenticated; no browser table/schema grants, anonymous
+   analytics access, direct DB login or extra credential.
 2. Restore eligible current-season RPL catalog freshness without making the
    independent private cycle depend on it. Use a minimal actual free-source
    probe when credentials are available, corroborate facts, preserve source
