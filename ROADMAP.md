@@ -68,6 +68,10 @@ cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS
   February 2027, but exact independent kickoff minutes are not confirmed.
   Do not admit placeholder times. All full-round/identity/time gates remain
   mandatory for the separate strict tier, not preliminary window forecasts.
+- [ ] Extend the private date-window forecast report with the same likely
+  scores, explicit score-grid tail, totals and BTTS derivations already used
+  for strict A5 history. Verify synthetic PG17 and actual owner-only readback;
+  no model refit, new storage, web grants or public forecast.
 - [ ] Repeat post-match preliminary evaluation; make results useful privately
   without adding unnecessary web privileges. The owner prospective screen
   shows the dated verified R15 storage outcome separately from the historical

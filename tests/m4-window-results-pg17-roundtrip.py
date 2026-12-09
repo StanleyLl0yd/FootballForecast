@@ -7,7 +7,7 @@ or premature input before staging the synthetic reporting fixtures.
 """
 import os
 from datetime import UTC, date, datetime, timedelta
-from math import isclose
+from math import exp, factorial, isclose
 from pathlib import Path
 
 import psycopg
@@ -16,6 +16,7 @@ from psycopg.rows import dict_row
 from football_forecast.evaluation.scoring import brier_score, log_loss, ranked_probability_score
 
 REPORT = Path("research/sql/m4_owner_window_evaluation.sql").read_text(encoding="utf-8")
+FORECAST_REPORT = Path("research/sql/m4_owner_window_forecasts.sql").read_text(encoding="utf-8")
 ISSUED = datetime(2026, 12, 9, tzinfo=UTC)
 KICKOFF = datetime(2027, 2, 26, 15, tzinfo=UTC)
 OBSERVED = datetime(2027, 2, 27, 8, tzinfo=UTC)
@@ -108,6 +109,31 @@ def main():
             anchor(cur, model, 18, "rubin", "baltika", None)
             cur.execute("alter table ff_private.ff_m4_window_forecasts "
                         "enable trigger ff_m4_window_clock")
+            # Same immutable rates, independent unnormalized Python grid.
+            forecasts = cur.execute(FORECAST_REPORT).fetchall()
+            assert len(forecasts) == 3
+            derived = ("derived_top_scorelines", "derived_score_grid_tail", "derived_over_2_5",
+                       "derived_under_2_5", "derived_both_teams_score")
+            grid = sorted(
+                ((h, a, exp(-2.0)*1.2**h*.8**a/(factorial(h)*factorial(a)))
+                 for h in range(9) for a in range(9)),
+                key=lambda item: (-item[2], item[0], item[1]),
+            )
+            for forecast in forecasts:
+                if forecast["entry_kind"] == "ABSTAIN":
+                    assert all(forecast[column] is None for column in derived)
+                    continue
+                actual = forecast["derived_top_scorelines"]
+                assert [(x["home"], x["away"]) for x in actual] == [(h, a) for h, a, _ in grid[:3]]
+                assert all(isclose(x["probability"], expected, abs_tol=1e-12)
+                           for x, (_, _, expected) in zip(actual, grid[:3], strict=True))
+                assert isclose(forecast["derived_score_grid_tail"],
+                               1-sum(p for _, _, p in grid), abs_tol=1e-12)
+                assert isclose(forecast["derived_over_2_5"], 1-5*exp(-2), abs_tol=1e-12)
+                assert isclose(forecast["derived_under_2_5"], 5*exp(-2), abs_tol=1e-12)
+                assert isclose(forecast["derived_both_teams_score"],
+                               (1-exp(-1.2))*(1-exp(-.8)), abs_tol=1e-12)
+                assert forecast["kickoff_at"] is None
             row = total(cur)
             assert (row["tracked_fixtures"], row["forecasts"], row["abstentions"],
                     row["pending"], row["preliminary_scored"]) == (3, 2, 1, 2, 0)

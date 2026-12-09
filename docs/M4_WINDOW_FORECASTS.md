@@ -46,7 +46,12 @@ change, model fitting, public forecast or strict A5/A6 acceptance.
   errors report only a bounded status, never private match values or counts.
 
 Read the private [window forecast report](../research/sql/m4_owner_window_forecasts.sql)
-via the existing authorized connection. Keep it separate from strict
+via the existing authorized connection. For each stored Poisson forecast,
+read-time analytics derive the three most likely scorelines from the
+unnormalized 0..8 grid (explicit residual mass), unbounded over/under 2.5
+and both-teams-to-score probabilities. Abstentions retain null analytics.
+These are derived from immutable rates, not new forecasts, exact kickoff,
+calibration claims or final results. Keep it separate from strict
 [forecast history](../research/sql/m4_owner_forecast_history.sql) and
 stored preliminary metrics. No public API or GUI privileges.
 
