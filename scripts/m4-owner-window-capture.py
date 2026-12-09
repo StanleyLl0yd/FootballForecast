@@ -142,9 +142,8 @@ def store(cur, fixture, model_id, prediction, digest, observed_at):
     cur.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))",
                 ("window:" + fixture.key,))
     previous = cur.execute(
-        """select id,revision,round_number,window_start,window_end
-           from ff_private.ff_m4_window_forecasts
-           where fixture_key=%s and model_id=%s order by revision desc limit 1""",
+        """select id from ff_private.ff_m4_window_forecasts
+           where fixture_key=%s and model_id=%s limit 1""",
         (fixture.key, model_id),
     ).fetchone()
     # Schedule changes are metadata, not fresh outputs of a fixed model.

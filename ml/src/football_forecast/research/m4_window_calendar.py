@@ -59,6 +59,13 @@ _PAIR = re.compile(
 )
 
 
+_SCORE_PAIR = re.compile(
+    rf"(?<!\w)(?P<home>{_NAMES})\s+(?P<h>\d{{1,2}})\s+"
+    rf"(?P<away>{_NAMES})\s+(?P<a>\d{{1,2}})(?![\w:])",
+    re.IGNORECASE,
+)
+
+
 @dataclass(frozen=True, slots=True)
 class WindowFixture:
     round_number: int
@@ -113,6 +120,7 @@ def scheduled_displays(raw: bytes, observed_at: datetime) -> tuple[ScheduledDisp
     headings = list(_ROUND.finditer(visible))
     rounds = Counter(int(m[1]) for m in headings)
     candidates = []
+    scored_pairs = set()
     for index, heading in enumerate(headings):
         number = int(heading[1])
         if number not in _WINDOWS or rounds[number] != 1:
@@ -130,6 +138,9 @@ def scheduled_displays(raw: bytes, observed_at: datetime) -> tuple[ScheduledDisp
                 continue
             segment = section[marker.end():days[day_index + 1].start()
                               if day_index + 1 < len(days) else len(section)]
+            for pair in _SCORE_PAIR.finditer(segment):
+                home, away = (_NAME_TO_SLUG[pair[k].casefold()] for k in ("home", "away"))
+                scored_pairs.add(f"rpl-2026-27-{home}-{away}")
             for pair in _PAIR.finditer(segment):
                 home, away = (_NAME_TO_SLUG[pair[k].casefold()] for k in ("home", "away"))
                 if home != away:
@@ -139,7 +150,7 @@ def scheduled_displays(raw: bytes, observed_at: datetime) -> tuple[ScheduledDisp
     by_pair = Counter(f.key for f in candidates)
     by_club = Counter((f.round_number, club) for f in candidates for club in (f.home, f.away))
     return tuple(
-        f for f in candidates if by_pair[f.key] == 1
+        f for f in candidates if by_pair[f.key] == 1 and f.key not in scored_pairs
         and by_club[f.round_number, f.home] == by_club[f.round_number, f.away] == 1
     )
 

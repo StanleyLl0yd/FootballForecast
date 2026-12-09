@@ -16,7 +16,7 @@ select f.fixture_key,f.round_number,f.home_club_key,f.away_club_key,
        original.committed_at as original_forecast_committed_at,
        schedule.revision as latest_schedule_revision,
        schedule.scheduled_kickoff_at as agreed_scheduled_kickoff_at,
-       coalesce((to_jsonb(schedule)->>'agreed_local_day')::date,
+       coalesce(schedule.agreed_local_day,
          (schedule.scheduled_kickoff_at at time zone 'Europe/Moscow')::date)
          as agreed_scheduled_local_day,
        schedule.committed_at as schedule_observation_committed_at,
