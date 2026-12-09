@@ -1,12 +1,15 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from json import dumps
 
 import pytest
 
 from football_forecast.data.contracts import DataError
-from football_forecast.research.m4_window_calendar import scheduled_displays
+from football_forecast.research.m4_window_calendar import planned_window, scheduled_displays
 from football_forecast.research.m4_window_kickoff import (
+    CalendarAnchor,
+    corroborate_calendar_day,
     corroborate_scheduled_day,
+    pending_calendar_dates,
     pending_schedule_days,
 )
 
@@ -86,3 +89,68 @@ def test_source_requests_only_for_changed_tracked_exact_clocks():
     assert pending_schedule_days((first,), {
         first.key: (18, datetime(2026, 12, 8, tzinfo=UTC)),
     }, NOW) == {}
+
+
+def test_date_change_requires_agreement_but_ordinary_tba_does_not():
+    rows = scheduled_displays(
+        "<p>Тур 18 02 марта вторник Зенит Факел TBA "
+        "26 февраля пятница Ростов ЦСКА TBA</p>".encode(), NOW,
+    )
+    moved, ordinary = rows
+    assert pending_calendar_dates(rows, {}, NOW) == (moved,)
+    tracked = {moved.key: CalendarAnchor(planned_window(moved))}
+    assert pending_calendar_dates(rows, tracked, NOW) == (moved,)
+    same = {moved.key: CalendarAnchor(planned_window(moved), 18, moved.local_day)}
+    assert pending_calendar_dates(rows, same, NOW) == ()
+    # Missing initial forecast can still be issued before a later actual day
+    # when the reviewed round's original conservative cutoff has passed.
+    later = scheduled_displays(
+        "<p>Тур 18 01 марта понедельник Зенит Факел TBA</p>".encode(), NOW,
+    )
+    assert pending_calendar_dates(
+        later, {}, datetime(2027, 2, 27, tzinfo=UTC),
+    ) == later
+    assert pending_calendar_dates((ordinary,), {}, datetime(2027, 2, 26, tzinfo=UTC)) == ()
+
+
+def test_date_only_team_agreement_never_invents_exact_time():
+    display, = scheduled_displays(
+        "<p>Тур 18 02 марта вторник Зенит Факел TBA</p>".encode(), NOW,
+    )
+    match = row("Zenit", "Fakel", "club-z", "club-f", "2027-03-02T15:30:00Z", "match-z")
+    agreement = corroborate_calendar_day(envelope(match), display, "club-z", "club-f", NOW)
+    assert agreement is not None
+    assert agreement.scheduled_day == date(2027, 3, 2)
+    assert agreement.scheduled_kickoff is None
+    assert corroborate_calendar_day(
+        envelope(match), display, "club-z", "club-f", NOW, "other-match",
+    ) is None
+    assert corroborate_calendar_day(
+        envelope(match), display, "club-z", "club-f", datetime(2027, 3, 2, tzinfo=UTC),
+    ) is None
+    assert corroborate_calendar_day(envelope(), display, "club-z", "club-f", NOW) is None
+    match["kickoffAt"] = "2027-03-01T15:30:00Z"
+    assert corroborate_calendar_day(envelope(match), display, "club-z", "club-f", NOW) is None
+    match["kickoffAt"] = "2027-03-02T15:30:00Z"
+    match["status"] = "finished"
+    assert corroborate_calendar_day(envelope(match), display, "club-z", "club-f", NOW) is None
+
+
+def test_exact_time_and_disappearing_clock_are_separate_schedule_observations():
+    display, = scheduled_displays(
+        "<p>Тур 18 02 марта вторник Зенит Факел 18:30</p>".encode(), NOW,
+    )
+    match = row("Zenit", "Fakel", "club-z", "club-f", "2027-03-02T15:30:00Z", "match-z")
+    agreement = corroborate_calendar_day(envelope(match), display, "club-z", "club-f", NOW)
+    assert agreement.scheduled_kickoff == display.candidate_kickoff
+    match["kickoffAt"] = "2027-03-02T16:30:00Z"
+    assert corroborate_calendar_day(
+        envelope(match), display, "club-z", "club-f", NOW,
+    ).scheduled_kickoff is None
+    tba, = scheduled_displays(
+        "<p>Тур 18 02 марта вторник Зенит Факел TBA</p>".encode(), NOW,
+    )
+    tracked = {display.key: CalendarAnchor(
+        planned_window(display), 18, display.local_day, display.candidate_kickoff,
+    )}
+    assert pending_calendar_dates((tba,), tracked, NOW) == (tba,)

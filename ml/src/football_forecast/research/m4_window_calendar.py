@@ -144,6 +144,11 @@ def scheduled_displays(raw: bytes, observed_at: datetime) -> tuple[ScheduledDisp
     )
 
 
+def planned_window(row: ScheduledDisplay) -> WindowFixture:
+    start, end = map(date.fromisoformat, _WINDOWS[row.round_number])
+    return WindowFixture(row.round_number, row.home, row.away, start, end)
+
+
 def discover_window_fixtures(raw: bytes, observed_at: datetime) -> tuple[WindowFixture, ...]:
     """Independently admit valid matches in the next available future round.
 
@@ -152,11 +157,10 @@ def discover_window_fixtures(raw: bytes, observed_at: datetime) -> tuple[WindowF
     """
     eligible = []
     for row in scheduled_displays(raw, observed_at):
-        start, end = map(date.fromisoformat, _WINDOWS[row.round_number])
-        if start <= row.local_day <= end:
-            fixture = WindowFixture(row.round_number, row.home, row.away, start, end)
-            if observed_at + timedelta(minutes=15) <= fixture.earliest_utc:
-                eligible.append(fixture)
+        fixture = planned_window(row)
+        if (fixture.window_start <= row.local_day <= fixture.window_end
+                and observed_at + timedelta(minutes=15) <= fixture.earliest_utc):
+            eligible.append(fixture)
     if not eligible:
         return ()
     next_round = min(f.round_number for f in eligible)
