@@ -1,0 +1,31 @@
+# P0.6 — private owner analytics
+
+This is an implementation branch, not permission to change production access.
+
+## Narrow server boundary
+
+Existing Vercel metadata exposes only the Supabase publishable key, app base URL,
+and owner GitHub ID. The current authenticated client cannot read the FORCE-RLS
+private ledgers. Do not reuse the administrative ingest password, a service-role
+key, a JWT signing secret, or add browser-role grants.
+
+The proposed dedicated server login `ff_owner_analytics` can only execute
+`ff_private.ff_owner_analytics_snapshot(integer,text)` in the private schema.
+The function has fixed report SQL, no dynamic SQL, a locked search path, and a
+separate NOLOGIN, NOBYPASSRLS owner with scoped column SELECT grants and RLS
+policies. Neither role receives model bytes, OIDC receipts, source bodies,
+provider identifiers or mutation privileges. Canonical existing owner reports
+are used; `node scripts/build-owner-analytics-sql.mjs --check` verifies the
+generated provisioning file. Separate window and strict preliminary cohorts
+are not combined. Filtered forecast/history arrays are limited to 1001 rows
+(overflow explicitly indicated by the UI); metrics stay full-cohort.
+
+`database/provisioning/m4_owner_analytics.sql` is deliberately not an automatic
+migration. CI executes it in a rollback-only disposable PG17 transaction.
+Both roles start NOLOGIN. Actual role/policy creation, dedicated password/login
+activation, production-only server credential and real authenticated owner
+retrieval require explicit authorization of that access boundary and secure
+provisioning. Do not put a database password in Git, chat, logs, public
+artifacts, a NEXT_PUBLIC variable or preview deployments. No production grants
+or secrets have been changed. Until an authorized server connection is
+available, the UI must fail closed and identify the data as unavailable.

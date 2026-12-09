@@ -48,6 +48,12 @@ jobs:
         run: bash scripts/m0-isolated-restore-ci.sh "${{ job.services.postgres.id }}"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5 pinned
         with: {node-version: '22'}
+      - name: Verify scoped owner analytics provisioning and read contract
+        shell: bash
+        run: |
+          node scripts/build-owner-analytics-sql.mjs --check
+          { printf 'begin;\n'; cat database/provisioning/m4_owner_analytics.sql database/tests/0034_m4_owner_analytics.sql; printf '\nrollback;\n'; } |
+            docker exec -i "${{ job.services.postgres.id }}" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres
       - name: Commit and replay 720 synthetic source rows against disposable PostgreSQL 17
         shell: bash
         run: |
