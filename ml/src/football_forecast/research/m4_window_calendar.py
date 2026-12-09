@@ -192,3 +192,23 @@ def unambiguous_provider_ids(rows) -> dict[str, str]:
         slug: next(iter(ids)) for slug, ids in by_slug.items()
         if len(ids) == 1 and len(by_id[next(iter(ids))]) == 1
     }
+
+
+def reviewed_model_ids(ids: dict[str, str], model_ids: set[str]) -> dict[str, str]:
+    """Map verified current club IDs to the existing frozen model's keys.
+
+    One reviewed Dynamo Moscow spelling alias was corroborated on 26 distinct
+    directed 2024/25 matches against the pinned independent named calendar.
+    No fuzzy matching, new club strengths, model bytes or holdout changes.
+    Source IDs remain unchanged in the forecast ledger.
+    """
+    resolved = {club: provider_id for club, provider_id in ids.items()
+                if provider_id in model_ids}
+    current = ids.get("dynamo_moscow")
+    if (current is not None and current not in model_ids
+            and re.fullmatch(r"team_dynamo_moscow_[a-z]{4}", current)):
+        historical = current.replace("dynamo", "dinamo", 1)
+        if historical in model_ids and historical not in ids.values():
+            resolved["dynamo_moscow"] = historical
+    counts = Counter(resolved.values())
+    return {club: key for club, key in resolved.items() if counts[key] == 1}

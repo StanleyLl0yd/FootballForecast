@@ -6,6 +6,7 @@ import pytest
 from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_window_calendar import (
     discover_window_fixtures,
+    reviewed_model_ids,
     unambiguous_provider_ids,
 )
 
@@ -72,3 +73,31 @@ def test_scored_and_scheduled_conflict_never_creates_forecast():
         "Краснодар Рубин TBA",
     ), NOW)
     assert [row.key for row in rows] == ["rpl-2026-27-krasnodar-rubin"]
+
+
+def test_reviewed_model_spelling_alias_preserves_source_identity():
+    current = {"dynamo_moscow": "team_dynamo_moscow_test",
+               "dynamo_makhachkala": "other-dynamo",
+               "zenit": "known-z", "rodina": "unknown-r"}
+    original = dict(current)
+    strengths = {"team_dinamo_moscow_test", "other-dynamo", "known-z"}
+    resolved = reviewed_model_ids(current, strengths)
+    assert resolved == {"dynamo_moscow": "team_dinamo_moscow_test",
+                        "dynamo_makhachkala": "other-dynamo", "zenit": "known-z"}
+    assert current == original
+    assert "rodina" not in resolved
+    assert reviewed_model_ids(current, strengths | {current["dynamo_moscow"]})[
+        "dynamo_moscow"
+    ] == current["dynamo_moscow"]
+
+
+def test_model_alias_never_guesses_other_clubs_or_ambiguous_identity():
+    old = "team_dinamo_moscow_test"
+    new = "team_dynamo_moscow_test"
+    assert reviewed_model_ids({"rodina": new}, {old}) == {}
+    assert reviewed_model_ids({"dynamo_moscow": new}, {"different-model-team"}) == {}
+    assert reviewed_model_ids({"dynamo_moscow": new, "rostov": old}, {old}) == {
+        "rostov": old,
+    }
+    assert reviewed_model_ids({"dynamo_moscow": "team_dynamo_moscow_wrong"}, {old}) == {}
+    assert reviewed_model_ids({"zenit": "shared", "rostov": "shared"}, {"shared"}) == {}

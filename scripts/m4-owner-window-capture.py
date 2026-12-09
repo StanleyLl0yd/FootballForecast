@@ -31,6 +31,7 @@ from football_forecast.research.m4_private_candidate import private_candidate_di
 from football_forecast.research.m4_window_calendar import (
     WindowFixture,
     discover_window_fixtures,
+    reviewed_model_ids,
     scheduled_displays,
     unambiguous_provider_ids,
 )
@@ -130,9 +131,11 @@ def decision(candidate, ids, fixture):
     if not home_id or not away_id or home_id == away_id:
         return ("ABSTAIN", "UNKNOWN_OR_AMBIGUOUS_CLUB_ID", home_id, away_id, *([None] * 5))
     model_ids = {row[0] for row in json.loads(candidate.artifact_bytes)["teams"]}
-    if home_id not in model_ids or away_id not in model_ids:
+    resolved = reviewed_model_ids(ids, model_ids)
+    model_home, model_away = resolved.get(fixture.home), resolved.get(fixture.away)
+    if not model_home or not model_away or model_home == model_away:
         return ("ABSTAIN", "UNKNOWN_MODEL_CLUB_ID", home_id, away_id, *([None] * 5))
-    result = private_candidate_distribution(candidate, home_id, away_id)
+    result = private_candidate_distribution(candidate, model_home, model_away)
     result.validate()
     return ("FORECAST", None, home_id, away_id, result.home_win, result.draw,
             result.away_win, result.expected_home, result.expected_away)
