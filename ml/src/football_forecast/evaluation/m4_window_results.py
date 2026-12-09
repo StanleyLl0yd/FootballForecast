@@ -19,14 +19,14 @@ from football_forecast.research.m4_future_rpl_identity import _club
 from football_forecast.research.m4_future_rpl_independent import MAX_CALENDAR_BYTES, VisibleText
 from football_forecast.research.m4_future_rpl_source import COMPETITION, SEASON, _utc
 from football_forecast.research.m4_window_calendar import (
-    MONTHS,
-    MSK,
-    WEEKDAYS,
     _DAY,
     _NAME_TO_SLUG,
     _NAMES,
     _PAIR,
     _ROUND,
+    MONTHS,
+    MSK,
+    WEEKDAYS,
 )
 from football_forecast.research.m4_window_kickoff import _valid_id
 
