@@ -1,9 +1,60 @@
 # FootballForecast product roadmap
 
-**Current: 2026-12-08. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
+**Current: 2026-12-09. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
 The owner approved Product-First, Forecast-Driven, Evidence-Based,
 Autonomous, Release-Oriented Development. See [AGENTS.md](AGENTS.md)
 and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
+
+## Next product boundary — usable private analytics (owner direction 2026-12-09)
+
+The preliminary cycle is deployed and verified through winter state
+([#419](https://github.com/StanleyLl0yd/FootballForecast/pull/419)–[#424](https://github.com/StanleyLl0yd/FootballForecast/pull/424)).
+Do not reopen completed slices or invent additional preparatory work.
+Priority below is execution order, not a new strict milestone or permission
+to bypass safeguards; independent work may proceed when one item is blocked.
+
+- [ ] **P0.6 — owner-facing private analytics.** Reuse the protected owner
+  console and existing SQL reports to deliver actual forecast history, 1X2,
+  expected goals, likely scores, O/U2.5, BTTS, lifecycle, exclusions,
+  preliminary evaluation and same-cohort baseline deltas. Distinguish
+  not-yet-played, unknown, disputed and preliminary results. Verify owner
+  access and non-owner denial, no private client/public payload leakage and
+  actual data retrieval. Preserve existing least privilege; no browser-role
+  grants, broad service access or new secrets by default. If required access
+  is unavailable, document the specific blocker and continue other tasks.
+- [ ] **P0.7 — catalog freshness.** Last confirmed current-season public
+  catalog read (2026-12-08): 136 fixtures, 103 finished, 33 overdue scheduled,
+  zero future scheduled; latest row modification 2026-11-01. PitchAPI free
+  current-only route is a candidate, blocked on an available free API key and
+  real response verification. No guessed credentials, paid services,
+  restricted routes or holdout refetch. Use independently corroborated
+  eligible facts, bounded acquisition and existing publication safeguards.
+  Keep public refresh independent of private forecasting; no stale-as-live UI.
+- [ ] **P1.1 — actionable model decision.** Use existing four completed
+  private challenger studies and comparable chronological cohorts to identify
+  the most promising candidate. Privately summarize proper scores, coverage,
+  uncertainty and tradeoffs against frozen champion; no unsupported ranking,
+  repeat fixed studies, hidden tuning or automatic promotion. If earlier
+  numeric outputs were not retained, document that limitation rather than
+  fabricating results; justify any separate future experiment. Keep champion
+  unchanged until appropriate prospective evidence and applicable approval.
+- [ ] **P0.8 — observe actual operation.** First autonomous scheduled trigger,
+  genuine corroborated schedule revision and actual post-match preliminary
+  scoring remain unobserved. Verify them once when events occur; no redundant
+  winter reruns. Continue bounded recurring operation, monitor failures and
+  exclusions, preserve immutable originals and separately linked corrections.
+- [ ] **P1.2 — useful team/Zenit analytics.** Present forecast factors, team
+  form and league context from eligible data with honest limitations; prefer
+  working owner-facing functionality to speculative feature enrichment.
+- [ ] **Recovery risk review (#96).** Reassess the accepted absence of actual
+  production backup now that immutable forecasts exist; plan a simple free
+  private recovery path. No live export/upload, new secret or external
+  account without applicable authorization. Not a retroactive acceptance gate.
+
+Strict A6–A8 remain open. No model promotion, public forecasts, paid services,
+holdout reuse, or changes to visibility or security boundaries are implied.
+Optional feature/league expansion remains lower priority. See
+[known limitations](docs/KNOWN_LIMITATIONS.md) and [checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
 
 ## P0 — operational RPL forecasts and evaluation
 
@@ -25,8 +76,11 @@ cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS
   readback PASS; no unconfirmed exact time written. Real exact agreement
   awaits published times. #424 extends independent changed-day agreement and
   uncovered next-round admission with conservative single-day lead, no invented
-  hour or duplicate predictions. Live 0023 and real changed-day verification
-  remain pending.
+  hour or duplicate predictions. Live 0023 installed; protected cycle
+  [48286962247](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/48286962247)
+  and independent readback PASS with original 6/2 partition unchanged. Real
+  changed-day and exact-time observations remain pending; implementation and
+  migration are complete, event-dependent verification is not.
 - [ ] P0.5: automate post-match preliminary evaluation of original individual
   window forecasts. Compare current-season calendar score and free Starter
   result, require real server-time lead before even the reported match day,
@@ -77,7 +131,9 @@ cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS
   no model refit, new storage, web grants or public forecast. #422 integrated;
   verified PostgreSQL reference and private live SELECT-only readback. Add
   latest schedule/result observation, original-only evaluation eligibility,
-  explicit lifecycle and links from the protected dated status screen.
+  explicit lifecycle and links from the protected dated status screen: #423
+  released with verified private SQL report. Numeric owner web delivery remains
+  open under P0.6.
 - [ ] Repeat post-match preliminary evaluation; make results useful privately
   without adding unnecessary web privileges. The owner prospective screen
   shows the dated verified R15 storage outcome separately from the historical

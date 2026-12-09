@@ -14,7 +14,9 @@ const dataCenter=read('../apps/web/app/(console)/data/page.tsx');
 test('public shell and README report current M4 and preserve accepted milestone history',()=>{
   assert.match(shell,/M4 · 5\/8 · Закрытое прогнозирование/);
   assert.doesNotMatch(shell,/M2 · Принят · M3 · Исследование/);
-  assert.match(readme,/Актуальный статус \(08\.12\.2026\): M0–M3 приняты; M4 открыт, 5\/8/);
+  const current=readme.match(/Актуальный статус \((\d{2})\.(\d{2})\.(\d{4})\): M0–M3 приняты; M4 открыт, 5\/8/);
+  assert.ok(current,'README must state the dated current M4 status');
+  assert.ok(read('../ROADMAP.md').includes('**Current: '+current[3]+'-'+current[2]+'-'+current[1]+'. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8'), 'README and roadmap current dates/status must agree');
   assert.match(readme,/Архивные сведения M0–M3/);
   assert.doesNotMatch(shell,/M0 · Подготовка данных/);
   assert.match(readme,/M1 ACCEPTED \(02\.11\.2026\)/);
