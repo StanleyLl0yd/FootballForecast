@@ -19,10 +19,10 @@ export default async function Page(){
           data.state==='not_configured'?'Подключение данных не настроено':'Нет ближайших матчей с подтверждённым временем'}
         description={data.state==='unavailable'?'Публичные данные временно недоступны. Попробуйте позже.':
           data.state==='not_configured'?'Администратор ещё не указал публичные настройки Supabase.':
-          'Часть будущих встреч пока имеет только дату без подтверждённого часа начала. Такие матчи не отображаются как точное расписание.'}/>}
+          'Публичный каталог может отставать. Отсутствие записей не означает отсутствие матчей; неподтверждённые часы начала не публикуются.'}/>}
     </section>
     <section className="panel"><h2>Матчи с неподтверждённым результатом</h2>
-      <p>Время начала этих матчей прошло более двух часов назад, но в базе по-прежнему указан статус «запланирован». Это не подтверждение завершения матча или его счёта.</p>
+      <p>Время начала этих матчей прошло более двух часов назад, но в базе по-прежнему указан статус «запланирован». Это не подтверждение завершения матча или его счёта. Ниже показано до восьми последних таких записей.</p>
       {overdue.state==='ready' ? overdue.fixtures.length
         ? <ul className="fixture-list">{overdue.fixtures.map(f=>
             <li key={f.id}><strong>{f.home} - {f.away}</strong>
@@ -32,7 +32,8 @@ export default async function Page(){
         : <EmptyState title="Не удалось проверить задержку обновления матчей"
           description="Актуальность статусов неизвестна; отсутствие результата не означает, что матч не состоялся."/>}
     </section>
-    <section className="panel"><h2>Последние результаты РПЛ</h2>
+    <section className="panel"><h2>Последние сохранённые результаты РПЛ</h2>
+      <p>Это результаты в публичном каталоге, не текущая лента РПЛ.</p>
       {recent.results.length ? <ul className="fixture-list">{recent.results.map(r=>
         <li key={r.id}><strong>{r.home} {r.homeGoals}:{r.awayGoals} {r.away}</strong>
         <span>{new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'}).format(new Date(r.kickoffAt))} МСК</span></li>

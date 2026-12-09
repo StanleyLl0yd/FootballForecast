@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {
-  readOverdueScheduledCount,readOverdueScheduledFixtures,OVERDUE_KICKOFF_GRACE_MS
+  readLatestCatalogUpdate,readOverdueScheduledCount,readOverdueScheduledFixtures,OVERDUE_KICKOFF_GRACE_MS
 } from '../lib/current-freshness.ts';
 
 const env={
@@ -107,4 +107,49 @@ test('public overdue list distinguishes genuine zero, outage and missing configu
     {state:'not_configured',fixtures:[]});
   assert.deepEqual(await readOverdueScheduledFixtures(ok,env,NaN),
     {state:'unavailable',fixtures:[]});
+});
+
+test('latest public row modification is bounded to 2026/27 onward',async()=>{
+  const requests=[];
+  const fetchImpl=async(input,init={})=>{
+    requests.push({url:new URL(typeof input==='string'?input:input.url),init});
+    return new Response(JSON.stringify([{updated_at:'2026-10-30T12:15:00Z'}]),{
+      status:200,headers:{'content-type':'application/json'}});
+  };
+  assert.deepEqual(await readLatestCatalogUpdate(fetchImpl,env,now),
+    {state:'ready',updatedAt:'2026-10-30T12:15:00Z'});
+  assert.equal(requests.length,1);
+  const {url,init}=requests[0];
+  assert.equal(url.pathname,'/rest/v1/ff_matches');
+  assert.equal(url.searchParams.get('select'),'updated_at');
+  assert.equal(url.searchParams.get('kickoff_at'),'gte.2026-07-01T00:00:00Z');
+  assert.equal(url.searchParams.get('order'),'updated_at.desc');
+  assert.equal(url.searchParams.get('limit'),'1');
+  assert.equal(init.method??'GET','GET');
+  assert.equal(init.cache,'no-store');
+  assert.equal(init.body,undefined);
+});
+
+test('catalog update distinguishes empty, unavailable and invalid timestamps',async()=>{
+  const response=(rows,status=200)=>async()=>new Response(JSON.stringify(rows),{
+    status,headers:{'content-type':'application/json'}});
+  assert.deepEqual(await readLatestCatalogUpdate(response([]),env,now),
+    {state:'ready',updatedAt:null});
+  for(const rows of [
+    [{updated_at:'2026-11-02T00:00:00Z'}],
+    [{updated_at:'2026-10-30'}],
+    [{updated_at:'2026-10-30T12:00:00'}],
+    [{updated_at:null}],
+    [{updated_at:'2026-10-30T12:00:00Z'},{updated_at:'2026-10-29T12:00:00Z'}]
+  ]){
+    assert.deepEqual(await readLatestCatalogUpdate(response(rows),env,now),
+      {state:'unavailable',updatedAt:null});
+  }
+  assert.deepEqual(await readLatestCatalogUpdate(response([],503),env,now),
+    {state:'unavailable',updatedAt:null});
+  const noFetch=()=>{throw Error('unexpected network access');};
+  assert.deepEqual(await readLatestCatalogUpdate(noFetch,{},now),
+    {state:'not_configured',updatedAt:null});
+  assert.deepEqual(await readLatestCatalogUpdate(noFetch,env,NaN),
+    {state:'unavailable',updatedAt:null});
 });

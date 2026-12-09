@@ -11,8 +11,11 @@ const login=read('../apps/web/app/login/page.tsx');
 const setup=read('../apps/web/app/setup/page.tsx');
 const dataCenter=read('../apps/web/app/(console)/data/page.tsx');
 
-test('public shell and README acknowledge accepted M0 and M1 without inventing models',()=>{
-  assert.match(shell,/M2 · Принят · M3 · Исследование/);
+test('public shell and README report current M4 and preserve accepted milestone history',()=>{
+  assert.match(shell,/M4 · 5\/8 · Закрытое прогнозирование/);
+  assert.doesNotMatch(shell,/M2 · Принят · M3 · Исследование/);
+  assert.match(readme,/Актуальный статус \(08\.12\.2026\): M0–M3 приняты; M4 открыт, 5\/8/);
+  assert.match(readme,/Архивные сведения M0–M3/);
   assert.doesNotMatch(shell,/M0 · Подготовка данных/);
   assert.match(readme,/M1 ACCEPTED \(02\.11\.2026\)/);
   assert.match(readme,/M0 принят 29\.10\.2026/);
@@ -34,12 +37,13 @@ test('owner admin page does not advertise obsolete M0 or disabled protected inge
   assert.doesNotMatch(admin,/M0: разработка|Импорт, обучение и управление источниками остаются выключенными/);
 });
 
-test('auth and model screens accurately describe imported M1 source data and disabled training',()=>{
-  assert.match(login,/АДМИНИСТРИРОВАНИЕ \/ M2 · ПРИНЯТ/);
+test('auth and model screens accurately describe current M4 and publication restrictions',()=>{
+  assert.match(login,/АДМИНИСТРИРОВАНИЕ \/ M4 · ЗАКРЫТОЕ ПРОГНОЗИРОВАНИЕ/);
+  assert.match(login,/Закрытые прогнозы не публикуются/);
   assert.match(dataCenter,/M1 ПРИНЯТ \/ РЕЕСТР ИСТОЧНИКОВ/);
-  assert.match(dataCenter,/Этап проекта<\/span><strong>M2 принят<\/strong>/);
+  assert.match(dataCenter,/Этап проекта<\/span><strong>M4 · 5\/8<\/strong>/);
   assert.match(dataCenter,/M2 принят 09\.11\.2026/);
-  assert.match(setup,/FOOTBALLFORECAST \/ M2 · ПРИНЯТ/);
+  assert.match(setup,/FOOTBALLFORECAST \/ M4 · ЗАКРЫТОЕ ПРОГНОЗИРОВАНИЕ/);
   assert.match(models,/Обучающая выборка/);
   assert.match(models,/private escrow Poisson, TRAIN_ONLY_UNAPPROVED/);
   assert.match(models,/Один защищённый ретроспективный тест 2025\/26 выполнен/);
