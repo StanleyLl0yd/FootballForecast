@@ -50,14 +50,36 @@ via the existing authorized connection. Keep it separate from strict
 [forecast history](../research/sql/m4_owner_forecast_history.sql) and
 stored preliminary metrics. No public API or GUI privileges.
 
+## First genuine operation (2026-12-09)
+
+#419 released, 0020 installed. Protected run 48255303998 and independent
+SELECT-only readback verified all eight R18 initial rows (six forecasts and
+two abstentions), including Zenit. Repeat 48255651128 created no duplicates
+or revisions. Exact kickoff remained null. Strict history unchanged.
+
+## Exact schedule refinement (under review)
+
+0021 adds a separate append-only schedule metadata lineage linked to the
+original immutable window forecast. A live MatchTV non-midnight clock is
+only a candidate. For already tracked future directed pairs, the existing
+free authenticated OpenFoot Starter exact-day route must agree on UTC,
+current season, scheduled status, canonical names and verified provider
+club IDs; conflicts stay unresolved independently. At most four UTC days
+per cycle, no request for TBA or unchanged confirmed times, no extra paid
+access. Changed dates outside the initial window may be recorded only
+with exact two-source agreement. Refuse changes after the previous
+confirmed cutoff; actual postponed/played status requires separate review.
+The original probabilities are unchanged because the frozen model does
+not depend on kickoff. Keep schedule agreement distinct from actual
+kickoff and final evaluation. This migration is not yet applied. See
+[private schedule report](../research/sql/m4_owner_window_schedule_history.sql).
+
 ## Next slices
 
-1. Deploy reviewed migration and run one genuine cycle; independently
-   verify private row coverage and server chronology without exposing rows.
-2. Corroborate exact kickoff when real minutes become available and append
-   a linked exact-time revision, not overwrite the window forecast. This
-   first slice deliberately keeps kickoff null and does not infer a time
-   from one publisher. Extend dynamic revised-window discovery as needed.
+1. Integrate and verify 0021, including no exact-time write for TBA and
+   no repeat source calls when confirmed schedule is unchanged.
+2. Observe real exact times when published; extend date-only revised-window
+   discovery when sufficiently reliable updated bounds become available.
 3. Automate post-match result corroboration and per-match eligible
    preliminary evaluation, with actual kickoff chronology, known adverse
    exclusions and comparable proper scores. Do not mix with strict A5/A6

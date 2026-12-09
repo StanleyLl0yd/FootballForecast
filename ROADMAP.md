@@ -9,12 +9,18 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 
 **Owner-approved 2026-12-09:** deliver the separate preliminary date-window
 cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS.md).
-- [ ] P0.1–3: dynamically discover individual future scheduled matches,
+- [x] P0.1–3: dynamically discover individual future scheduled matches,
   accept reviewed calendar windows, reuse frozen model/verified club IDs,
   persist private immutable forecasts/abstentions with server clock and
-  independent per-fixture transactions. Deploy 0020 and verify real cycle.
+  independent per-fixture transactions. #419 released; live 0020 installed.
+  First R18 cycle 48255303998 stored eight initial rows (six forecasts/two
+  abstentions), Zenit present, independent chronological/lineage checks PASS;
+  repeat 48255651128 preserved all eight unchanged.
 - [ ] P0.4: automatically observe updated windows and corroborate exact
-  kickoff; preserve linked revisions, do not overwrite early forecasts.
+  kickoff; preserve linked schedule revisions, do not overwrite early forecasts.
+  Exact scheduled-time agreement from the permitted current-season MatchTV
+  and bounded OpenFoot Starter day route is separate from actual kickoff.
+  Frozen Poisson rates do not use kickoff: no duplicate model outputs.
 - [ ] P0.5: automate actual post-match evaluation of eligible individual
   window forecasts; confirm actual kickoff, exclude unresolved results,
   keep preliminary and strict A6 metrics distinct.
