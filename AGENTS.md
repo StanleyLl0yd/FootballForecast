@@ -43,6 +43,15 @@ A6 preliminary metrics and strict final acceptance are separate tiers.
   Remove unnecessary manual interaction by reviewed authorized changes,
   not by disabling security or pretending an unavailable tool exists.
 
+**Owner-approved 2026-12-09:** operate a separate private preliminary date-window
+forecast tier. Discover eligible directed matches independently; neither a
+full eight-match round nor exact kickoff is required to form an initial
+forecast. Use a corroborated conservative calendar window, server-time
+immutable storage and explicit abstentions. Later exact kickoff/result
+verification and strict M4 A5/A6 remain distinct. Automate the bounded
+owner-protected cycle without requiring routine commands. See
+[window forecast protocol](docs/M4_WINDOW_FORECASTS.md).
+
 ## Binding safeguards
 
 - No paid infrastructure, sources, billing or automatic expenditure.
