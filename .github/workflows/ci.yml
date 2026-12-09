@@ -52,8 +52,9 @@ jobs:
         shell: bash
         run: |
           node scripts/build-owner-analytics-sql.mjs --check
-          { printf 'begin;\n'; cat database/provisioning/m4_owner_analytics.sql database/tests/0034_m4_owner_analytics.sql; printf '\nrollback;\n'; } |
-            docker exec -i "${{ job.services.postgres.id }}" psql -X -v ON_ERROR_STOP=1 -U postgres -d postgres
+          { printf 'begin;\n'; cat database/provisioning/m4_owner_analytics.sql database/tests/0034_m4_owner_analytics.sql; printf "\nset local role ff_owner_analytics;\nselect ff_private.ff_owner_analytics_snapshot(0,'');\nreset role;\nrollback;\n"; } |
+            docker exec -i "${{ job.services.postgres.id }}" psql -X -qAt -v ON_ERROR_STOP=1 -U postgres -d postgres |
+            node --experimental-strip-types tests/m4-owner-analytics-pg17-contract.mjs
       - name: Commit and replay 720 synthetic source rows against disposable PostgreSQL 17
         shell: bash
         run: |
@@ -287,6 +288,7 @@ jobs:
         run: |
           node --check apps/web/lib/m4-prospective-preflight.mjs
           node --test apps/web/tests/m3-owner-development.test.mjs apps/web/tests/m4-prospective-preflight.test.mjs apps/web/tests/m4-signed-metadata.test.mjs apps/web/tests/m4-owner-status.test.mjs
+          node --experimental-strip-types --test apps/web/tests/m4-owner-analytics.test.mjs
       - name: Reject forged or oversized public M2 GitHub research run metadata
         run: node --experimental-strip-types --test apps/web/tests/m2-run-status.test.mjs
       - name: Verify safe M1 protected GitHub Environment setup
