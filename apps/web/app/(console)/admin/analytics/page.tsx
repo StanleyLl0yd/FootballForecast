@@ -1,0 +1,172 @@
+import 'server-only';
+import {PageHeading} from '@/components/empty-state';
+import {readOwnerAnalytics} from '@/lib/owner-analytics';
+import {
+  CLUBS,clubName,decimal,displayDay,displayTime,lifecycleLabel,parseOwnerScope,percent,reasonLabel,
+  type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
+} from '@/lib/owner-analytics-contract';
+
+export const dynamic='force-dynamic';
+export const revalidate=0;
+export const runtime='nodejs';
+
+type Forecast=WindowForecast|StrictForecast;
+const isWindow=(f:Forecast):f is WindowForecast=>'window_start' in f;
+const fixtureLabel=(f:Forecast)=>clubName(f.home_club_key)+' — '+clubName(f.away_club_key);
+
+function MatchCard({f}:{f:Forecast}) {
+  const window=isWindow(f);
+  const planned=window
+    ? f.agreed_scheduled_kickoff_at?displayTime(f.agreed_scheduled_kickoff_at):
+      f.agreed_scheduled_local_day?displayDay(f.agreed_scheduled_local_day)+' · время неизвестно':
+      displayDay(f.window_start)+' – '+displayDay(f.window_end)+' · время неизвестно'
+    :displayTime(f.kickoff_at);
+  const committed=window?f.committed_at:f.forecast_committed_at;
+  return <article className="panel owner-match">
+    <div className="forecast-record-head">
+      <div><small>Тур {f.round_number} · версия {f.revision}{f.zenit_match?' · Зенит':''}</small>
+        <h3>{fixtureLabel(f)}</h3></div>
+      <span>{window?lifecycleLabel(f.lifecycle_status):'Архив A5 · запланированное время'}</span>
+    </div>
+    <p className="forecast-provenance">{planned}</p>
+    {f.entry_kind==='ABSTAIN'?<p>Прогноз не сформирован: {reasonLabel(f.abstention_reason)}.</p>:<>
+      <div className="owner-probabilities">
+        <div><small>П1</small><strong>{percent(f.home_win)}</strong></div>
+        <div><small>Ничья</small><strong>{percent(f.draw)}</strong></div>
+        <div><small>П2</small><strong>{percent(f.away_win)}</strong></div>
+      </div>
+      <div className="owner-probability-bar" aria-hidden="true">
+        <span style={{width:100*(f.home_win??0)+'%'}}/>
+        <span style={{width:100*(f.draw??0)+'%'}}/>
+        <span style={{width:100*(f.away_win??0)+'%'}}/>
+      </div>
+      <p>Ожидаемые голы модели: <strong>{decimal(f.expected_home,2)} : {decimal(f.expected_away,2)}</strong>
+        <small> · Не наблюдаемый xG</small></p>
+      <div className="owner-market-grid">
+        <div><small>ТБ 2,5</small><strong>{percent(f.derived_over_2_5)}</strong></div>
+        <div><small>ТМ 2,5</small><strong>{percent(f.derived_under_2_5)}</strong></div>
+        <div><small>Обе забьют</small><strong>{percent(f.derived_both_teams_score)}</strong></div>
+      </div>
+      <p>Вероятные счета: {f.derived_top_scorelines?.map(s=>
+        <span className="owner-score" key={s.home+':'+s.away}>{s.home}:{s.away} · {percent(s.probability)}</span>)}
+      </p>
+      <small>Счета 0–8 по каждой команде, остаток за пределами сетки: {percent(f.derived_score_grid_tail)}.</small>
+    </>}
+    {window&&<div className="owner-match-result">
+      {f.latest_result_state==='AGREED'?<p>Предварительный счёт: <strong>{f.agreed_home_goals}:{f.agreed_away_goals}</strong>
+        {' · '}{f.eligible_original_for_preliminary_evaluation?'учтён в предварительной оценке':'не допущен к оценке'}</p>:
+        f.latest_result_state?<p>{lifecycleLabel(f.latest_result_state)}: {reasonLabel(f.latest_result_reason)}</p>:
+        <p>Согласованного результата пока нет.</p>}
+      <small>Наблюдения: расписание {f.latest_schedule_revision??'—'}, результат {f.latest_result_revision??'—'}.
+        Фактическое начало и финальное решение не удостоверены.</small>
+    </div>}
+    <p className="forecast-provenance">Предматчевая версия {f.revision}; запись: {displayTime(committed)}.
+      {' '}Фиксированная модель Пуассона.</p>
+  </article>;
+}
+function MetricTable({rows,title}:{rows:Metrics[];title:string}) {
+  return <section className="panel informative">
+    <h2>{title}</h2>
+    {!rows.length?<p>Нет доступного агрегата.</p>:<div className="owner-table-scroll"><table className="owner-table">
+      <thead><tr><th>Выборка</th><th>Прогнозы / матчи</th><th>Воздержания</th><th>Оценено</th>
+        <th>Log Loss</th><th>Brier</th><th>RPS</th></tr></thead>
+      <tbody>{rows.map(m=><tr key={m.scope}>
+        <th>{m.scope==='ALL_WINDOW_FIXTURES'||m.scope==='ALL_STORED_COHORTS'?'Все матчи контура':
+          m.scope.replace('RPL_2026_27_R','Тур ')}</th>
+        <td>{m.forecasts}/{m.tracked_fixtures} · {percent(m.forecast_coverage)}</td>
+        <td>{m.abstentions}</td><td>{m.preliminary_scored}/{m.forecasts} · {percent(m.evaluated_forecast_fraction)}</td>
+        {[['Log Loss',m.mean_log_loss,m.prior_log_loss,m.log_loss_delta],
+          ['Brier',m.mean_brier,m.prior_brier,m.brier_delta],
+          ['RPS',m.mean_rps,m.prior_rps,m.rps_delta]].map(([label,score,prior,delta])=>
+          <td key={String(label)}>{decimal(score as number|null)}
+            <small>База {decimal(prior as number|null)} · Δ {decimal(delta as number|null)}</small></td>)}
+      </tr>)}</tbody>
+    </table></div>}
+    <p className="source-lab-note">Меньше — лучше. База сравнивается на тех же оценённых матчах.
+      «—» означает отсутствие оценки, а не нулевую ошибку. Малые выборки не доказывают качество модели.
+      Метрики относятся ко всему контуру/туру, не к выбранной команде.</p>
+  </section>;
+}
+function RevisionHistory({s}:{s:Snapshot}) {
+  const labels=new Map(s.window_forecasts.map(f=>[f.fixture_key,fixtureLabel(f)]));
+  return <section className="panel informative">
+    <h2>История наблюдений</h2>
+    <h3>Расписание</h3>
+    {!s.schedules.length?<p>Согласованных изменений расписания ещё нет.</p>:
+      <div className="owner-table-scroll"><table className="owner-table"><thead>
+        <tr><th>Матч</th><th>Версия</th><th>Дата / время</th><th>Наблюдение</th></tr></thead>
+        <tbody>{s.schedules.slice(0,1000).map(v=><tr key={v.fixture_key+':'+v.revision}>
+          <td>{labels.get(v.fixture_key)??v.fixture_key}</td><td>{v.revision}</td>
+          <td>{v.scheduled_kickoff_at?displayTime(v.scheduled_kickoff_at):displayDay(v.agreed_local_day)+' · без часа'}</td>
+          <td>{displayTime(v.committed_at)}</td></tr>)}</tbody></table></div>}
+    <h3>Результаты</h3>
+    {!s.results.length?<p>Наблюдений результатов ещё нет.</p>:
+      <div className="owner-table-scroll"><table className="owner-table"><thead>
+        <tr><th>Матч</th><th>Версия</th><th>Статус</th><th>Наблюдение</th></tr></thead>
+        <tbody>{s.results.slice(0,1000).map(v=><tr key={v.fixture_key+':'+v.revision}>
+          <td>{labels.get(v.fixture_key)??v.fixture_key}</td><td>{v.revision}</td>
+          <td>{lifecycleLabel(v.state)} · {reasonLabel(v.reason)}
+            {v.state==='AGREED'?' · '+v.home_goals+':'+v.away_goals:''}</td>
+          <td>{displayTime(v.committed_at)}</td></tr>)}</tbody></table></div>}
+    <p>Это история отдельных наблюдений, включая отменённые предыдущие оценки; не финальные результаты.
+      Текущий статус показан в карточке матча.</p>
+  </section>;
+}
+export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
+  const scope=parseOwnerScope(await searchParams);
+  const data=await readOwnerAnalytics(scope);
+  const s=data.state==='ready'?data.snapshot:null;
+  const nowDay=s?new Date(Date.parse(s.read_at)+3*60*60*1000).toISOString().slice(0,10):'';
+  const upcoming=s?s.window_forecasts.filter(f=>(f.agreed_scheduled_local_day??f.window_end)>=nowDay
+    &&f.latest_result_state===null):[];
+  const archived=s?s.window_forecasts.filter(f=>!upcoming.includes(f)):[];
+  const overflow=s&&[s.window_forecasts,s.strict_forecasts,s.schedules,s.results].some(v=>v.length>1000);
+  return <>
+    <PageHeading eyebrow="OWNER · RPL" title="Приватные прогнозы и аналитика"
+      subtitle="РПЛ 2026/27 · Только владелец · Предварительные, неизменяемые прогнозы"/>
+    <section className="panel informative">
+      <p><a className="sources-method" href="/admin/prospective">Статус строгого M4 и источников ↗</a></p>
+      {s?<><p>Чтение закрытой базы: {displayTime(s.read_at)}. Это время чтения, не время обновления источника.</p>
+        <form className="owner-filter" method="get" action="/admin/analytics">
+          <label>Тур <select name="round" defaultValue={String(scope.round)}>
+            <option value="0">Все туры</option>
+            {Array.from({length:16},(_,i)=>i+15).map(n=><option key={n} value={n}>{n}</option>)}
+          </select></label>
+          <label>Команда <select name="team" defaultValue={scope.team}>
+            <option value="">Все команды</option>
+            {Object.entries(CLUBS).sort((a,b)=>a[1].localeCompare(b[1],'ru')).map(([id,name])=>
+              <option key={id} value={id}>{name}</option>)}
+          </select></label>
+          <button type="submit">Показать</button>
+          <a className="sources-method" href="/admin/analytics?team=zenit">Только Зенит</a>
+        </form></>:<p>{data.state==='not_configured'?
+          'Выделенное серверное чтение ещё не подключено. Прогнозы остаются в приватной базе.':
+          'Не удалось безопасно прочитать приватные данные. Числа не подставляются; попробуйте позже.'}</p>}
+      {overflow&&<p role="status">Достигнут предел 1000 записей. Выберите тур или команду, чтобы увидеть оставшуюся историю.</p>}
+    </section>
+    {s&&<>
+      <section><h2>Предстоящие матчи · {upcoming.length}</h2>
+        {!upcoming.length?<p>В выбранной выборке нет подтверждённых будущих окон.</p>:
+          <div className="owner-match-grid">{upcoming.slice(0,1000).map(f=><MatchCard
+            key={'window:'+f.fixture_key+':'+f.revision} f={f}/>)}</div>}
+      </section>
+      <MetricTable rows={s.window_metrics} title="Оценка прогнозов по календарным окнам"/>
+      {s.window_metrics.length>0&&<section className="panel informative"><h3>Исключения и ожидание</h3>
+        {s.window_metrics.filter(m=>m.scope==='ALL_WINDOW_FIXTURES').map(m=>
+          <p key={m.scope}>Не оценено: {m.not_scored}; ожидают наблюдения: {m.pending};
+            {' '}спорные: {m.unresolved}; исключённые: {m.adverse}.</p>)}</section>}
+      <MetricTable rows={s.strict_metrics} title="Отдельный предварительный агрегат A5 / R15"/>
+      {s.strict_metrics.map(m=><p key={m.scope} className="source-lab-note">{m.scope}: исключено из оценки {m.excluded_forecasts} прогнозов.</p>)}
+      <section><h2>История прогнозов</h2>
+        {!archived.length&&!s.strict_forecasts.length?<p>Нет исторических записей в выбранной выборке.</p>:
+          <div className="owner-match-grid">{archived.slice(0,1000).map(f=><MatchCard
+            key={'window:'+f.fixture_key+':'+f.revision} f={f}/>)}
+            {s.strict_forecasts.slice(0,1000).map(f=><MatchCard
+              key={'strict:'+f.fixture_key+':'+f.revision} f={f}/>)}</div>}
+      </section>
+      <RevisionHistory s={s}/>
+    </>}
+    <p className="source-lab-note">Частный аналитический инструмент. Модель не утверждена для публикации.
+      Предварительное совпадение источников не является строгой финальной оценкой A6.</p>
+  </>;
+}

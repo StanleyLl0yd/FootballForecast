@@ -1,0 +1,211 @@
+// Only the fixed, current-season read contract crosses this boundary.
+// No database credentials, tokens, provider IDs or arbitrary JSON are returned.
+export const CLUBS: Readonly<Record<string, string>> = Object.freeze({
+  rostov:'Ростов', krylya:'Крылья Советов', orenburg:'Оренбург', baltika:'Балтика',
+  akron:'Акрон', fakel:'Факел', rubin:'Рубин', zenit:'Зенит', cska:'ЦСКА',
+  akhmat:'Ахмат', dynamo_moscow:'Динамо Москва', krasnodar:'Краснодар',
+  dynamo_makhachkala:'Динамо Махачкала', spartak:'Спартак', rodina:'Родина',
+  lokomotiv:'Локомотив',
+});
+export type Scope = {round:number; team:string};
+export type Scoreline = {home:number; away:number; probability:number};
+type BaseForecast = {
+  fixture_key:string; round_number:number; home_club_key:string; away_club_key:string;
+  zenit_match:boolean; revision:number; entry_kind:'FORECAST'|'ABSTAIN';
+  abstention_reason:string|null; model_version:string;
+  home_win:number|null; draw:number|null; away_win:number|null;
+  expected_home:number|null; expected_away:number|null;
+  derived_top_scorelines:Scoreline[]|null; derived_score_grid_tail:number|null;
+  derived_over_2_5:number|null; derived_under_2_5:number|null; derived_both_teams_score:number|null;
+};
+export type WindowForecast = BaseForecast & {
+  window_start:string; window_end:string; committed_at:string;
+  agreed_scheduled_local_day:string|null; agreed_scheduled_kickoff_at:string|null;
+  latest_schedule_revision:number|null; latest_result_revision:number|null;
+  latest_result_state:'AGREED'|'UNRESOLVED'|'ADVERSE'|null;
+  latest_result_reason:string|null; latest_reported_result_day:string|null;
+  agreed_home_goals:number|null; agreed_away_goals:number|null;
+  lifecycle_status:'ABSTAIN'|'ADVERSE'|'UNRESOLVED'|'PRELIMINARY_RESULT_AGREEMENT'|
+    'SCHEDULE_AGREEMENT'|'DATE_AGREEMENT'|'WINDOW_ONLY';
+  eligible_original_for_preliminary_evaluation:boolean;
+};
+export type StrictForecast = BaseForecast & {kickoff_at:string; forecast_committed_at:string};
+export type Metrics = {
+  scope:string; tracked_fixtures:number; forecasts:number; abstentions:number; preliminary_scored:number;
+  forecast_coverage:number|null; evaluated_forecast_fraction:number|null;
+  mean_log_loss:number|null; mean_brier:number|null; mean_rps:number|null;
+  prior_log_loss:number|null; prior_brier:number|null; prior_rps:number|null;
+  log_loss_delta:number|null; brier_delta:number|null; rps_delta:number|null;
+};
+export type WindowMetrics = Metrics & {
+  not_scored:number; pending:number; adverse:number; unresolved:number;
+  latest_result_observation:string|null;
+};
+export type StrictMetrics = Metrics & {excluded_forecasts:number; latest_recorded_at:string};
+export type Schedule = {
+  fixture_key:string; revision:number; round_number:number; agreed_local_day:string;
+  scheduled_kickoff_at:string|null; committed_at:string;
+};
+export type Result = {
+  fixture_key:string; revision:number; result_day:string;
+  state:'AGREED'|'UNRESOLVED'|'ADVERSE'; reason:string;
+  reported_kickoff_at:string|null; home_goals:number|null; away_goals:number|null; committed_at:string;
+};
+export type Snapshot = {
+  version:1; read_at:string; window_forecasts:WindowForecast[]; strict_forecasts:StrictForecast[];
+  window_metrics:WindowMetrics[]; strict_metrics:StrictMetrics[]; schedules:Schedule[]; results:Result[];
+};
+
+type Row=Record<string,unknown>;
+const obj=(x:unknown):x is Row => typeof x==='object' && x!==null && !Array.isArray(x);
+const keys=(x:Row, names:string) => {
+  const expected=names.split(' ');
+  return Object.keys(x).length===expected.length && expected.every(k=>Object.hasOwn(x,k));
+};
+const str=(x:unknown):x is string => typeof x==='string' && x.length>0 && x.length<=200;
+const slug=(x:unknown):x is string => typeof x==='string' && Object.hasOwn(CLUBS,x);
+const num=(x:unknown, lo:number, hi:number):x is number =>
+  typeof x==='number' && Number.isFinite(x) && x>=lo && x<=hi;
+const int=(x:unknown,lo:number,hi:number):x is number => num(x,lo,hi) && Number.isInteger(x);
+const near=(x:number,y:number) => Math.abs(x-y)<1e-8;
+const day=(x:unknown):x is string => typeof x==='string' && /^\d{4}-\d{2}-\d{2}$/.test(x)
+  && Number.isFinite(Date.parse(x)) && new Date(x).toISOString().slice(0,10)===x;
+const instant=(x:unknown):x is string => typeof x==='string'
+  && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(x)
+  && Number.isFinite(Date.parse(x));
+const nullable=(x:unknown, check:(v:unknown)=>boolean) => x===null || check(x);
+const revision=(x:unknown) => int(x,1,100);
+const round=(x:unknown) => int(x,15,30);
+const state=(x:unknown) => x==='AGREED'||x==='UNRESOLVED'||x==='ADVERSE';
+const goals=(x:unknown) => int(x,0,30);
+const fixture=(x:unknown) => typeof x==='string' && /^rpl-2026-27-[a-z0-9_-]{1,94}$/.test(x);
+const baseKeys='fixture_key round_number home_club_key away_club_key zenit_match revision entry_kind abstention_reason model_version home_win draw away_win expected_home expected_away derived_top_scorelines derived_score_grid_tail derived_over_2_5 derived_under_2_5 derived_both_teams_score';
+const numberFields=['home_win','draw','away_win','expected_home','expected_away','derived_top_scorelines','derived_score_grid_tail','derived_over_2_5','derived_under_2_5','derived_both_teams_score'];
+
+function forecast(x:Row):boolean {
+  if(!fixture(x.fixture_key)||!round(x.round_number)||!slug(x.home_club_key)||!slug(x.away_club_key)
+    ||x.home_club_key===x.away_club_key||x.zenit_match!==(x.home_club_key==='zenit'||x.away_club_key==='zenit')
+    ||!revision(x.revision)||x.model_version!=='m4-team-poisson-shrink12-shadow-v1') return false;
+  if(x.entry_kind==='ABSTAIN') return str(x.abstention_reason)&&numberFields.every(k=>x[k]===null);
+  if(x.entry_kind!=='FORECAST'||x.abstention_reason!==null) return false;
+  if(!num(x.home_win,0,1)||!num(x.draw,0,1)||!num(x.away_win,0,1)
+    ||!near(x.home_win+x.draw+x.away_win,1)||!num(x.expected_home,.05,6)||!num(x.expected_away,.05,6)
+    ||!num(x.derived_score_grid_tail,0,1)||!num(x.derived_over_2_5,0,1)
+    ||!num(x.derived_under_2_5,0,1)||!near(x.derived_over_2_5+x.derived_under_2_5,1)
+    ||!num(x.derived_both_teams_score,0,1)||!Array.isArray(x.derived_top_scorelines)
+    ||x.derived_top_scorelines.length!==3) return false;
+  return x.derived_top_scorelines.every(s=>obj(s)&&keys(s,'home away probability')
+    &&int(s.home,0,8)&&int(s.away,0,8)&&num(s.probability,0,1));
+}
+function windowRow(x:unknown):boolean {
+  if(!obj(x)||!keys(x,baseKeys+' window_start window_end committed_at agreed_scheduled_local_day agreed_scheduled_kickoff_at latest_schedule_revision latest_result_revision latest_result_state latest_result_reason latest_reported_result_day agreed_home_goals agreed_away_goals lifecycle_status eligible_original_for_preliminary_evaluation')
+    ||!forecast(x)||!day(x.window_start)||!day(x.window_end)||x.window_start>x.window_end
+    ||!instant(x.committed_at)||!nullable(x.agreed_scheduled_local_day,day)
+    ||!nullable(x.agreed_scheduled_kickoff_at,instant)||!nullable(x.latest_schedule_revision,revision)
+    ||!nullable(x.latest_result_revision,revision)||!nullable(x.latest_result_state,state)
+    ||!nullable(x.latest_result_reason,str)||!nullable(x.latest_reported_result_day,day)
+    ||!nullable(x.agreed_home_goals,goals)||!nullable(x.agreed_away_goals,goals)
+    ||typeof x.eligible_original_for_preliminary_evaluation!=='boolean') return false;
+  if(x.latest_result_state==='AGREED' ? (!goals(x.agreed_home_goals)||!goals(x.agreed_away_goals))
+    : (x.agreed_home_goals!==null||x.agreed_away_goals!==null)) return false;
+  const expected=x.entry_kind==='ABSTAIN'?'ABSTAIN':x.latest_result_state==='ADVERSE'?'ADVERSE':
+    x.latest_result_state==='UNRESOLVED'?'UNRESOLVED':x.latest_result_state==='AGREED'?'PRELIMINARY_RESULT_AGREEMENT':
+    x.agreed_scheduled_kickoff_at!==null?'SCHEDULE_AGREEMENT':x.latest_schedule_revision!==null?'DATE_AGREEMENT':'WINDOW_ONLY';
+  return x.lifecycle_status===expected&&(!x.eligible_original_for_preliminary_evaluation||
+    (x.revision===1&&x.entry_kind==='FORECAST'&&x.latest_result_state==='AGREED'));
+}
+function strictRow(x:unknown):boolean {
+  return obj(x)&&keys(x,baseKeys+' kickoff_at forecast_committed_at')&&forecast(x)
+    &&instant(x.kickoff_at)&&instant(x.forecast_committed_at);
+}
+const metricKeys='scope tracked_fixtures forecasts abstentions preliminary_scored forecast_coverage evaluated_forecast_fraction mean_log_loss mean_brier mean_rps prior_log_loss prior_brier prior_rps log_loss_delta brier_delta rps_delta';
+function metric(x:Row):boolean {
+  if(!str(x.scope)||!int(x.tracked_fixtures,0,24000)||!int(x.forecasts,0,x.tracked_fixtures)
+    ||!int(x.abstentions,0,x.tracked_fixtures)||x.forecasts+x.abstentions!==x.tracked_fixtures
+    ||!int(x.preliminary_scored,0,x.forecasts)) return false;
+  if(x.tracked_fixtures===0 ? x.forecast_coverage!==null :
+    !num(x.forecast_coverage,0,1)||!near(x.forecast_coverage,x.forecasts/x.tracked_fixtures)) return false;
+  if(x.forecasts===0 ? x.evaluated_forecast_fraction!==null :
+    !num(x.evaluated_forecast_fraction,0,1)||!near(x.evaluated_forecast_fraction,x.preliminary_scored/x.forecasts)) return false;
+  return ['log_loss','brier','rps'].every(k=>{
+    const a=x['mean_'+k], b=x['prior_'+k], d=x[k+'_delta'];
+    return x.preliminary_scored===0 ? a===null&&b===null&&d===null :
+      num(a,0,35)&&num(b,0,35)&&num(d,-35,35)&&near(a-b,d);
+  });
+}
+function windowMetric(x:unknown):boolean {
+  return obj(x)&&keys(x,metricKeys+' not_scored pending adverse unresolved latest_result_observation')
+    &&metric(x)&&int(x.forecasts,0,24000)&&int(x.preliminary_scored,0,x.forecasts)
+    &&x.not_scored===x.forecasts-x.preliminary_scored
+    &&int(x.pending,0,x.forecasts)&&int(x.adverse,0,x.forecasts)&&int(x.unresolved,0,x.forecasts)
+    &&nullable(x.latest_result_observation,instant);
+}
+function strictMetric(x:unknown):boolean {
+  return obj(x)&&keys(x,metricKeys+' excluded_forecasts latest_recorded_at')&&metric(x)
+    &&int(x.forecasts,0,24000)&&int(x.preliminary_scored,0,x.forecasts)
+    &&x.excluded_forecasts===x.forecasts-x.preliminary_scored&&instant(x.latest_recorded_at);
+}
+function schedule(x:unknown):boolean {
+  return obj(x)&&keys(x,'fixture_key revision round_number agreed_local_day scheduled_kickoff_at committed_at')
+    &&fixture(x.fixture_key)&&revision(x.revision)&&round(x.round_number)&&day(x.agreed_local_day)
+    &&nullable(x.scheduled_kickoff_at,instant)&&instant(x.committed_at);
+}
+function result(x:unknown):boolean {
+  return obj(x)&&keys(x,'fixture_key revision result_day state reason reported_kickoff_at home_goals away_goals committed_at')
+    &&fixture(x.fixture_key)&&revision(x.revision)&&day(x.result_day)&&state(x.state)&&str(x.reason)
+    &&instant(x.committed_at)&&(x.state==='AGREED'
+      ? instant(x.reported_kickoff_at)&&goals(x.home_goals)&&goals(x.away_goals)
+      : x.reported_kickoff_at===null&&x.home_goals===null&&x.away_goals===null);
+}
+const rows=(x:unknown,check:(row:unknown)=>boolean,max=1001) =>
+  Array.isArray(x)&&x.length<=max&&x.every(check);
+export function parseOwnerSnapshot(value:unknown):Snapshot|null {
+  if(!obj(value)||!keys(value,'version read_at window_forecasts strict_forecasts window_metrics strict_metrics schedules results')
+    ||value.version!==1||!instant(value.read_at)
+    ||!rows(value.window_forecasts,windowRow)||!rows(value.strict_forecasts,strictRow)
+    ||!rows(value.window_metrics,windowMetric,32)||!rows(value.strict_metrics,strictMetric,32)
+    ||!rows(value.schedules,schedule)||!rows(value.results,result)) return null;
+  return value as unknown as Snapshot;
+}
+
+export function parseOwnerScope(params:Record<string,string|string[]|undefined>):Scope {
+  const n=typeof params.round==='string'&&/^\d{1,2}$/.test(params.round)?Number(params.round):0;
+  return {round:round(n)?n:0,team:slug(params.team)?params.team:''};
+}
+export function clubName(key:string):string {return Object.hasOwn(CLUBS,key)?CLUBS[key]:key;}
+export function displayDay(value:string):string {
+  return new Intl.DateTimeFormat('ru-RU',{timeZone:'UTC',day:'numeric',month:'short',year:'numeric'})
+    .format(new Date(value+'T00:00:00Z'));
+}
+export function displayTime(value:string):string {
+  return new Intl.DateTimeFormat('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',
+    year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(value))+' МСК';
+}
+export function percent(value:number|null):string {
+  return value===null?'—':new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:1}).format(value);
+}
+export function decimal(value:number|null,digits=3):string {
+  return value===null?'—':new Intl.NumberFormat('ru-RU',{minimumFractionDigits:digits,maximumFractionDigits:digits}).format(value);
+}
+export function lifecycleLabel(value:string):string {
+  return ({
+    ABSTAIN:'Воздержание', ADVERSE:'Исключён', UNRESOLVED:'Спорный результат',
+    PRELIMINARY_RESULT_AGREEMENT:'Предварительный результат',
+    SCHEDULE_AGREEMENT:'Согласованное время', DATE_AGREEMENT:'Согласованная дата',
+    WINDOW_ONLY:'Календарное окно', AGREED:'Предварительное совпадение источников',
+  } as Record<string,string>)[value]??'Не определено';
+}
+export function reasonLabel(value:string|null):string {
+  if(value===null)return '—';
+  return ({
+    UNKNOWN_MODEL_CLUB_ID:'Недостаточно данных модели о команде',
+    UNKNOWN_OR_AMBIGUOUS_CLUB_ID:'Не подтверждена идентичность команды',
+    CALENDAR_AMBIGUITY:'Неоднозначный календарь',
+    PROVIDER_IDENTITY:'Не совпала идентичность матча',
+    PROVIDER_STATUS:'Не подтверждён статус',
+    PROVIDER_DISAGREEMENT:'Источники расходятся',
+    CHRONOLOGY:'Не подтверждена допустимая хронология',
+    EXPLICIT_ADVERSE:'Технический или иной исключённый исход',
+    PROVIDER_AGREEMENT:'Совпадение источников',
+  } as Record<string,string>)[value]??value;
+}
