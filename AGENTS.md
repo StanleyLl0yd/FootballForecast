@@ -16,6 +16,52 @@ A6 preliminary metrics and strict final acceptance are separate tiers.
 
 ## Product priorities and autonomy
 
+**Owner direction, 2026-12-09 — usable product and empirical value.** The
+preliminary RPL lifecycle is deployed through #424; stop treating it as a
+preparation project. Prioritize the following independent work, in order
+of practical value, without waiting for a blocked item:
+
+1. Deliver a useful private owner web experience for immutable forecasts,
+   schedule/result revisions, 1X2, model expected goals, likely scores,
+   totals, BTTS, abstentions, coverage and preliminary evaluation. Reuse
+   the existing protected owner routes and verified SQL reports. Design
+   for server-side owner authorization, minimal read scope, no public or
+   client exposure, no secret expansion and no browser-role grants. Do not
+   bypass current access boundaries; if a new privilege or credential is
+   genuinely necessary, isolate that decision and continue independent work.
+2. Restore eligible current-season RPL catalog freshness without making the
+   independent private cycle depend on it. Use a minimal actual free-source
+   probe when credentials are available, corroborate facts, preserve source
+   restrictions and exclude the consumed holdout. PitchAPI is a candidate,
+   not a verified feed; do not repeat inaccessible probes or invent keys.
+3. Turn the four completed private historical challenger comparisons into
+   an actionable decision using their existing same-cohort evidence where
+   retrievable. Prefer the simpler model on comparable performance; disclose
+   uncertainty and coverage privately. Do not rerun fixed studies merely to
+   recover documentation; if numeric results were not retained, explicitly
+   record the gap and use a separately justified, authorized future evaluation
+   design. Retain the frozen operational candidate; a challenger recommendation
+   is not promotion, nor permission to tune on consumed or fixed evaluation
+   cohorts. Prioritize genuinely useful team/Zenit analytics over new models.
+4. Observe the first scheduled winter/spring execution and real date/time
+   revisions and results when available. Do not manufacture activity during
+   the winter break: unchanged cycle/readback/schema repetition is not progress.
+   Fix actual failures, preserve original pre-match predictions, and distinguish
+   preliminary provider agreement from strict played-final acceptance.
+5. Reassess the documented #96 risk now that unique forecasts exist; propose
+   a proportionate zero-cost private recovery design, without initiating real
+   exports, new storage/accounts, secret handling or uploads outside existing
+   authorization. No new gate for accepted milestones.
+
+The first usable private analytics release is the next product boundary,
+not another evidence-only milestone. Consider it delivered only when the
+owner can retrieve real forecasts and available metrics through a verified
+protected user-facing path with honest pending/excluded states. Maintain
+M4 5/8 until strict A6–A8 actually pass; #393/#394 and #333 are separate final
+verification work, not blockers to preliminary P0. Preserve all safeguards
+below. Do not initiate repeated repository-wide audits unless required by
+existing rules or explicitly requested by the owner.
+
 - P0: complete and repeat the real RPL forecasting lifecycle: eligible
   fixtures, pre-match features, probabilistic forecasts, immutable
   pre-kickoff persistence, outcomes, evaluation and private analytical

@@ -1,5 +1,39 @@
 # Known limitations — M0/M1/M2/M3 accepted; M4 private-only; no approved production model
 
+## Current operational limitations — 2026-12-09
+
+M0–M3 remain accepted; M4 remains 5/8, private only. The preliminary
+pipeline is deployed through [#424](https://github.com/StanleyLl0yd/FootballForecast/pull/424)
+with live migrations 0020–0023 and a successful protected winter cycle.
+Refer to [ROADMAP](../ROADMAP.md) and [checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304)
+for current execution priorities. Earlier dated sections below are historical
+evidence, not current operational status.
+
+- Private R15 and R18 cohorts each contain six forecasts and two abstentions.
+  First R15 preliminary evaluation is stored privately. No public numeric
+  performance, exact evaluated count, calibration or market superiority claim.
+- R18 initial date-window forecasts are immutable; exact scheduled kickoff,
+  changed day, actual kickoff and played-final result are different facts.
+  Schedule/result revision paths are deployed, but real changed-day/exact-time
+  observations and scoring of newly played matches are pending. Scheduled
+  trigger is configured, not yet observed. Unknown or adverse results must not
+  be converted to final evidence.
+- Private SQL retrieval is verified, including history, 1X2, model expected
+  goals, scorelines, totals, BTTS and available aggregate evaluation. A full
+  protected numerical browser report is not yet demonstrated; public/anonymous
+  access remains denied. No new grants or credentials are implied.
+- Public catalog is stale independently of the private cycle: 136 current-season
+  fixtures, 103 finished, 33 overdue scheduled, zero future scheduled at the
+  2026-12-08 check; last modification 2026-11-01. PitchAPI remains an unverified
+  candidate requiring an available free key and a real eligible response.
+- Four historical challenger comparisons completed; values and relative
+  performance are private. M3 historical results remain NON_STRICT_RETROSPECTIVE;
+  no new production model or public forecast approval, no 2025/26 holdout reuse.
+- Strict A6–A8 remain open and are distinct from the preliminary cycle.
+  Real production backup/recovery remains unverified (#96); unique forecasts
+  make reassessment worthwhile without retroactively reopening accepted stages.
+  Previously accepted mobile reachability limitations (#6) remain unchanged.
+
 **HISTORICAL M2 CHECKPOINT (2026-11-09): M2 ACCEPTED 8/8 after explicit owner sign-off** ([#182](https://github.com/StanleyLl0yd/FootballForecast/issues/182), [two complete audits](M2_EXIT_AUDIT_2026-11-09.md)). Supabase has 14 reviewed source-controlled migrations (`0001`–`0014`), seven historical private snapshots / 1,680 development matches, one immutable one-use 2025/26 result (182 eligible / 58 abstentions), **zero public forecasts**. The study is **DAY_ONLY / NON_STRICT_RETROSPECTIVE** and cannot be replayed independently byte-for-byte (source CSV not archived). Kickoff/as-of evidence, played-vs-awarded reconciliation, bookmaker superiority, selective nonrandom coverage, and manual authenticated non-owner browser denial remain unproven. All 11 private tables use RLS; six older M1 tables do not FORCE RLS but grant no browser/service SELECT/INSERT. These are **accepted residual limitations**, not fixes. The consumed holdout cannot be used again. **UPDATE 2026-11-11:** M3 [#271](https://github.com/StanleyLl0yd/FootballForecast/issues/271) is accepted 8/8 as private NON_STRICT_RETROSPECTIVE research; M4 [#304](https://github.com/StanleyLl0yd/FootballForecast/issues/304) is OPEN for prospective private-shadow preparation. Neither production-model approval nor public publication is authorized. Release integrity [#266](https://github.com/StanleyLl0yd/FootballForecast/issues/266) is now CLOSED; older M2 incident text was a dated snapshot. Dated M0/M1 counts below are historical snapshots.
 
 
