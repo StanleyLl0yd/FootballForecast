@@ -78,7 +78,9 @@ owner-protected cycle without requiring routine commands. See
   model bytes or metrics in public logs, issues, repository or artifacts.
   Do not widen access to deliver private analytics.
 - M4 preliminary provider-agreement metrics use the reviewed protected
-  path and authorized aggregate-only storage (0018); exclude known
+  path and authorized aggregate-only storage (0018). The separate preliminary
+  window tier uses private immutable result observations and read-time
+  aggregate metrics (0022), not persistent per-match metrics; exclude known
   adverse, unresolved or conflicting results. Unknown played status
   remains unknown. Official review and 0017 final-settlement writer are
   deferred from the preliminary critical path; strict A6 acceptance,

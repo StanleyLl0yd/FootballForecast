@@ -21,9 +21,15 @@ cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS
   Exact scheduled-time agreement from the permitted current-season MatchTV
   and bounded OpenFoot Starter day route is separate from actual kickoff.
   Frozen Poisson rates do not use kickoff: no duplicate model outputs.
-- [ ] P0.5: automate actual post-match evaluation of eligible individual
-  window forecasts; confirm actual kickoff, exclude unresolved results,
-  keep preliminary and strict A6 metrics distinct.
+  #420 released, 0021 installed, protected run 48267017537 and independent
+  readback PASS; no unconfirmed exact time written. Real exact agreement
+  awaits published times; date-only revised window bounds remain limited.
+- [ ] P0.5: automate post-match preliminary evaluation of original individual
+  window forecasts. Compare current-season calendar score and free Starter
+  result, require real server-time lead before even the reported match day,
+  exclude adverse or unresolved results; keep actual-kickoff attestation and
+  strict A6 distinct. Private aggregate-only scoring report, live 0022 and
+  first genuine post-match result still require verification.
 
 - [x] Real frozen private Poisson model, immutable A5 pre-match cohort:
   eight fixtures, six forecasts and two abstentions.
