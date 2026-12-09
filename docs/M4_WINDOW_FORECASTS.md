@@ -57,7 +57,7 @@ SELECT-only readback verified all eight R18 initial rows (six forecasts and
 two abstentions), including Zenit. Repeat 48255651128 created no duplicates
 or revisions. Exact kickoff remained null. Strict history unchanged.
 
-## Exact schedule refinement (under review)
+## Exact schedule refinement (operational)
 
 0021 adds a separate append-only schedule metadata lineage linked to the
 original immutable window forecast. A live MatchTV non-midnight clock is
@@ -71,16 +71,48 @@ with exact two-source agreement. Refuse changes after the previous
 confirmed cutoff; actual postponed/played status requires separate review.
 The original probabilities are unchanged because the frozen model does
 not depend on kickoff. Keep schedule agreement distinct from actual
-kickoff and final evaluation. This migration is not yet applied. See
+kickoff and final evaluation. #420 released; live 0021 applied, protected
+run 48267017537 PASS; independent readback confirmed no unverified exact
+kickoff rows and unchanged original history. See
 [private schedule report](../research/sql/m4_owner_window_schedule_history.sql).
+
+## Preliminary post-match evaluation (under review)
+
+0022 stores append-only private result-observation revisions tied to the
+original forecast, not per-match metric rows. Use the same current-season
+MatchTV calendar and the already exercised authenticated free Starter
+current-season home-club page. A scored directed pair triggers a bounded
+comparison; no extra result requests for future/TBA fixtures. Require
+stable club and match IDs, same score and reported Moscow match day,
+finished source status, no explicit adverse flags, and at least 120 minutes
+from the reported kickoff to observation. The original server-committed
+forecast must precede even midnight of the reported match day by 15 minutes.
+This is conservative preliminary chronology, NOT actual-kickoff or
+played-final attestation. Do not equate reported kickoff with actual play.
+Conflicts and ambiguous calendar day annotations exclude the affected
+match; explicit provider adverse evidence is terminal. Changes append a
+revision, identical semantic replay does not. Rechecks cover displayed
+results in the last 14 days, at most 16 tracked matches per cycle (cached
+one request per home club). Later corrections outside that window are not
+automatically discovered; unknown/unobserved results stay unscored. A
+formerly scored match explicitly displayed again as scheduled is unresolved.
+Transient transport failure is not proof of a changed result; retain prior
+observation with its time, do not claim current/final truth.
+
+[Private aggregate report](../research/sql/m4_owner_window_evaluation.sql)
+uses the first forecast only and latest result revision, same-cohort
+Log Loss, multiclass Brier, RPS and uniform 1X2 baseline/deltas. Includes
+coverage, pending, unresolved/adverse and abstentions. Empty scoring means
+null metrics. No strict A6 or R15 aggregate changes; no public output.
+This migration is not yet installed; real result acceptance cannot be
+verified before games take place.
 
 ## Next slices
 
-1. Integrate and verify 0021, including no exact-time write for TBA and
-   no repeat source calls when confirmed schedule is unchanged.
+1. Integrate/test/deploy 0022; confirm the genuine pre-match cycle produces
+   no result rows or fabricated metrics during the winter pause.
 2. Observe real exact times when published; extend date-only revised-window
    discovery when sufficiently reliable updated bounds become available.
-3. Automate post-match result corroboration and per-match eligible
-   preliminary evaluation, with actual kickoff chronology, known adverse
-   exclusions and comparable proper scores. Do not mix with strict A5/A6
-   settlement or R15 metrics. Preserve the consumed holdout.
+3. Verify first actual post-match agreement/coverage and aggregate metrics.
+   Actual-kickoff and played-final evidence remain separate; strict A5/A6
+   and the consumed holdout are unchanged.

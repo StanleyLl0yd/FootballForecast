@@ -12,11 +12,15 @@ import ssl
 import sys
 from datetime import UTC, datetime
 from hashlib import sha256
+from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 import psycopg
 
 from football_forecast.data.contracts import DataError
+from football_forecast.evaluation.m4_window_results import (
+    CalendarResult, ResultAgreement, calendar_results, compare_result, due_result_keys,
+)
 from football_forecast.research.m4_future_rpl_independent import (
     MATCHTV_SEASON_URL,
     MAX_CALENDAR_BYTES,
@@ -247,6 +251,111 @@ def refine_known_fixtures(conn, raw, observed_at, model_id, ids):
     return failed
 
 
+
+def fetch_openfoot_team(home_id):
+    """Reuse the already exercised free Starter current-season club route."""
+    key = os.getenv("OPENFOOT_API_KEY", "")
+    if not key.startswith("of_live_") or not 16 <= len(key) <= 264:
+        raise DataError("M4_WINDOW_RESULT_SOURCE_CREDENTIAL")
+    opener = build_opener(NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
+    query = urlencode({"competition": COMPETITION, "season": "2026/27", "team": home_id})
+    req = Request("https://openfootapi.com/v1/matches?" + query, headers={
+        "Accept": "application/json", "Authorization": "Bearer " + key,
+        "User-Agent": "FootballForecast-M4-Private-Window/1",
+    }, method="GET")
+    with opener.open(req, timeout=15) as response:
+        if response.status != 200 or response.headers.get_content_type() != "application/json":
+            raise DataError("M4_WINDOW_RESULT_SOURCE_UNAVAILABLE")
+        raw = response.read(MAX_BYTES_PER_DAY + 1)
+    if not 2 <= len(raw) <= MAX_BYTES_PER_DAY:
+        raise DataError("M4_WINDOW_RESULT_SOURCE_BOUND")
+    return raw, datetime.now(UTC)
+
+
+def evaluate_window_results(conn, raw, observed_at, model_id):
+    """Evaluate independently, retaining result corrections as immutable revisions."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("set transaction read only")
+        if cur.execute(
+            "select to_regclass('ff_private.ff_m4_window_result_revisions') is not null"
+        ).fetchone() != (True,):
+            return 0
+        anchors = {
+            row[0]: row[1:] for row in cur.execute(
+                """select f.fixture_key,f.id,f.home_provider_id,f.away_provider_id,
+                          f.committed_at,coalesce(s.source_match_id,a.source_match_id),
+                          p.id,p.revision,p.result_day,p.state,p.reason,p.source_match_id,
+                          p.reported_kickoff_at,p.home_goals,p.away_goals
+                   from ff_private.ff_m4_window_forecasts f
+                   left join lateral (
+                     select source_match_id from ff_private.ff_m4_window_schedule_revisions
+                     where fixture_key=f.fixture_key order by revision desc limit 1
+                   ) s on true
+                   left join lateral (
+                     select source_match_id from ff_private.ff_m4_window_result_revisions
+                     where fixture_key=f.fixture_key and source_match_id is not null
+                     order by revision desc limit 1
+                   ) a on true
+                   left join lateral (
+                     select * from ff_private.ff_m4_window_result_revisions
+                     where fixture_key=f.fixture_key order by revision desc limit 1
+                   ) p on true
+                   where f.model_id=%s and f.revision=1 and f.entry_kind='FORECAST'""",
+                (model_id,),
+            ).fetchall()
+        }
+    displays = calendar_results(raw, observed_at)
+    # A formerly scored match that is explicitly displayed again as scheduled
+    # is unresolved, not silently retained as a played result.
+    for display in scheduled_displays(raw, observed_at):
+        prior = anchors.get(display.key)
+        if prior is not None and prior[8] == "AGREED" and display.key not in displays:
+            displays[display.key] = CalendarResult(
+                display.home, display.away, display.local_day, (0, 0), True,
+            )
+    pending = due_result_keys(displays, {key: row[8] for key, row in anchors.items()}, observed_at)
+    failed = 0
+    pages = {}
+    for key in pending:
+        display = displays[key]
+        anchor, home_id, away_id, issued, match_id, previous, revision, *prior = anchors[key]
+        provider_digest = None
+        provider_at = None
+        try:
+            if display.ambiguous:
+                result = ResultAgreement("UNRESOLVED", "CALENDAR_AMBIGUITY")
+            else:
+                if home_id not in pages:
+                    pages[home_id] = fetch_openfoot_team(home_id)
+                provider_raw, provider_at = pages[home_id]
+                provider_digest = sha256(provider_raw).hexdigest()
+                result = compare_result(provider_raw, display, home_id, away_id,
+                                        issued, observed_at, provider_at, match_id)
+            goals = result.goals or (None, None)
+            state = (display.local_day, result.state, result.reason, result.source_match_id,
+                     result.reported_kickoff, *goals)
+            if tuple(prior) == state:
+                continue
+            with conn.transaction(), conn.cursor() as cur:
+                row = cur.execute(
+                    """insert into ff_private.ff_m4_window_result_revisions
+                       (window_forecast_id,fixture_key,revision,previous_id,result_day,state,reason,
+                        source_match_id,reported_kickoff_at,home_goals,away_goals,matchtv_sha256,
+                        openfoot_sha256,matchtv_observed_at,openfoot_observed_at,code_sha,
+                        github_run_id,github_run_attempt)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       returning window_forecast_id,state,actual_kickoff_attested,played_final_attested""",
+                    (anchor, key, (revision or 0)+1, previous, *state, sha256(raw).hexdigest(),
+                     provider_digest, observed_at, provider_at, os.environ["GITHUB_SHA"],
+                     int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])),
+                ).fetchone()
+                if row != (anchor, result.state, False, False):
+                    raise DataError("M4_WINDOW_RESULT_READBACK")
+        except (DataError, OSError, psycopg.Error, ValueError):
+            failed += 1
+    return failed
+
+
 def main():
     gate()
     with connect() as conn:
@@ -271,6 +380,7 @@ def main():
             except (DataError, psycopg.Error, ValueError):
                 failed += 1
         failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
+        failed += evaluate_window_results(conn, raw, observed_at, model_id)
         if failed:
             # Do not publish match-level statuses, counts, or private details.
             print("M4_WINDOW_PARTIAL_FAILURE")
