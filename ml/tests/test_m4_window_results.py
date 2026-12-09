@@ -69,3 +69,13 @@ def test_duplicate_and_calendar_adverse_scope():
     marked = calendar("Зенит 2 Факел 1 техническое поражение")
     assert compare(match(), display=marked[KEY]).state == "UNRESOLVED"
     assert calendar("Зенит 2 Факел 18:30") == {}
+
+
+def test_empty_provider_or_duplicate_scheduled_and_scored_pair_are_unresolved():
+    display = calendar("Зенит 2 Факел 1 Зенит Факел TBA")[KEY]
+    assert display.ambiguous
+    assert compare(match(status=["invalid"])).reason == "PROVIDER_STATUS"
+    result = compare_result(
+        envelope(), calendar()[KEY], "club-z", "club-f", ISSUED, NOW, NOW,
+    )
+    assert result.reason == "PROVIDER_IDENTITY"

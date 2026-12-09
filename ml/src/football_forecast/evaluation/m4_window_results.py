@@ -11,7 +11,10 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
 from football_forecast.data.contracts import DataError
-from football_forecast.evaluation.m4_postmatch_sources import _openfoot_rows
+from football_forecast.evaluation.m4_postmatch_sources import (
+    OpenFootObservationRefused,
+    _openfoot_rows,
+)
 from football_forecast.research.m4_future_rpl_identity import _club
 from football_forecast.research.m4_future_rpl_independent import MAX_CALENDAR_BYTES, VisibleText
 from football_forecast.research.m4_future_rpl_source import COMPETITION, SEASON, _utc
@@ -22,6 +25,7 @@ from football_forecast.research.m4_window_calendar import (
     _DAY,
     _NAME_TO_SLUG,
     _NAMES,
+    _PAIR,
     _ROUND,
 )
 from football_forecast.research.m4_window_kickoff import _valid_id
@@ -38,9 +42,9 @@ _SCORE = re.compile(
 _ADVERSE_FIELDS = (
     "awarded", "technical", "abandoned", "walkover", "cancelled", "annulled", "revised",
 )
-_ADVERSE_STATUS = frozenset({
+_ADVERSE_STATUS = (
     "awarded", "technical", "abandoned", "walkover", "cancelled", "annulled",
-})
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +82,7 @@ def calendar_results(raw: bytes, observed_at: datetime) -> dict[str, CalendarRes
     headings = list(_ROUND.finditer(visible))
     rounds = Counter(int(m[1]) for m in headings)
     found = {}
+    scheduled_pairs = set()
     for index, heading in enumerate(headings):
         number = int(heading[1])
         if not 18 <= number <= 30:
@@ -96,6 +101,9 @@ def calendar_results(raw: bytes, observed_at: datetime) -> dict[str, CalendarRes
                 continue
             segment = section[marker.end():days[i + 1].start()
                               if i + 1 < len(days) else len(section)]
+            for pair in _PAIR.finditer(segment):
+                home, away = (_NAME_TO_SLUG[pair[k].casefold()] for k in ("home", "away"))
+                scheduled_pairs.add(f"rpl-2026-27-{home}-{away}")
             for pair in _SCORE.finditer(segment):
                 home, away = (_NAME_TO_SLUG[pair[k].casefold()] for k in ("home", "away"))
                 if home == away:
@@ -109,6 +117,9 @@ def calendar_results(raw: bytes, observed_at: datetime) -> dict[str, CalendarRes
                 if row.key in found:
                     row = CalendarResult(home, away, local_day, goals, True)
                 found[row.key] = row
+    for key in found.keys() & scheduled_pairs:
+        row = found[key]
+        found[key] = CalendarResult(row.home, row.away, row.local_day, row.goals, True)
     return found
 
 
@@ -125,7 +136,12 @@ def compare_result(
                 original_committed_at, calendar_observed_at, provider_observed_at,
             ))):
         raise DataError("M4_WINDOW_RESULT_ANCHOR")
-    rows = _openfoot_rows(raw, 30, team_page=True)
+    try:
+        rows = _openfoot_rows(raw, 30, team_page=True)
+    except OpenFootObservationRefused as exc:
+        if exc.category == "EMPTY":
+            return ResultAgreement("UNRESOLVED", "PROVIDER_IDENTITY")
+        raise
     by_id = set()
     matched = []
     for row in rows:

@@ -79,7 +79,11 @@ begin
                 where fixture_key=new.fixture_key and source_match_id<>new.source_match_id)
       or exists(select 1 from ff_private.ff_m4_window_result_revisions
                 where fixture_key=new.fixture_key and source_match_id is not null
-                  and source_match_id<>new.source_match_id))
+                  and source_match_id<>new.source_match_id)
+      or exists(select 1 from ff_private.ff_m4_window_schedule_revisions
+                where fixture_key<>new.fixture_key and source_match_id=new.source_match_id)
+      or exists(select 1 from ff_private.ff_m4_window_result_revisions
+                where fixture_key<>new.fixture_key and source_match_id=new.source_match_id))
   then raise exception 'M4 result chronology or stable identity mismatch'; end if;
   select id,window_forecast_id,revision,result_day,state,reason,source_match_id,
          reported_kickoff_at,home_goals,away_goals,committed_at

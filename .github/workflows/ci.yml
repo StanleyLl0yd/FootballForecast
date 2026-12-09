@@ -181,6 +181,12 @@ jobs:
           PYTHONPATH: ml/src
           M4_DISPOSABLE_CI: '1'
         run: python tests/m4-preliminary-metrics-pg17-roundtrip.py
+      - name: Evaluate synthetic individual window results in disposable PostgreSQL 17
+        env:
+          PGPASSWORD: ci-only-postgres-password
+          PYTHONPATH: ml/src
+          M4_DISPOSABLE_CI: '1'
+        run: python tests/m4-window-results-pg17-roundtrip.py
 
 
   web:
