@@ -81,7 +81,7 @@ run 48267017537 PASS; independent readback confirmed no unverified exact
 kickoff rows and unchanged original history. See
 [private schedule report](../research/sql/m4_owner_window_schedule_history.sql).
 
-## Preliminary post-match evaluation (under review)
+## Preliminary post-match evaluation (operational; played-match verification pending)
 
 0022 stores append-only private result-observation revisions tied to the
 original forecast, not per-match metric rows. Use the same current-season
@@ -109,13 +109,27 @@ uses the first forecast only and latest result revision, same-cohort
 Log Loss, multiclass Brier, RPS and uniform 1X2 baseline/deltas. Includes
 coverage, pending, unresolved/adverse and abstentions. Empty scoring means
 null metrics. No strict A6 or R15 aggregate changes; no public output.
-This migration is not yet installed; real result acceptance cannot be
-verified before games take place.
+#421 released, live 0022 installed; protected winter cycle 48274546576
+and independent readback verified unchanged forecasts, no result rows and
+NULL unobserved metrics. Real result acceptance awaits played matches.
+
+## Owner retrieval
+
+The protected /admin/prospective page provides dated operational status and
+links to the private read-only queries; it does not read the private tables.
+The window forecast report retains every forecast revision and includes latest
+observed schedule/result metadata from the original anchor, explicit lifecycle
+status and original-only preliminary scoring eligibility. An unresolved or
+adverse latest result hides any earlier agreed goals in this report. Scheduled
+time is distinct from actual kickoff; no final attestation. For Zenit, filter
+on zenit_match; for all fixtures retain all rows, including abstentions. Use
+an existing authorized database connection (including the connected Supabase
+assistant), never the public REST client. No new grants or credentials.
 
 ## Next slices
 
-1. Integrate/test/deploy 0022; confirm the genuine pre-match cycle produces
-   no result rows or fabricated metrics during the winter pause.
+1. Confirm the owner report and updated protected screen against reviewed CI;
+   genuine pre-match cycle has already produced no fabricated results.
 2. Observe real exact times when published; extend date-only revised-window
    discovery when sufficiently reliable updated bounds become available.
 3. Verify first actual post-match agreement/coverage and aggregate metrics.

@@ -59,6 +59,10 @@ def result(cur, item, state, reason, *, score=None, revision=1, previous=None,
     ).fetchone()["id"]
 
 
+def forecast_by_key(cur):
+    return {row['fixture_key']: row for row in cur.execute(FORECAST_REPORT).fetchall()}
+
+
 def total(cur):
     return next(row for row in cur.execute(REPORT).fetchall()
                 if row["scope"] == "ALL_WINDOW_FIXTURES")
@@ -112,6 +116,30 @@ def main():
             # Same immutable rates, independent unnormalized Python grid.
             forecasts = cur.execute(FORECAST_REPORT).fetchall()
             assert len(forecasts) == 3
+            assert all(row['latest_schedule_revision'] is None
+                       and row['latest_result_revision'] is None
+                       and not row['eligible_original_for_preliminary_evaluation']
+                       for row in forecasts)
+            assert {row['lifecycle_status'] for row in forecasts} == {'WINDOW_ONLY', 'ABSTAIN'}
+            # Synthetic agreed schedule, scoped to this disposable rollback transaction.
+            cur.execute('alter table ff_private.ff_m4_window_schedule_revisions '
+                        'disable trigger ff_m4_window_schedule_clock')
+            cur.execute(
+                """insert into ff_private.ff_m4_window_schedule_revisions (
+                     window_forecast_id,fixture_key,revision,round_number,scheduled_kickoff_at,
+                     source_match_id,matchtv_sha256,openfoot_sha256,matchtv_observed_at,
+                     openfoot_observed_at,code_sha,github_run_id,github_run_attempt,committed_at)
+                   values (%s,%s,1,18,%s,%s,repeat('a',64),repeat('b',64),%s,%s,
+                     repeat('c',40),9922004,1,%s)""",
+                (first['id'], first['fixture_key'], KICKOFF, 'synthetic-'+first['fixture_key'],
+                 ISSUED, ISSUED, ISSUED),
+            )
+            cur.execute('alter table ff_private.ff_m4_window_schedule_revisions '
+                        'enable trigger ff_m4_window_schedule_clock')
+            scheduled = forecast_by_key(cur)[first['fixture_key']]
+            assert scheduled['lifecycle_status'] == 'SCHEDULE_AGREEMENT'
+            assert scheduled['agreed_scheduled_kickoff_at'] == KICKOFF
+            assert scheduled['kickoff_at'] is None and not scheduled['actual_kickoff_attested']
             derived = ("derived_top_scorelines", "derived_score_grid_tail", "derived_over_2_5",
                        "derived_under_2_5", "derived_both_teams_score")
             grid = sorted(
@@ -152,6 +180,12 @@ def main():
                         "disable trigger ff_m4_window_result_clock")
             first_id = result(cur, first, "AGREED", "PROVIDER_AGREEMENT", score=(2, 1))
             second_id = result(cur, second, "AGREED", "PROVIDER_AGREEMENT", score=(1, 1))
+            visible = forecast_by_key(cur)
+            assert visible[first['fixture_key']]['lifecycle_status'] == 'PRELIMINARY_RESULT_AGREEMENT'
+            assert visible[first['fixture_key']]['eligible_original_for_preliminary_evaluation']
+            assert visible[first['fixture_key']]['agreed_home_goals'] == 2
+            assert not visible[first['fixture_key']]['played_final_attested']
+            assert visible[second['fixture_key']]['eligible_original_for_preliminary_evaluation']
             row = total(cur)
             assert (row["preliminary_scored"], row["not_scored"], row["pending"]) == (2, 0, 0)
             assert isclose(row["forecast_coverage"], 2/3)
@@ -168,12 +202,21 @@ def main():
             row = total(cur)
             assert (row["preliminary_scored"], row["not_scored"], row["unresolved"]) == (1, 1, 1)
             assert isclose(row["mean_log_loss"], log_loss(probs2, 1))
+            corrected = forecast_by_key(cur)[first['fixture_key']]
+            assert corrected['lifecycle_status'] == 'UNRESOLVED'
+            assert corrected['latest_result_revision'] == 2
+            assert corrected['agreed_home_goals'] is None
+            assert not corrected['eligible_original_for_preliminary_evaluation']
             result(cur, second, "ADVERSE", "EXPLICIT_ADVERSE", revision=2, previous=second_id)
             cur.execute("alter table ff_private.ff_m4_window_result_revisions "
                         "enable trigger ff_m4_window_result_clock")
             row = total(cur)
             assert (row["preliminary_scored"], row["unresolved"], row["adverse"]) == (0, 1, 1)
             assert row["mean_brier"] is None and row["prior_rps"] is None
+            adverse = forecast_by_key(cur)[second['fixture_key']]
+            assert adverse['lifecycle_status'] == 'ADVERSE'
+            assert adverse['agreed_away_goals'] is None
+            assert not adverse['eligible_original_for_preliminary_evaluation']
             assert cur.execute(
                 "select count(*) as n from ff_private.ff_m4_window_forecasts"
             ).fetchone()["n"] == 3

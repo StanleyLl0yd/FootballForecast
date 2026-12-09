@@ -28,8 +28,8 @@ cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS
   window forecasts. Compare current-season calendar score and free Starter
   result, require real server-time lead before even the reported match day,
   exclude adverse or unresolved results; keep actual-kickoff attestation and
-  strict A6 distinct. Private aggregate-only scoring report, live 0022 and
-  first genuine post-match result still require verification.
+  strict A6 distinct. #421 released, live 0022 installed and protected winter
+  cycle 48274546576 PASS; actual game scoring still awaits played matches.
 
 - [x] Real frozen private Poisson model, immutable A5 pre-match cohort:
   eight fixtures, six forecasts and two abstentions.
@@ -68,10 +68,13 @@ cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS
   February 2027, but exact independent kickoff minutes are not confirmed.
   Do not admit placeholder times. All full-round/identity/time gates remain
   mandatory for the separate strict tier, not preliminary window forecasts.
-- [ ] Extend the private date-window forecast report with the same likely
+- [x] Extend the private date-window forecast report with the same likely
   scores, explicit score-grid tail, totals and BTTS derivations already used
   for strict A5 history. Verify synthetic PG17 and actual owner-only readback;
-  no model refit, new storage, web grants or public forecast.
+  no model refit, new storage, web grants or public forecast. #422 integrated;
+  verified PostgreSQL reference and private live SELECT-only readback. Add
+  latest schedule/result observation, original-only evaluation eligibility,
+  explicit lifecycle and links from the protected dated status screen.
 - [ ] Repeat post-match preliminary evaluation; make results useful privately
   without adding unnecessary web privileges. The owner prospective screen
   shows the dated verified R15 storage outcome separately from the historical

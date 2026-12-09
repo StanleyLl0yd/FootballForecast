@@ -59,3 +59,16 @@ test('owner route distinguishes successful preliminary evaluation from historica
   assert.ok(route.indexOf('await requireOwner()') < route.indexOf('R15 · Предварительная оценка'));
   assert.doesNotMatch(route,/createClient\s*\(|service_role|INSERT INTO|execute_sql|ff_private\./i);
 });
+
+test('owner route links the verified window lifecycle without claiming live data or final settlement', () => {
+  const route = readFileSync(new URL('../app/(console)/admin/prospective/page.tsx',import.meta.url),'utf8');
+  assert.match(route,/R18 · Предварительные прогнозы · 09\.12\.2026/);
+  assert.match(route,/actions\/runs\/48255303998/);
+  assert.match(route,/actions\/runs\/48274546576/);
+  assert.match(route,/m4_owner_window_forecasts\.sql/);
+  assert.match(route,/m4_owner_window_evaluation\.sql/);
+  assert.match(route,/m4_owner_window_schedule_history\.sql/);
+  assert.match(route,/Точный час начала не придуман/);
+  assert.ok(route.indexOf('await requireOwner()') < route.indexOf('R18 · Предварительные прогнозы'));
+  assert.doesNotMatch(route,/createClient\s*\(|service_role|INSERT INTO|execute_sql|ff_private\./i);
+});
