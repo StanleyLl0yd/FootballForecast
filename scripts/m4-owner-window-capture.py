@@ -10,7 +10,7 @@ import os
 import re
 import ssl
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
@@ -29,12 +29,17 @@ from football_forecast.research.m4_future_rpl_source import COMPETITION, MAX_BYT
 from football_forecast.research.m4_future_shadow import FROZEN_MODEL_SHA256, sealed_candidate_from_row
 from football_forecast.research.m4_private_candidate import private_candidate_distribution
 from football_forecast.research.m4_window_calendar import (
+    WindowFixture,
     discover_window_fixtures,
     scheduled_displays,
     unambiguous_provider_ids,
 )
 from football_forecast.research.m4_window_kickoff import (
+    CalendarAnchor,
+    corroborate_calendar_day,
     corroborate_scheduled_day,
+    day_cutoff,
+    pending_calendar_dates,
     pending_schedule_days,
 )
 
@@ -142,11 +147,11 @@ def store(cur, fixture, model_id, prediction, digest, observed_at):
            where fixture_key=%s and model_id=%s order by revision desc limit 1""",
         (fixture.key, model_id),
     ).fetchone()
-    schedule = (fixture.round_number, fixture.window_start, fixture.window_end)
-    if previous is not None and tuple(previous[2:]) == schedule:
+    # Schedule changes are metadata, not fresh outputs of a fixed model.
+    if previous is not None:
         return "UNCHANGED"
-    revision = 1 if previous is None else previous[1] + 1
-    predecessor = None if previous is None else previous[0]
+    revision = 1
+    predecessor = None
     row = cur.execute(
         """insert into ff_private.ff_m4_window_forecasts
            (round_number,home_club_key,away_club_key,window_start,window_end,
@@ -173,9 +178,11 @@ def fetch_openfoot_day(day):
     if not key.startswith("of_live_") or not 16 <= len(key) <= 264:
         raise DataError("M4_WINDOW_EXACT_SOURCE_CREDENTIAL")
     opener = build_opener(NoRedirect(), HTTPSHandler(context=ssl.create_default_context()))
-    endpoint = "https://openfootapi.com/v1/matches?competition=" + COMPETITION
+    endpoint = "https://openfootapi.com/v1/matches?" + urlencode({
+        "competition": COMPETITION, "season": "2026/27", "date": day,
+    })
     # One request per date; later cycles handle an empty/unavailable day.
-    req = Request(endpoint + "&date=" + day, headers={
+    req = Request(endpoint, headers={
         "Accept": "application/json", "Authorization": "Bearer " + key,
         "User-Agent": "FootballForecast-M4-Private-Window/1",
     }, method="GET")
@@ -199,11 +206,11 @@ def refine_known_fixtures(conn, raw, observed_at, model_id, ids):
         anchors = {
             row[0]: row[1:] for row in cur.execute(
                 """select f.fixture_key,f.id,s.id,s.revision,s.round_number,
-                          s.scheduled_kickoff_at,s.source_match_id
+                          s.scheduled_kickoff_at,s.source_match_id,
+                          (to_jsonb(s)->>'agreed_local_day')::date
                    from ff_private.ff_m4_window_forecasts f
                    left join lateral (
-                     select id,revision,round_number,scheduled_kickoff_at,source_match_id
-                     from ff_private.ff_m4_window_schedule_revisions
+                     select * from ff_private.ff_m4_window_schedule_revisions
                      where fixture_key=f.fixture_key order by revision desc limit 1
                    ) s on true
                    where f.model_id=%s and f.revision=1""", (model_id,),
@@ -211,7 +218,9 @@ def refine_known_fixtures(conn, raw, observed_at, model_id, ids):
         }
     days = pending_schedule_days(
         scheduled_displays(raw, observed_at),
-        {key: (row[3], row[4]) for key, row in anchors.items()},
+        {key: (row[3], row[4]) for key, row in anchors.items()
+         if row[4] is not None or row[6] is None
+         or observed_at + timedelta(minutes=15) <= day_cutoff(row[6])},
         observed_at,
     )
     failed = 0
@@ -227,7 +236,7 @@ def refine_known_fixtures(conn, raw, observed_at, model_id, ids):
             match_id = agreed.get(display.key)
             if match_id is None:
                 continue
-            anchor, previous, revision, _, _, previous_match = anchors[display.key]
+            anchor, previous, revision, _, _, previous_match, _ = anchors[display.key]
             if previous_match is not None and previous_match != match_id:
                 continue
             try:
@@ -270,6 +279,102 @@ def fetch_openfoot_team(home_id):
     if not 2 <= len(raw) <= MAX_BYTES_PER_DAY:
         raise DataError("M4_WINDOW_RESULT_SOURCE_BOUND")
     return raw, datetime.now(UTC)
+
+
+
+def refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids):
+    """Corroborate only material changed dates or otherwise uncovered next-round matches."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("set transaction read only")
+        if cur.execute(
+            """select exists(select 1 from information_schema.columns
+               where table_schema='ff_private'
+                 and table_name='ff_m4_window_schedule_revisions'
+                 and column_name='agreed_local_day')"""
+        ).fetchone() != (True,):
+            return 0
+        anchors = {}
+        tracked = {}
+        for row in cur.execute(
+            """select f.fixture_key,f.id,f.round_number,f.home_club_key,f.away_club_key,
+                      f.window_start,f.window_end,s.id,s.revision,s.round_number,
+                      coalesce(s.agreed_local_day,
+                        (s.scheduled_kickoff_at at time zone 'Europe/Moscow')::date),
+                      s.scheduled_kickoff_at,s.source_match_id
+               from ff_private.ff_m4_window_forecasts f
+               left join lateral (
+                 select * from ff_private.ff_m4_window_schedule_revisions
+                 where fixture_key=f.fixture_key order by revision desc limit 1
+               ) s on true
+               where f.model_id=%s and f.revision=1""", (model_id,),
+        ).fetchall():
+            key, anchor, number, home, away, start, end, prev, revision, sr, day, at, mid = row
+            tracked[key] = CalendarAnchor(WindowFixture(number, home, away, start, end),
+                                          sr, day, at)
+            anchors[key] = (anchor, prev, revision, mid)
+    pending = pending_calendar_dates(scheduled_displays(raw, observed_at), tracked, observed_at)
+    failed = 0
+    pages = {}
+    # At most four additional home-club pages; no retry or holdout route.
+    for display in pending:
+        home_id, away_id = ids.get(display.home), ids.get(display.away)
+        if not home_id or not away_id:
+            continue
+        if home_id not in pages:
+            if len(pages) >= 4:
+                continue
+            try:
+                pages[home_id] = fetch_openfoot_team(home_id)
+            except (DataError, OSError, ValueError):
+                pages[home_id] = None
+                failed += 1
+        if pages[home_id] is None:
+            continue
+        body, provider_at = pages[home_id]
+        anchor, previous, revision, previous_match = anchors.get(
+            display.key, (None, None, None, None),
+        )
+        try:
+            agreement = corroborate_calendar_day(
+                body, display, home_id, away_id, provider_at, previous_match,
+            )
+            if agreement is None:
+                continue
+            with conn.transaction(), conn.cursor() as cur:
+                if anchor is None:
+                    # An uncovered match is admitted only after two-source
+                    # agreement and before midnight of the agreed day.
+                    fixture = WindowFixture(display.round_number, display.home, display.away,
+                                            agreement.scheduled_day, agreement.scheduled_day)
+                    prediction = decision(candidate, ids, fixture)
+                    if store(cur, fixture, model_id, prediction, sha256(raw).hexdigest(),
+                             observed_at) != "STORED":
+                        continue
+                    anchor, = cur.execute(
+                        """select id from ff_private.ff_m4_window_forecasts
+                           where fixture_key=%s and model_id=%s and revision=1""",
+                        (display.key, model_id),
+                    ).fetchone()
+                row = cur.execute(
+                    """insert into ff_private.ff_m4_window_schedule_revisions
+                       (window_forecast_id,fixture_key,revision,previous_id,round_number,
+                        agreed_local_day,scheduled_kickoff_at,source_match_id,
+                        matchtv_sha256,openfoot_sha256,matchtv_observed_at,openfoot_observed_at,
+                        code_sha,github_run_id,github_run_attempt)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       returning window_forecast_id,agreed_local_day,
+                                 scheduled_kickoff_at,actual_kickoff_attested""",
+                    (anchor, display.key, (revision or 0)+1, previous, display.round_number,
+                     agreement.scheduled_day, agreement.scheduled_kickoff, agreement.match_id,
+                     sha256(raw).hexdigest(), sha256(body).hexdigest(), observed_at, provider_at,
+                     os.environ["GITHUB_SHA"], int(os.environ["GITHUB_RUN_ID"]),
+                     int(os.environ["GITHUB_RUN_ATTEMPT"])),
+                ).fetchone()
+                if row != (anchor, agreement.scheduled_day, agreement.scheduled_kickoff, False):
+                    raise DataError("M4_WINDOW_DATE_READBACK")
+        except (DataError, psycopg.Error, ValueError):
+            failed += 1
+    return failed
 
 
 def evaluate_window_results(conn, raw, observed_at, model_id):
@@ -379,6 +484,7 @@ def main():
                     store(cur, fixture, model_id, prediction, digest, observed_at)
             except (DataError, psycopg.Error, ValueError):
                 failed += 1
+        failed += refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids)
         failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
         failed += evaluate_window_results(conn, raw, observed_at, model_id)
         if failed:

@@ -23,7 +23,10 @@ cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS
   Frozen Poisson rates do not use kickoff: no duplicate model outputs.
   #420 released, 0021 installed, protected run 48267017537 and independent
   readback PASS; no unconfirmed exact time written. Real exact agreement
-  awaits published times; date-only revised window bounds remain limited.
+  awaits published times. #424 extends independent changed-day agreement and
+  uncovered next-round admission with conservative single-day lead, no invented
+  hour or duplicate predictions. Live 0023 and real changed-day verification
+  remain pending.
 - [ ] P0.5: automate post-match preliminary evaluation of original individual
   window forecasts. Compare current-season calendar score and free Starter
   result, require real server-time lead before even the reported match day,
