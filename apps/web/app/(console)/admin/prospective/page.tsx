@@ -11,7 +11,32 @@ export default async function Page(){
   const summary = inspectRecordedM4OwnerStatus(recorded);
   return <>
     <PageHeading eyebrow="OWNER · M4" title="Приватный проспективный контроль"
-      subtitle="Только владелец. Зафиксированная предварительная оценка R15 и архив A5, не мониторинг в реальном времени."/>
+      subtitle="Только владелец. Датированный статус предварительных прогнозов и строгого M4; не мониторинг в реальном времени."/>
+    <section className="panel informative">
+      <h2>R18 · Предварительные прогнозы · 09.12.2026</h2>
+      <p>Проверенный рабочий цикл сохраняет прогнозы до публикации точного времени
+        начала матчей. Уточнение расписания и предварительная оценка отдельных
+        результатов активированы; реальные результаты появятся после игр.</p>
+      <p>Точный час начала не придуман. Прогнозы, включая «Зенит», остаются в закрытой
+        базе. Дата и время здесь — сведения о проверенных запусках, а не текущие данные.</p>
+      <p><a href="https://github.com/StanleyLl0yd/FootballForecast/actions/runs/48255303998"
+        rel="noreferrer">Первый цикл прогнозирования ↗</a>
+        {' · '}<a href="https://github.com/StanleyLl0yd/FootballForecast/actions/runs/48274546576"
+          rel="noreferrer">Проверка цикла оценки ↗</a></p>
+      <h3>Приватные отчёты</h3>
+      <p>Готовые запросы только для чтения через действующее закрытое подключение к базе
+        (в том числе через подключённый Supabase в ChatGPT):</p>
+      <ul>
+        <li><a href="https://github.com/StanleyLl0yd/FootballForecast/blob/main/research/sql/m4_owner_window_forecasts.sql"
+          rel="noreferrer">Прогнозы, вероятные счета, тоталы, BTTS и состояние матча ↗</a></li>
+        <li><a href="https://github.com/StanleyLl0yd/FootballForecast/blob/main/research/sql/m4_owner_window_evaluation.sql"
+          rel="noreferrer">Покрытие и предварительные метрики по турам ↗</a></li>
+        <li><a href="https://github.com/StanleyLl0yd/FootballForecast/blob/main/research/sql/m4_owner_window_schedule_history.sql"
+          rel="noreferrer">История подтверждений расписания ↗</a></li>
+      </ul>
+      <p className="source-lab-note">Веб-приложение не читает закрытые прогнозы и не получает
+        дополнительных разрешений. Строгий A6 остаётся отдельным критерием.</p>
+    </section>
     <section className="panel informative">
       <h2>R15 · Предварительная оценка · 07.12.2026</h2>
       <p>Защищённый цикл предматчевого прогноза, получения результатов, расчёта
@@ -33,8 +58,8 @@ export default async function Page(){
         rel="noreferrer">Успешная защищённая оценка R15 ↗</a>
         {' · '}<a href="https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7481799695"
           rel="noreferrer">Проверка сохранения и ограничений ↗</a></p>
-      <p className="source-lab-note">Следующий цикл: будущий тур с подтверждёнными
-        минутами начала матчей. Строгий допуск результатов, утверждение модели и публикация
+      <p className="source-lab-note">Следующий строгий цикл: будущий тур с подтверждёнными
+        минутами начала матчей. Отдельный предварительный цикл уже действует. Строгий допуск результатов, утверждение модели и публикация
         не разрешены; завершённый R15 не используется для настройки модели.</p>
     </section>
     {!summary ? <section className="panel informative">
@@ -76,7 +101,8 @@ export default async function Page(){
           {' · '}<a href={summary.milestone} rel="noreferrer">Критерии M4 ↗</a></p>
         <h3>A7 · Управление и отчёты</h3>
         <p>Первый экран только для чтения. Запуск задач из браузера,
-          выдача индивидуальных прогнозов и отчёты по «Зениту» пока недоступны.</p>
+          выдача индивидуальных прогнозов и отчёты по «Зениту» непосредственно в браузере пока недоступны;
+          защищённые отчёты выше позволяют получить актуальные данные через действующее приватное подключение.</p>
         <p>Не показаны вероятности, исходные данные, приватные идентификаторы,
           токены или метрики. Данные 2025/26 не запрашиваются.</p>
       </section>
