@@ -1,9 +1,24 @@
 # FootballForecast product roadmap
 
-**Current: 2026-12-09. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
+**Current: 2026-12-10. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
 The owner approved Product-First, Forecast-Driven, Evidence-Based,
 Autonomous, Release-Oriented Development. See [AGENTS.md](AGENTS.md)
 and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
+
+## Immediate P0 — current-season data restoration (owner direction 2026-12-10)
+
+Backfill real played RPL 2026/27 matches, restore remaining planned fixture
+windows, then automate bounded refresh; prioritize usable fresh facts before
+further optional interface/model work. Existing public exact-kickoff catalog
+is stale and cannot accept invented times or restricted-source republication.
+First slice: private current-only corroborated normalized observations from
+RSSSF current-season copy-notice source and permitted MatchTV season calendar;
+exclude all ambiguous/duplicate directed pairs, mismatching results and past
+unscored fixtures independently. Retain append-only provenance; do not read
+2025/26, write predictions or public rows. Integrate owner-facing current facts
+and eligible public catalog transitions only after actual acquisition and
+verification. Explicitly show coverage and missing fixtures, not a falsely
+complete table. No new credential or spend.
 
 ## Next product boundary — usable private analytics (owner direction 2026-12-09)
 
