@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {parseOwnerScope,parseOwnerSnapshot} from '../lib/owner-analytics-contract.ts';
+import {isUpcomingWindow,parseOwnerScope,parseOwnerSnapshot,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
 
 const NOW='2026-12-09T11:00:00+00:00';
 const base={
@@ -73,4 +73,70 @@ test('abstentions and pending aggregate metrics are not numeric zeroes',()=>{
     not_scored:0,pending:0,latest_result_observation:NOW};
   assert.ok(parseOwnerSnapshot({...base,window_metrics:[scored]}));
   assert.equal(parseOwnerSnapshot({...base,window_metrics:[{...scored,log_loss_delta:.5}]}),null);
+});
+
+test('team summaries use original forecasts and team-perspective points and goals',()=>{
+  const away={...f,fixture_key:'rpl-2026-27-cska-zenit',round_number:19,home_club_key:'cska',away_club_key:'zenit',
+    home_win:.6,draw:.25,away_win:.15,expected_home:1.6,expected_away:.6};
+  const revised={...f,revision:2,home_win:.9,draw:.05,away_win:.05};
+  const absent={...f,fixture_key:'rpl-2026-27-zenit-rodina',round_number:20,away_club_key:'rodina',
+    entry_kind:'ABSTAIN',abstention_reason:'UNKNOWN_MODEL_CLUB_ID',
+    home_win:null,draw:null,away_win:null,expected_home:null,expected_away:null,
+    derived_top_scorelines:null,derived_score_grid_tail:null,derived_over_2_5:null,
+    derived_under_2_5:null,derived_both_teams_score:null,lifecycle_status:'ABSTAIN'};
+  const s=summarizeTeamForecasts([f,away,revised,absent],{round:0,team:''},NOW);
+  assert.equal(s.team,'zenit');
+  assert.equal(s.tracked,3);
+  assert.equal(s.forecasts,2);
+  assert.equal(s.abstentions,1);
+  assert.equal(s.upcoming.tracked,3);
+  assert.equal(s.upcoming.forecasts,2);
+  assert.ok(Math.abs(s.upcoming.expectedPoints-(1.8+.7))<1e-10);
+  assert.ok(Math.abs(s.upcoming.expectedFor-1.8)<1e-10);
+  assert.ok(Math.abs(s.upcoming.expectedAgainst-2.4)<1e-10);
+  assert.ok(Math.abs(s.upcoming.meanWinProbability-.325)<1e-10);
+  assert.equal(s.evaluated.actualPoints,null);
+  assert.equal(s.evaluated.expectedPoints,null);
+  const scoped=summarizeTeamForecasts([f,away,revised,absent],{round:19,team:'cska'},NOW);
+  assert.equal(scoped.tracked,1);
+  assert.ok(Math.abs(scoped.upcoming.expectedPoints-2.05)<1e-10);
+  const onlyAbstain=summarizeTeamForecasts([absent],{round:0,team:'zenit'},NOW);
+  assert.equal(onlyAbstain.upcoming.expectedPoints,null);
+  assert.equal(onlyAbstain.upcoming.meanWinProbability,null);
+});
+
+test('team outcome comparison uses the exact eligible original subset, not pending or adverse results',()=>{
+  const settled={...f,latest_result_state:'AGREED',latest_result_revision:1,
+    latest_result_reason:'PROVIDER_AGREEMENT',agreed_home_goals:1,agreed_away_goals:2,
+    lifecycle_status:'PRELIMINARY_RESULT_AGREEMENT',eligible_original_for_preliminary_evaluation:true};
+  const away={...settled,fixture_key:'rpl-2026-27-cska-zenit',home_club_key:'cska',away_club_key:'zenit',
+    round_number:19,agreed_home_goals:1,agreed_away_goals:1};
+  const pending={...f,fixture_key:'rpl-2026-27-zenit-rostov',away_club_key:'rostov'};
+  const excluded={...settled,fixture_key:'rpl-2026-27-zenit-krasnodar',away_club_key:'krasnodar',
+    eligible_original_for_preliminary_evaluation:false};
+  const adverse={...f,fixture_key:'rpl-2026-27-zenit-akron',away_club_key:'akron',
+    latest_result_state:'ADVERSE',latest_result_revision:1,lifecycle_status:'ADVERSE'};
+  const s=summarizeTeamForecasts([settled,away,pending,excluded,adverse],{round:0,team:'zenit'},NOW);
+  assert.equal(s.evaluated.forecasts,2);
+  assert.equal(s.evaluated.actualPoints,1);
+  assert.equal(s.evaluated.actualFor,2);
+  assert.equal(s.evaluated.actualAgainst,3);
+  assert.ok(Math.abs(s.evaluated.expectedPoints-2.7)<1e-10);
+  assert.equal(s.upcoming.tracked,1);
+  assert.equal(s.upcoming.forecasts,1);
+  assert.equal(summarizeTeamForecasts([settled],{round:0,team:'zenit'},NOW).evaluated.actualPoints,0);
+});
+
+test('team summaries refuse incomplete and ambiguous originals or truncated history',()=>{
+  assert.equal(summarizeTeamForecasts([f,f],{round:0,team:'zenit'},NOW),null);
+  assert.equal(summarizeTeamForecasts([{...f,revision:2}],{round:0,team:'zenit'},NOW),null);
+  assert.equal(summarizeTeamForecasts(Array(1001).fill(f),{round:0,team:'zenit'},NOW),null);
+  assert.equal(summarizeTeamForecasts([f],{round:0,team:'zenit'},'invalid'),null);
+  assert.equal(summarizeTeamForecasts([f],{round:0,team:'cska'},NOW).tracked,0);
+  assert.equal(isUpcomingWindow(f,'2027-03-01T20:59:59Z'),true);
+  assert.equal(isUpcomingWindow(f,'2027-03-01T21:00:00Z'),false);
+  assert.equal(isUpcomingWindow({...f,agreed_scheduled_kickoff_at:'2027-02-26T14:00:00Z'},
+    '2027-02-26T14:00:00Z'),false);
+  assert.equal(isUpcomingWindow({...f,agreed_scheduled_kickoff_at:'2027-02-26T14:00:00Z'},
+    '2027-02-26T13:59:59Z'),true);
 });
