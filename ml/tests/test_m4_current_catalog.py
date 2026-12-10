@@ -1,10 +1,13 @@
 from datetime import UTC, date, datetime, timedelta
 
+from test_m4_rsssf_current import sample
+
 from football_forecast.research.m4_current_catalog import (
     RSSSF_CLUBS,
     corroborate_current_catalog,
     matchtv_candidates,
 )
+from football_forecast.research.m4_future_rpl_independent import MATCHTV_NAMES
 from football_forecast.research.m4_rsssf_current import (
     current_rsssf_candidates,
     parse_current_rsssf,
@@ -14,9 +17,6 @@ from football_forecast.research.m4_window_calendar import (
     WEEKDAYS,
     _WINDOWS,
 )
-from football_forecast.research.m4_future_rpl_independent import MATCHTV_NAMES
-
-from test_m4_rsssf_current import sample
 
 NOW = datetime(2026, 12, 10, 12, tzinfo=UTC)
 
