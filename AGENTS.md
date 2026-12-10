@@ -16,6 +16,16 @@ A6 preliminary metrics and strict final acceptance are separate tiers.
 
 ## Product priorities and autonomy
 
+**Owner direction, 2026-12-10 — data freshness is the immediate P0 priority.**
+Complete current-season result backfill and remaining calendar first, then
+bounded autonomous refresh, then data-driven team form/model improvements.
+The deployed private forecasting cycle and immutable history remain independent.
+Finish already tested team analytics integration when gates pass; defer further
+optional UI work until usable fresh facts are available. Accept corroborated
+individual current-season fixtures; quarantine duplicates/conflicts without
+blocking unrelated valid facts. Preserve exact kickoff versus date windows,
+source scope, privacy, and the consumed 2025/26 boundary. No routine owner input.
+
 **Owner direction, 2026-12-09 — usable product and empirical value.** The
 preliminary RPL lifecycle is deployed through #424; stop treating it as a
 preparation project. Prioritize the following independent work, in order
