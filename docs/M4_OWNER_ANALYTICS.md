@@ -54,3 +54,18 @@ revisions, R15 and window proper scores, coverage and same-cohort baseline
 deltas. Team and round filters remain bounded; Zenit has a quick filter.
 No changes to frozen models, historical data, source rights, immutable
 predictions, post-match protocol or consumed holdout.
+
+## Team-oriented forecast summary
+
+The owner analytics view defaults to a Zenit summary when all teams are selected,
+or uses the selected team and round. It derives coverage, expected points
+(3P(win)+P(draw)), expected goals for/against and mean win probability directly
+from the immutable original window forecasts. It does not merge strict A5
+history, count revisions as fixtures, include abstentions in projected totals,
+or extrapolate to missing fixtures or the league table. Future/current windows
+with no result use the Moscow date or confirmed exact scheduled kickoff;
+already-passed confirmed kickoff is not presented as upcoming. Realized points
+and goals are compared with the same eligible original preliminary-result
+subset, with no numerical comparison when no results qualify. Duplicate,
+missing-original or truncated input suppresses the summary. No new DB grants,
+network calls, model changes, historical reads or persisted predictions.

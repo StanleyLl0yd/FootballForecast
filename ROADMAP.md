@@ -48,6 +48,10 @@ to bypass safeguards; independent work may proceed when one item is blocked.
 - [ ] **P1.2 — useful team/Zenit analytics.** Present forecast factors, team
   form and league context from eligible data with honest limitations; prefer
   working owner-facing functionality to speculative feature enrichment.
+  First team-oriented slice: original window forecast coverage, expected points,
+  team-perspective goals and probability, and matched preliminary realized/model
+  comparison for selected team/round (Zenit by default). No league-table
+  extrapolation or new model/data acquisition; live form still awaits eligible data.
 - [ ] **Recovery risk review (#96).** Reassess the accepted absence of actual
   production backup now that immutable forecasts exist; plan a simple free
   private recovery path. No live export/upload, new secret or external

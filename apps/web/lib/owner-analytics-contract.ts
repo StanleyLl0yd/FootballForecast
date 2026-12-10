@@ -209,3 +209,84 @@ export function reasonLabel(value:string|null):string {
     PROVIDER_AGREEMENT:'Совпадение источников',
   } as Record<string,string>)[value]??value;
 }
+
+export function isUpcomingWindow(f:WindowForecast,readAt:string):boolean {
+  if(f.latest_result_state!==null)return false;
+  const now=Date.parse(readAt);
+  if(!Number.isFinite(now))return false;
+  if(f.agreed_scheduled_kickoff_at!==null)
+    return Date.parse(f.agreed_scheduled_kickoff_at)>now;
+  const moscowDay=new Date(now+3*60*60*1000).toISOString().slice(0,10);
+  return (f.agreed_scheduled_local_day??f.window_end)>=moscowDay;
+}
+
+type ExpectedTeamTotals = {
+  forecasts:number; expectedPoints:number|null; expectedFor:number|null;
+  expectedAgainst:number|null; meanWinProbability:number|null;
+};
+export type TeamForecastSummary = {
+  team:string; tracked:number; forecasts:number; abstentions:number;
+  upcoming:ExpectedTeamTotals & {tracked:number};
+  evaluated:ExpectedTeamTotals & {actualPoints:number|null; actualFor:number|null; actualAgainst:number|null};
+};
+
+function teamForecastValues(f:WindowForecast,team:string) {
+  if(f.entry_kind!=='FORECAST'||f.home_win===null||f.draw===null||f.away_win===null
+    ||f.expected_home===null||f.expected_away===null)return null;
+  const home=f.home_club_key===team;
+  const win=home?f.home_win:f.away_win;
+  return {win,points:3*win+f.draw,goalsFor:home?f.expected_home:f.expected_away,
+    goalsAgainst:home?f.expected_away:f.expected_home};
+}
+
+function sumTeamExpectations(rows:readonly WindowForecast[],team:string):ExpectedTeamTotals {
+  const values=rows.map(f=>teamForecastValues(f,team)).filter(v=>v!==null);
+  if(!values.length)return {forecasts:0,expectedPoints:null,expectedFor:null,
+    expectedAgainst:null,meanWinProbability:null};
+  return {
+    forecasts:values.length,
+    expectedPoints:values.reduce((sum,v)=>sum+v.points,0),
+    expectedFor:values.reduce((sum,v)=>sum+v.goalsFor,0),
+    expectedAgainst:values.reduce((sum,v)=>sum+v.goalsAgainst,0),
+    meanWinProbability:values.reduce((sum,v)=>sum+v.win,0)/values.length,
+  };
+}
+
+export function summarizeTeamForecasts(rows:readonly WindowForecast[],scope:Scope,
+  readAt:string):TeamForecastSummary|null {
+  // Do not aggregate truncated history or count revised predictions as matches.
+  if(rows.length>1000||!instant(readAt))return null;
+  const team=scope.team||'zenit';
+  if(!slug(team))return null;
+  const selected=rows.filter(f=>(scope.round===0||f.round_number===scope.round)
+    &&(f.home_club_key===team||f.away_club_key===team));
+  const originals=new Map<string,WindowForecast>();
+  for(const f of selected){
+    if(f.revision!==1)continue;
+    if(originals.has(f.fixture_key))return null;
+    originals.set(f.fixture_key,f);
+  }
+  if(selected.some(f=>!originals.has(f.fixture_key)))return null;
+  const tracked=[...originals.values()];
+  const forecastCount=tracked.filter(f=>f.entry_kind==='FORECAST').length;
+  const upcoming=tracked.filter(f=>isUpcomingWindow(f,readAt));
+  const evaluated=tracked.filter(f=>f.entry_kind==='FORECAST'
+    &&f.eligible_original_for_preliminary_evaluation&&f.latest_result_state==='AGREED'
+    &&f.agreed_home_goals!==null&&f.agreed_away_goals!==null);
+  let actualPoints=0,actualFor=0,actualAgainst=0;
+  for(const f of evaluated){
+    const home=f.home_club_key===team;
+    const scored=home?f.agreed_home_goals:f.agreed_away_goals;
+    const conceded=home?f.agreed_away_goals:f.agreed_home_goals;
+    if(scored===null||conceded===null)return null;
+    actualFor+=scored;actualAgainst+=conceded;
+    actualPoints+=scored>conceded?3:scored===conceded?1:0;
+  }
+  return {
+    team,tracked:tracked.length,forecasts:forecastCount,abstentions:tracked.length-forecastCount,
+    upcoming:{tracked:upcoming.length,...sumTeamExpectations(upcoming,team)},
+    evaluated:{...sumTeamExpectations(evaluated,team),
+      actualPoints:evaluated.length?actualPoints:null,actualFor:evaluated.length?actualFor:null,
+      actualAgainst:evaluated.length?actualAgainst:null},
+  };
+}
