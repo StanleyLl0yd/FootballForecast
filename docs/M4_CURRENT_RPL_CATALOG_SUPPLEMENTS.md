@@ -38,3 +38,23 @@ expired windows as future matches, and preserve the original source
 observation timestamp. Never use these supplements to score old forecasts or
 establish historical as-of availability. Production activation requires the
 reviewed migration and protected release; no live changes yet.
+
+## Private owner overlay
+
+Apply the separately reviewed `database/provisioning/m4_owner_current_catalog_supplements.sql`
+only after 0025 and the preceding owner catalog upgrade. It extends the existing
+private helper, not the public RPC or identity/session check. The existing
+NOLOGIN definer receives column-scoped SELECT under a current-season FORCE-RLS
+policy and EXECUTE on the private invoker projection; the reader and all client
+roles retain no direct access. The temporary SET/CREATE rights are removed.
+The primary snapshot and its counts and timestamps remain unchanged.
+
+The optional separate `supplements` array is backward compatible in the owner
+web parser. It validates review date, current-season window, evidence URLs,
+combined directed-pair/round-club uniqueness, expiry and coverage limits.
+The interface displays both coverage counts, evidence links and review dates;
+team form includes corroborated scored supplements without treating them as
+fresh primary observations or official standings. The read-day used by SQL is
+the same Moscow day as the snapshot read timestamp. Deploy the compatible
+web parser before activating the reviewed helper upgrade. No live activation
+or public publication is implied by implementation or disposable tests.

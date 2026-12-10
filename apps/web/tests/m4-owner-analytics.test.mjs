@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {catalogFactLabel,isUpcomingWindow,parseCatalogRound,parseOwnerScope,parseOwnerSnapshot,summarizeCatalogTeam,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
+import {catalogEntries,catalogFactLabel,isUpcomingWindow,parseCatalogRound,parseOwnerScope,parseOwnerSnapshot,summarizeCatalogTeam,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
 
 const NOW='2026-12-09T11:00:00+00:00';
 const base={
@@ -192,4 +192,43 @@ test('catalog form uses confirmed home/away scores only, with missing fixtures e
   assert.deepEqual(s.recent.map(x=>[x.round,x.outcome,x.scored,x.conceded]),
     [[17,'W',2,0],[16,'D',1,1],[14,'L',1,3]]);
   assert.equal(summarizeCatalogTeam(c,'rodina').played,0);
+});
+
+test('reviewed catalog supplements remain distinct, expire and never override primary facts',()=>{
+  const readAt='2026-12-10T11:00:00Z';
+  const primary={round_number:17,home:'zenit',away:'fakel',window_start:'2026-12-05',
+    window_end:'2026-12-05',home_goals:2,away_goals:0};
+  const fact={round_number:3,home:'cska',away:'zenit',window_start:'2026-08-08',
+    window_end:'2026-08-08',home_goals:0,away_goals:1};
+  const reviewed={fact,reviewed_on:'2026-12-10',source_a:'https://pfc-cska.com/example',
+    source_b:'https://www.championat.com/example'};
+  const future={...reviewed,fact:{...fact,round_number:24,home:'zenit',away:'krylya',
+    window_start:'2027-04-16',window_end:'2027-04-19',home_goals:null,away_goals:null}};
+  const c={season:'2026/27',observed_at:NOW,committed_at:NOW,agreed_finished:1,
+    agreed_scheduled:0,excluded:239,facts:[primary],supplements:[reviewed,future]};
+  const snapshot=value=>parseOwnerSnapshot({...base,read_at:readAt,current_catalog:value});
+  assert.ok(snapshot(c));
+  assert.ok(snapshot({...c,supplements:[]}));
+  assert.equal(catalogEntries(c).length,3);
+  assert.equal(c.agreed_finished,1);
+  assert.equal(c.excluded,239);
+  const summary=summarizeCatalogTeam(c,'zenit');
+  assert.deepEqual([summary.tracked,summary.played,summary.wins,summary.goalsFor,summary.missing],[3,2,2,3,27]);
+  assert.equal(summary.recent[1].evidence,reviewed);
+  for(const bad of [
+    {...reviewed,reviewed_on:'2026-12-11'},
+    {...reviewed,reviewed_on:'2026-08-07'},
+    {...reviewed,source_a:'https://pfc-cska.com@invalid.example/'},
+    {...reviewed,source_a:'javascript:alert(1)'},
+    {...reviewed,source_b:'https://pfc-cska.com/other'},
+    {...reviewed,source_body:'not allowed'},
+    {...reviewed,fact:primary},
+    {...reviewed,fact:{...fact,round_number:17}},
+    {...future,fact:{...future.fact,window_start:'2026-12-09',window_end:'2026-12-09'}},
+  ])assert.equal(snapshot({...c,supplements:[bad]}),null);
+  assert.equal(snapshot({...c,supplements:[reviewed,reviewed]}),null);
+  assert.equal(parseOwnerSnapshot({...base,read_at:'2027-04-20T00:00:00Z',
+    current_catalog:c}),null);
+  assert.ok(parseOwnerSnapshot({...base,read_at:'2027-04-20T00:00:00Z',
+    current_catalog:{...c,supplements:[reviewed]}}));
 });
