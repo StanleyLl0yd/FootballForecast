@@ -13,9 +13,9 @@ from football_forecast.research.m4_rsssf_current import (
     parse_current_rsssf,
 )
 from football_forecast.research.m4_window_calendar import (
+    _WINDOWS,
     MONTHS,
     WEEKDAYS,
-    _WINDOWS,
 )
 
 NOW = datetime(2026, 12, 10, 12, tzinfo=UTC)
