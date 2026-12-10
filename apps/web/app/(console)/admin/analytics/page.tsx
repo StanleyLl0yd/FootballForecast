@@ -2,8 +2,8 @@ import 'server-only';
 import {PageHeading} from '@/components/empty-state';
 import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {
-  CLUBS,clubName,decimal,displayDay,displayTime,lifecycleLabel,parseOwnerScope,percent,reasonLabel,
-  type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
+  CLUBS,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseOwnerScope,percent,reasonLabel,
+  summarizeTeamForecasts,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
 } from '@/lib/owner-analytics-contract';
 
 export const dynamic='force-dynamic';
@@ -64,6 +64,38 @@ function MatchCard({f}:{f:Forecast}) {
       {' '}Фиксированная модель Пуассона.</p>
   </article>;
 }
+function TeamSummary({summary,team}:{summary:TeamForecastSummary|null;team:string}) {
+  return <section className="panel informative">
+    <h2>{clubName(team)} · Прогнозы команды</h2>
+    {!summary?<p>Сводка недоступна: история неполна или содержит неоднозначные первоначальные записи.</p>:
+      !summary.tracked?<p>Нет первоначальных прогнозов команды в выбранном контуре и фильтре.</p>:<>
+        <p>Покрытие сохранённых матчей: <strong>{summary.forecasts}/{summary.tracked}</strong>
+          {' · '}{percent(summary.forecasts/summary.tracked)} · Воздержания: {summary.abstentions}.</p>
+        <h3>Будущие и текущие окна без результата</h3>
+        <p>Есть прогноз для {summary.upcoming.forecasts} из {summary.upcoming.tracked} сохранённых матчей.</p>
+        <div className="owner-market-grid">
+          <div><small>Ожидаемые очки</small><strong>{decimal(summary.upcoming.expectedPoints,2)}</strong></div>
+          <div><small>Ожидаемые голы за / против</small><strong>{decimal(summary.upcoming.expectedFor,2)} / {decimal(summary.upcoming.expectedAgainst,2)}</strong></div>
+          <div><small>Средняя вероятность победы</small><strong>{percent(summary.upcoming.meanWinProbability)}</strong></div>
+        </div>
+        <h3>Предварительно оценённые матчи</h3>
+        {!summary.evaluated.forecasts?<p>Нет допустимых результатов для сравнения с первоначальными прогнозами.</p>:
+          <div className="owner-table-scroll"><table className="owner-table">
+            <thead><tr><th>Матчей</th><th>Очки: модель / результат</th>
+              <th>Голы за: модель / результат</th><th>Голы против: модель / результат</th></tr></thead>
+            <tbody><tr><td>{summary.evaluated.forecasts}</td>
+              <td>{decimal(summary.evaluated.expectedPoints,2)} / {summary.evaluated.actualPoints}</td>
+              <td>{decimal(summary.evaluated.expectedFor,2)} / {summary.evaluated.actualFor}</td>
+              <td>{decimal(summary.evaluated.expectedAgainst,2)} / {summary.evaluated.actualAgainst}</td>
+            </tr></tbody>
+          </table></div>}
+        <p className="source-lab-note">Только первоначальные прогнозы по календарным окнам, без архива A5.
+          Ожидаемые очки = 3 × вероятность победы + вероятность ничьей.
+          Суммы относятся лишь к матчам с прогнозом, а не ко всему календарю или итоговой таблице.
+          Результаты предварительные; сравнение не доказывает качество модели.</p>
+      </>}
+  </section>;
+}
 function MetricTable({rows,title}:{rows:Metrics[];title:string}) {
   return <section className="panel informative">
     <h2>{title}</h2>
@@ -116,9 +148,8 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
   const scope=parseOwnerScope(await searchParams);
   const data=await readOwnerAnalytics(scope);
   const s=data.state==='ready'?data.snapshot:null;
-  const nowDay=s?new Date(Date.parse(s.read_at)+3*60*60*1000).toISOString().slice(0,10):'';
-  const upcoming=s?s.window_forecasts.filter(f=>(f.agreed_scheduled_local_day??f.window_end)>=nowDay
-    &&f.latest_result_state===null):[];
+  const upcoming=s?s.window_forecasts.filter(f=>isUpcomingWindow(f,s.read_at)):[];
+  const teamSummary=s?summarizeTeamForecasts(s.window_forecasts,scope,s.read_at):null;
   const archived=s?s.window_forecasts.filter(f=>!upcoming.includes(f)):[];
   const overflow=s&&[s.window_forecasts,s.strict_forecasts,s.schedules,s.results].some(v=>v.length>1000);
   return <>
@@ -145,6 +176,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
       {overflow&&<p role="status">Достигнут предел 1000 записей. Выберите тур или команду, чтобы увидеть оставшуюся историю.</p>}
     </section>
     {s&&<>
+      <TeamSummary summary={teamSummary} team={scope.team||'zenit'}/>
       <section><h2>Предстоящие матчи · {upcoming.length}</h2>
         {!upcoming.length?<p>В выбранной выборке нет подтверждённых будущих окон.</p>:
           <div className="owner-match-grid">{upcoming.slice(0,1000).map(f=><MatchCard
