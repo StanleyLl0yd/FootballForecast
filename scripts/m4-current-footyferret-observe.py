@@ -88,10 +88,14 @@ def unique_object(pairs):
 
 
 def main():
+    stage = "FOOTYFERRET_FETCH"
     try:
         body = fetch(ORIGIN + PATH, "application/json", MAX_BYTES)
+        stage = "FOOTYFERRET_ENVELOPE"
         rows = extract_rows(json.loads(body, object_pairs_hook=unique_object))
+        stage = "MATCHTV_FETCH"
         calendar = fetch(MATCHTV_SEASON_URL, "text/html", MAX_CALENDAR_BYTES)
+        stage = "FACT_COMPARISON"
         result = compare_day(rows, calendar, datetime.now(UTC))
         result["response_sha256"] = hashlib.sha256(body).hexdigest()
         result["reference_sha256"] = hashlib.sha256(calendar).hexdigest()
@@ -99,10 +103,17 @@ def main():
         if not result["day_agreement"]:
             raise SystemExit(1)
     except urllib.error.HTTPError as error:
-        print(f"UNVERIFIED: HTTP {error.code}")
+        print(f"UNVERIFIED: {stage} HTTP {error.code}")
         raise SystemExit(1) from None
-    except Exception:
-        print("UNVERIFIED: transport or comparison refused")
+    except Exception as error:
+        known = {
+            "FF_DAY_ROWS", "FF_DAY_SCOPE", "FF_DAY_ADVERSE", "FF_DAY_IDENTITY",
+            "FF_DAY_DATE", "FF_DAY_DUPLICATE", "FF_DAY_SCORE",
+            "FF_REFERENCE_SIZE", "FF_REFERENCE_ROUND", "FF_REFERENCE_AMBIGUITY",
+            "FF_REFERENCE_DUPLICATE", "FF_REFERENCE_ROWS", "FF_OBSERVATION_CLOCK",
+        }
+        code = str(error) if str(error) in known else "REFUSED"
+        print(f"UNVERIFIED: {stage} {code}")
         raise SystemExit(1) from None
 
 
