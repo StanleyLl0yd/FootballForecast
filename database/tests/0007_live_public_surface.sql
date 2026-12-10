@@ -47,7 +47,7 @@ WITH expected_relations(relname) AS (
        OR has_function_privilege('authenticated',a.oid,'EXECUTE WITH GRANT OPTION')
        OR has_function_privilege('anon',a.oid,'EXECUTE')
        OR has_function_privilege('service_role',a.oid,'EXECUTE')
-       OR a.prosrc IS DISTINCT FROM $rpc$
+       OR (a.prosrc IS DISTINCT FROM $rpc$
 begin
   if not exists(select 1 from ff_private.ff_owner_analytics_identity where allowed) then
     raise exception 'Owner analytics access denied' using errcode='42501';
@@ -55,6 +55,18 @@ begin
   return ff_private.ff_owner_analytics_snapshot(p_round,p_team);
 end;
 $rpc$
+         AND a.prosrc IS DISTINCT FROM $rpc_catalog$
+declare snapshot jsonb;
+begin
+  if not exists(select 1 from ff_private.ff_owner_analytics_identity where allowed) then
+    raise exception 'Owner analytics access denied' using errcode='42501';
+  end if;
+  snapshot:=ff_private.ff_owner_analytics_snapshot(p_round,p_team);
+  if snapshot is null then return null; end if;
+  return snapshot || pg_catalog.jsonb_build_object(
+    'current_catalog',ff_private.ff_owner_current_catalog());
+end;
+$rpc_catalog$)
      ELSE
        a.return_oid IS DISTINCT FROM 'pg_catalog.trigger'::regtype::oid
        OR a.prosecdef IS DISTINCT FROM false

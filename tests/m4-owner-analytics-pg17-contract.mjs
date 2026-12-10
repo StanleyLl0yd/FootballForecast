@@ -12,4 +12,10 @@ if(snapshot.window_forecasts.some(f=>f.entry_kind==='FORECAST'&&f.derived_top_sc
   throw new Error('Synthetic forecast markets missing');
 if(snapshot.window_metrics.some(m=>m.preliminary_scored===0&&m.mean_log_loss!==null))
   throw new Error('Pending synthetic cohort has invented score');
+if(!Object.hasOwn(snapshot,'current_catalog'))
+  throw new Error('Current catalog projection missing');
+const today=new Date(Date.now()+3*60*60*1000).toISOString().slice(0,10);
+if(today>='2026-07-01'&&today<'2027-07-01'
+  &&(snapshot.current_catalog?.agreed_finished!==1||snapshot.current_catalog?.agreed_scheduled!==1))
+  throw new Error('Latest synthetic current catalog missing');
 console.log('PASS: disposable scoped SQL response accepted by owner web contract');

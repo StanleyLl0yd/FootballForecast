@@ -10,6 +10,7 @@ alter table ff_private.ff_m4_window_forecasts owner to ff_analytics_ci_provision
 alter table ff_private.ff_m4_window_schedule_revisions owner to ff_analytics_ci_provisioner;
 alter table ff_private.ff_m4_window_result_revisions owner to ff_analytics_ci_provisioner;
 alter table ff_private.ff_m4_preliminary_metrics owner to ff_analytics_ci_provisioner;
+alter table ff_private.ff_current_rpl_catalog_observations owner to ff_analytics_ci_provisioner;
 -- Model managed Auth catalog access without granting it to the reader.
 alter table auth.users add column is_anonymous boolean not null default false;
 alter table auth.users add column banned_until timestamptz;
