@@ -14,5 +14,5 @@ jobs:
         with: {persist-credentials: false}
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with: {python-version: '3.13'}
-      - name: Observe one fixed current-season day, aggregate shape only
+      - name: Observe one fixed current-season day, bounded nested schema and timestamp checks
         run: python scripts/m4-current-footyferret-observe.py
