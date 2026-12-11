@@ -1,6 +1,7 @@
 """M4 model lock: reproducible *synthetic* 1673-row training and refusal."""
 from dataclasses import replace
 from hashlib import sha256
+from json import loads
 from math import isfinite
 
 import pytest
@@ -12,6 +13,7 @@ from football_forecast.research.m4_private_candidate import (
     SourceSnapshot,
     fit_private_shadow_candidate,
     private_candidate_distribution,
+    private_cold_start_distribution,
 )
 from football_forecast.research.rpl_temporal_features import DEVELOPMENT_SEASONS
 
@@ -153,3 +155,73 @@ def test_no_output_can_be_claimed_public_or_authenticated_as_of(model):
     assert b'"publicForecastsAuthorized":false' in model.artifact_bytes
     assert b'"holdout2025_26Read":false' in model.artifact_bytes
     assert b'"classification":"NON_STRICT_RETROSPECTIVE"' in model.artifact_bytes
+
+
+def test_cold_start_uses_neutral_unseen_venue_and_keeps_known_opponent(model):
+    data = loads(model.artifact_bytes)
+    teams = {row[0]: row[1:] for row in data["teams"]}
+    home = teams["club_0"]
+    away = teams["club_1"]
+    mu_h, mu_a = data["leagueHome"], data["leagueAway"]
+    pseudo = data["teamPseudoMatches"]
+
+    def bound(rate):
+        return max(data["minRate"], min(data["maxRate"], rate))
+
+    unknown_home = private_cold_start_distribution(
+        model, "new_home", "club_1", verified_unseen_ids=frozenset({"new_home"}),
+    )
+    unknown_away = private_cold_start_distribution(
+        model, "club_0", "new_away", verified_unseen_ids=frozenset({"new_away"}),
+    )
+    assert unknown_home.expected_home == pytest.approx(
+        bound((away[5] + pseudo * mu_h) / (away[1] + pseudo)),
+    )
+    assert unknown_home.expected_away == pytest.approx(
+        bound((away[4] + pseudo * mu_a) / (away[1] + pseudo)),
+    )
+    assert unknown_away.expected_home == pytest.approx(
+        bound((home[2] + pseudo * mu_h) / (home[0] + pseudo)),
+    )
+    assert unknown_away.expected_away == pytest.approx(
+        bound((home[3] + pseudo * mu_a) / (home[0] + pseudo)),
+    )
+    both = private_cold_start_distribution(
+        model, "new_home", "new_away",
+        verified_unseen_ids=frozenset({"new_home", "new_away"}),
+    )
+    assert both.expected_home == pytest.approx(bound(mu_h))
+    assert both.expected_away == pytest.approx(bound(mu_a))
+    for outcome in (unknown_home, unknown_away, both):
+        outcome.validate()
+        assert outcome.home_win + outcome.draw + outcome.away_win == pytest.approx(1)
+
+
+@pytest.mark.parametrize(("home", "away", "verified"), [
+    ("club_0", "club_1", frozenset()),
+    ("new_home", "club_1", frozenset()),
+    ("new_home", "club_1", frozenset({"new_home", "club_1"})),
+    ("new_home", "new_away", frozenset({"new_home"})),
+    ("new_home", "new_home", frozenset({"new_home"})),
+    ("", "club_1", frozenset({""})),
+    ("new_home", "club_1", {"new_home"}),
+])
+def test_cold_start_refuses_unverified_or_ambiguous_identity(model, home, away, verified):
+    with pytest.raises(DataError, match="cold-start"):
+        private_cold_start_distribution(model, home, away, verified_unseen_ids=verified)
+
+
+def test_cold_start_does_not_change_frozen_candidate_or_bypass_artifact_gate(model):
+    before = private_candidate_distribution(model, "club_0", "club_1")
+    private_cold_start_distribution(
+        model, "club_0", "new_away", verified_unseen_ids=frozenset({"new_away"}),
+    )
+    assert private_candidate_distribution(model, "club_0", "club_1") == before
+    assert sha256(model.artifact_bytes).hexdigest() == model.artifact_sha256
+    with pytest.raises(DataError, match="ABSTAIN"):
+        private_candidate_distribution(model, "club_0", "new_away")
+    with pytest.raises(DataError, match="artifact digest"):
+        private_cold_start_distribution(
+            replace(model, artifact_sha256="0" * 64), "club_0", "new_away",
+            verified_unseen_ids=frozenset({"new_away"}),
+        )

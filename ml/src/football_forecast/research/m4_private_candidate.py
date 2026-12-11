@@ -196,10 +196,7 @@ def fit_private_shadow_candidate(
     )
 
 
-def private_candidate_distribution(
-    candidate: PrivateCandidate, home_team_id: str, away_team_id: str,
-) -> ScoreDistribution:
-    """Private mathematical prediction only; unknown clubs ABSTAIN."""
+def _validated_candidate_data(candidate: PrivateCandidate) -> dict:
     if (not isinstance(candidate, PrivateCandidate) or
             sha256(candidate.artifact_bytes).hexdigest() != candidate.artifact_sha256):
         raise DataError("M4: invalid candidate artifact digest")
@@ -211,12 +208,10 @@ def private_candidate_distribution(
             or data.get("productionApproved") is not False
             or data.get("holdout2025_26Read") is not False):
         raise DataError("M4: candidate is not private and frozen")
-    teams = {row[0]: row[1:] for row in data["teams"]}
-    if (type(home_team_id) is not str or type(away_team_id) is not str
-            or home_team_id == away_team_id or home_team_id not in teams
-            or away_team_id not in teams):
-        raise DataError("M4: unknown or ambiguous club identity: ABSTAIN")
-    h, a = teams[home_team_id], teams[away_team_id]
+    return data
+
+
+def _venue_distribution(data: dict, h, a) -> ScoreDistribution:
     mu_h, mu_a = data["leagueHome"], data["leagueAway"]
     pseudo = TEAM_PSEUDO_MATCHES
     home_attack = (h[2] + pseudo * mu_h) / (h[0] + pseudo)
@@ -226,3 +221,42 @@ def private_candidate_distribution(
     home_lambda = max(MIN_RATE, min(MAX_RATE, home_attack * away_defence / mu_h))
     away_lambda = max(MIN_RATE, min(MAX_RATE, away_attack * home_defence / mu_a))
     return poisson_score_distribution(home_lambda, away_lambda, cutoff=8)
+
+
+
+def private_candidate_distribution(
+    candidate: PrivateCandidate, home_team_id: str, away_team_id: str,
+) -> ScoreDistribution:
+    """Private mathematical prediction only; unknown clubs ABSTAIN."""
+    data = _validated_candidate_data(candidate)
+    teams = {row[0]: row[1:] for row in data["teams"]}
+    if (type(home_team_id) is not str or type(away_team_id) is not str
+            or home_team_id == away_team_id or home_team_id not in teams
+            or away_team_id not in teams):
+        raise DataError("M4: unknown or ambiguous club identity: ABSTAIN")
+    h, a = teams[home_team_id], teams[away_team_id]
+    return _venue_distribution(data, h, a)
+
+
+def private_cold_start_distribution(
+    candidate: PrivateCandidate, home_team_id: str, away_team_id: str,
+    *, verified_unseen_ids: frozenset[str],
+) -> ScoreDistribution:
+    """Research only; caller must independently verify exact current club identity.
+
+    Neutral venue strength for absent model keys, not ambiguous identities.
+    Not a replacement for the strict frozen candidate or a forecast writer.
+    """
+    data = _validated_candidate_data(candidate)
+    if (type(home_team_id) is not str or type(away_team_id) is not str
+            or not home_team_id or not away_team_id or home_team_id == away_team_id
+            or type(verified_unseen_ids) is not frozenset):
+        raise DataError("M4 cold-start: invalid club identity")
+    teams = {row[0]: row[1:] for row in data["teams"]}
+    absent = frozenset(team for team in (home_team_id, away_team_id) if team not in teams)
+    if not absent or absent != verified_unseen_ids:
+        raise DataError("M4 cold-start: exact verified unseen club set required")
+    neutral = (0, 0, 0, 0, 0, 0)
+    return _venue_distribution(
+        data, teams.get(home_team_id, neutral), teams.get(away_team_id, neutral),
+    )
