@@ -32,11 +32,10 @@ including a conflicting score. The result is a separate array containing
 fact and evidence, not a fabricated fresh source observation. The helper is
 not exposed to any client or analytics reader by this migration.
 
-The owner-console integration in this PR distinguishes the two coverage
+The owner-console integration in #436 distinguishes the two coverage
 counts, review dates and source links, expires elapsed unscored windows,
-and preserves the original source observation timestamp. Never use these supplements to score old forecasts or
-establish historical as-of availability. Production activation requires the
-reviewed migration and protected release; no live changes yet.
+and preserves the original source observation timestamp. Never use these
+supplements to score old forecasts or establish historical as-of availability.
 
 ## Private owner overlay
 
@@ -55,5 +54,18 @@ The interface displays both coverage counts, evidence links and review dates;
 team form includes corroborated scored supplements without treating them as
 fresh primary observations or official standings. The read-day used by SQL is
 the same Moscow day as the snapshot read timestamp. Deploy the compatible
-web parser before activating the reviewed helper upgrade. No live activation
-or public publication is implied by implementation or disposable tests.
+web parser before activating the reviewed helper upgrade.
+
+## Production activation — 2026-12-11
+
+#436 protected signed main `b3e6c61474fadfab6f93655c3d62a064e8de2513`,
+independent 11/11 checks, exact production promotion and release integrity
+48835045107 succeeded. The reviewed 0025 migration and helper upgrade were
+applied once. Independent read-only owner RPC verification confirmed 235
+unchanged primary facts plus five separate applicable supplements: 240 unique
+directed fixtures, 136 scores, 104 date windows, 30 rounds of eight fixtures,
+16 clubs with 30 fixtures each and no round/club duplicates. Non-owner,
+missing-session and direct projection access were denied. Exact public
+surface test passed (nine relations, five routines, zero mismatches). These
+are observed coverage counts, not a guarantee of future coverage, exact kickoff,
+final settlement, actual browser OAuth retrieval or forecast completeness.
