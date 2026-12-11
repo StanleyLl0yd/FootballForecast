@@ -2,8 +2,8 @@ import 'server-only';
 import {PageHeading} from '@/components/empty-state';
 import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {
-  CLUBS,catalogEntries,catalogFactLabel,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseCatalogRound,parseOwnerScope,percent,reasonLabel,
-  summarizeCatalogTeam,summarizeTeamForecasts,type CurrentCatalog,type Scope,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
+  CLUBS,catalogEntries,catalogFactLabel,catalogForecastStatus,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseCatalogRound,parseOwnerScope,percent,reasonLabel,
+  summarizeCatalogTeam,summarizeTeamForecasts,type CatalogForecastStatus,type CurrentCatalog,type Scope,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
 } from '@/lib/owner-analytics-contract';
 
 export const dynamic='force-dynamic';
@@ -22,7 +22,7 @@ function MatchCard({f}:{f:Forecast}) {
       displayDay(f.window_start)+' – '+displayDay(f.window_end)+' · время неизвестно'
     :displayTime(f.kickoff_at);
   const committed=window?f.committed_at:f.forecast_committed_at;
-  return <article className="panel owner-match">
+  return <article className="panel owner-match" id={window&&f.revision===1?`window-${f.fixture_key}`:undefined}>
     <div className="forecast-record-head">
       <div><small>Тур {f.round_number} · версия {f.revision}{f.zenit_match?' · Зенит':''}</small>
         <h3>{fixtureLabel(f)}</h3></div>
@@ -64,8 +64,20 @@ function MatchCard({f}:{f:Forecast}) {
       {' '}Фиксированная модель Пуассона.</p>
   </article>;
 }
-function CurrentCatalogPanel({catalog,readAt,scope,catalogRound}:{
+function CatalogForecastCell({status}:{status:CatalogForecastStatus}) {
+  if(status.state==='OUTSIDE_SCOPE')return <>Вне выборки прогнозов</>;
+  if(status.state==='NOT_CAPTURED')return <>Нет записи в выборке</>;
+  if(status.state==='UNAVAILABLE')return <>Недостаточно однозначной истории</>;
+  if(status.state==='ROUND_MISMATCH')return <>Тур записи отличается; см. историю</>;
+  if(!('original' in status))return null;
+  const f=status.original;
+  return <><a href={`#window-${f.fixture_key}`}>{f.entry_kind==='FORECAST'?'Первоначальный прогноз':'Воздержание'}</a>
+    {f.entry_kind==='FORECAST'?<small>П1 {percent(f.home_win)} · Н {percent(f.draw)} · П2 {percent(f.away_win)}</small>:
+      <small>{reasonLabel(f.abstention_reason)}</small>}</>;
+}
+function CurrentCatalogPanel({catalog,readAt,scope,catalogRound,forecasts}:{
   catalog:CurrentCatalog|null|undefined;readAt:string;scope:Scope;catalogRound:number;
+  forecasts:readonly WindowForecast[];
 }) {
   if(!catalog)return <section className="panel informative">
     <h2>Актуальный календарь и результаты РПЛ</h2>
@@ -112,7 +124,7 @@ function CurrentCatalogPanel({catalog,readAt,scope,catalogRound}:{
       <summary>Календарь и результаты в выбранном фильтре · {selected.length}</summary>
       {!selected.length?<p>Нет подтверждённых записей.</p>:<div className="owner-table-scroll">
         <table className="owner-table"><thead><tr><th>Тур</th><th>Дата / окно</th><th>Матч</th>
-          <th>Счёт</th><th>Статус</th></tr></thead>
+          <th>Счёт</th><th>Статус факта</th><th>Прогноз по окну</th></tr></thead>
           <tbody>{selected.map(({fact:f,evidence})=><tr key={f.home+':'+f.away}>
             <td>{f.round_number}</td><td>{displayDay(f.window_start)}
               {f.window_start!==f.window_end?' — '+displayDay(f.window_end):''}</td>
@@ -122,13 +134,17 @@ function CurrentCatalogPanel({catalog,readAt,scope,catalogRound}:{
               {' · '}{displayDay(evidence.reviewed_on)}{' · '}
               <a href={evidence.source_a}>Источник 1</a>{' / '}<a href={evidence.source_b}>Источник 2</a>
               </>:catalogFactLabel(f,readAt)}</td>
+            <td><CatalogForecastCell status={catalogForecastStatus(f,forecasts,scope)}/></td>
           </tr>)}</tbody></table>
       </div>}
     </details>
     <p className="source-lab-note">Форма рассчитана по доступным подтверждённым счетам всего сезона,
       не по официальной турнирной таблице. Пропущенные матчи не считаются поражениями или нулями.
       Будущие даты — календарные окна, не точное время начала. Каталог не используется
-      для оценки старых прогнозов и не подтверждает окончательное официальное решение.</p>
+      для оценки старых прогнозов и не подтверждает окончательное официальное решение.
+      Колонка прогноза относится только к первоначальным записям по календарным окнам
+      в выбранной выборке прогнозов (туры 15–30), не к архиву A5. Отсутствие записи
+      не означает отсутствия матча. Вероятности относятся к моменту сохранения, не к текущим шансам.</p>
   </section>;
 }
 function TeamSummary({summary,team}:{summary:TeamForecastSummary|null;team:string}) {
@@ -249,10 +265,10 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
       {overflow&&<p role="status">Достигнут предел 1000 записей. Выберите тур или команду, чтобы увидеть оставшуюся историю.</p>}
     </section>
     {s&&<>
-      <CurrentCatalogPanel catalog={s.current_catalog} readAt={s.read_at} scope={scope} catalogRound={catalogRound}/>
+      <CurrentCatalogPanel catalog={s.current_catalog} readAt={s.read_at} scope={scope} catalogRound={catalogRound} forecasts={s.window_forecasts}/>
       <TeamSummary summary={teamSummary} team={scope.team||'zenit'}/>
-      <section><h2>Предстоящие матчи · {upcoming.length}</h2>
-        {!upcoming.length?<p>В выбранной выборке нет подтверждённых будущих окон.</p>:
+      <section><h2>Записи прогнозов для будущих окон · {upcoming.length}</h2>
+        {!upcoming.length?<p>В выбранной выборке нет сохранённых записей прогнозов для будущих окон. Сверьте календарь выше.</p>:
           <div className="owner-match-grid">{upcoming.slice(0,1000).map(f=><MatchCard
             key={'window:'+f.fixture_key+':'+f.revision} f={f}/>)}</div>}
       </section>

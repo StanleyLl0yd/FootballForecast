@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {catalogEntries,catalogFactLabel,isUpcomingWindow,parseCatalogRound,parseOwnerScope,parseOwnerSnapshot,summarizeCatalogTeam,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
+import {catalogEntries,catalogFactLabel,catalogForecastStatus,isUpcomingWindow,parseCatalogRound,parseOwnerScope,parseOwnerSnapshot,summarizeCatalogTeam,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
 
 const NOW='2026-12-09T11:00:00+00:00';
 const base={
@@ -231,4 +231,26 @@ test('reviewed catalog supplements remain distinct, expire and never override pr
     current_catalog:c}),null);
   assert.ok(parseOwnerSnapshot({...base,read_at:'2027-04-20T00:00:00Z',
     current_catalog:{...c,supplements:[reviewed]}}));
+});
+
+test('catalog coverage matches only the immutable original directed fixture in scope',()=>{
+  const fact={round_number:18,home:'zenit',away:'fakel',window_start:f.window_start,
+    window_end:f.window_end,home_goals:null,away_goals:null};
+  const all={round:0,team:''};
+  const revised={...f,revision:2,home_win:.9};
+  const abstain={...f,entry_kind:'ABSTAIN',abstention_reason:'UNKNOWN_MODEL_CLUB_ID'};
+  assert.deepEqual(catalogForecastStatus(fact,[f,revised],all),{state:'FORECAST',original:f});
+  assert.deepEqual(catalogForecastStatus(fact,[abstain],all),{state:'ABSTAIN',original:abstain});
+  assert.equal(catalogForecastStatus(fact,[],all).state,'NOT_CAPTURED');
+  assert.equal(catalogForecastStatus(fact,[{...f,home_club_key:'fakel',away_club_key:'zenit'}],all).state,'NOT_CAPTURED');
+  assert.equal(catalogForecastStatus({...fact,round_number:14},[],all).state,'OUTSIDE_SCOPE');
+  assert.equal(catalogForecastStatus(fact,[],{round:19,team:''}).state,'OUTSIDE_SCOPE');
+  assert.equal(catalogForecastStatus(fact,[],{round:0,team:'cska'}).state,'OUTSIDE_SCOPE');
+  assert.equal(catalogForecastStatus(fact,[f],{round:18,team:'fakel'}).state,'FORECAST');
+  assert.equal(catalogForecastStatus(fact,[f,f],all).state,'UNAVAILABLE');
+  assert.equal(catalogForecastStatus(fact,[revised],all).state,'UNAVAILABLE');
+  assert.equal(catalogForecastStatus(fact,[f,{...revised,fixture_key:'rpl-2026-27-other'}],all).state,'UNAVAILABLE');
+  assert.equal(catalogForecastStatus(fact,Array(1001).fill(f),all).state,'UNAVAILABLE');
+  assert.equal(catalogForecastStatus({...fact,round_number:19},[f],all).state,'ROUND_MISMATCH');
+  assert.equal(catalogForecastStatus({...fact,home_goals:2,away_goals:0},[f],all).state,'FORECAST');
 });

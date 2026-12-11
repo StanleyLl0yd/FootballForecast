@@ -69,3 +69,13 @@ and goals are compared with the same eligible original preliminary-result
 subset, with no numerical comparison when no results qualify. Duplicate,
 missing-original or truncated input suppresses the summary. No new DB grants,
 network calls, model changes, historical reads or persisted predictions.
+
+## Calendar-to-forecast coverage
+
+The factual calendar links to the immutable original window forecast for the
+same directed current-season pair and matching round when present in the
+validated scoped snapshot. Explicit abstentions, absent records, outside-scope
+fixtures, ambiguous/truncated history and changed round numbers are distinct.
+A score in the factual catalog does not establish preliminary settlement or
+change forecast probabilities. The archive A5 remains separate. No extra
+request, model computation, privilege or persisted data is introduced.
