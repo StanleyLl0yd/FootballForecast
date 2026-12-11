@@ -223,7 +223,6 @@ def _venue_distribution(data: dict, h, a) -> ScoreDistribution:
     return poisson_score_distribution(home_lambda, away_lambda, cutoff=8)
 
 
-
 def private_candidate_distribution(
     candidate: PrivateCandidate, home_team_id: str, away_team_id: str,
 ) -> ScoreDistribution:
