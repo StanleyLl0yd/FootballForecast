@@ -267,7 +267,7 @@ export type CatalogForecastStatus =
 
 export function catalogForecastStatus(fact:CatalogFact,rows:readonly WindowForecast[],scope:Scope):CatalogForecastStatus {
   // A scoped response cannot establish absence outside its filter or when truncated.
-  if(fact.round_number<15||(scope.round!==0&&scope.round!==fact.round_number)
+  if(fact.round_number<18||(scope.round!==0&&scope.round!==fact.round_number)
     ||(scope.team!==''&&scope.team!==fact.home&&scope.team!==fact.away))
     return {state:'OUTSIDE_SCOPE'};
   if(rows.length>1000)return {state:'UNAVAILABLE'};

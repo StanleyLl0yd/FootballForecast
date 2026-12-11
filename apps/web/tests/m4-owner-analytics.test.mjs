@@ -243,7 +243,8 @@ test('catalog coverage matches only the immutable original directed fixture in s
   assert.deepEqual(catalogForecastStatus(fact,[abstain],all),{state:'ABSTAIN',original:abstain});
   assert.equal(catalogForecastStatus(fact,[],all).state,'NOT_CAPTURED');
   assert.equal(catalogForecastStatus(fact,[{...f,home_club_key:'fakel',away_club_key:'zenit'}],all).state,'NOT_CAPTURED');
-  assert.equal(catalogForecastStatus({...fact,round_number:14},[],all).state,'OUTSIDE_SCOPE');
+  assert.equal(catalogForecastStatus({...fact,round_number:17},[],all).state,'OUTSIDE_SCOPE');
+  assert.equal(catalogForecastStatus(fact,[],{round:17,team:''}).state,'OUTSIDE_SCOPE');
   assert.equal(catalogForecastStatus(fact,[],{round:19,team:''}).state,'OUTSIDE_SCOPE');
   assert.equal(catalogForecastStatus(fact,[],{round:0,team:'cska'}).state,'OUTSIDE_SCOPE');
   assert.equal(catalogForecastStatus(fact,[f],{round:18,team:'fakel'}).state,'FORECAST');

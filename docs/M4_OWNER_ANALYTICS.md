@@ -74,7 +74,8 @@ network calls, model changes, historical reads or persisted predictions.
 
 The factual calendar links to the immutable original window forecast for the
 same directed current-season pair and matching round when present in the
-validated scoped snapshot. Explicit abstentions, absent records, outside-scope
+validated scoped snapshot (window ledger admits rounds 18–30, unlike the
+broader A5/report filter). Explicit abstentions, absent records, outside-scope
 fixtures, ambiguous/truncated history and changed round numbers are distinct.
 A score in the factual catalog does not establish preliminary settlement or
 change forecast probabilities. The archive A5 remains separate. No extra
