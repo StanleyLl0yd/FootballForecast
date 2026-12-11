@@ -17,9 +17,13 @@ exclude all ambiguous/duplicate directed pairs, mismatching results and past
 unscored fixtures independently. Retain append-only provenance; do not read
 2025/26, write predictions or public rows. First protected import and independent live readback 2026-12-10: 235/240
 agreed facts (135 scored, 100 calendar windows, 5 excluded). Deliver these
-facts in the existing guarded owner console; keep eligible public catalog
-transitions separate. Explicitly show coverage and missing fixtures, not a falsely
-complete table. No new credential or spend.
+facts in the existing guarded owner console (#435); keep eligible public catalog
+transitions separate. Five separately corroborated gaps (one played result,
+four future date windows) are reviewed in #436. Deliver their immutable evidence
+and guarded owner overlay together, with distinct primary and combined counts,
+review dates and expiration; 240/240 coverage was verified by a read-only
+compatibility check, not yet live activation. Explicitly show missing fixtures,
+not a falsely complete table. No new credential or spend.
 
 ## Next product boundary — usable private analytics (owner direction 2026-12-09)
 

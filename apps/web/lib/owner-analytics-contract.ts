@@ -55,9 +55,13 @@ export type CatalogFact = {
   round_number:number; home:string; away:string; window_start:string; window_end:string;
   home_goals:number|null; away_goals:number|null;
 };
+export type CatalogSupplement = {
+  fact:CatalogFact; reviewed_on:string; source_a:string; source_b:string;
+};
 export type CurrentCatalog = {
   season:'2026/27'; observed_at:string; committed_at:string;
   agreed_finished:number; agreed_scheduled:number; excluded:number; facts:CatalogFact[];
+  supplements?:CatalogSupplement[];
 };
 export type Snapshot = {
   version:1; read_at:string; window_forecasts:WindowForecast[]; strict_forecasts:StrictForecast[];
@@ -171,9 +175,30 @@ const rows=(x:unknown,check:(row:unknown)=>boolean,max=1001) =>
 function moscowDay(value:string):string {
   return new Date(Date.parse(value)+3*60*60*1000).toISOString().slice(0,10);
 }
+function catalogFact(f:unknown,observed:string):f is CatalogFact {
+  if(!obj(f)||!keys(f,'round_number home away window_start window_end home_goals away_goals')
+    ||!int(f.round_number,1,30)||!slug(f.home)||!slug(f.away)||f.home===f.away
+    ||!day(f.window_start)||!day(f.window_end)||f.window_start<'2026-07-01'
+    ||f.window_end>='2027-07-01'||f.window_start>f.window_end
+    ||Date.parse(f.window_end)-Date.parse(f.window_start)>14*86400000)return false;
+  return f.home_goals===null&&f.away_goals===null ? f.window_end>=observed :
+    int(f.home_goals,0,20)&&int(f.away_goals,0,20)&&f.window_start===f.window_end
+    &&f.window_end<=observed;
+}
+const supplementHosts=new Set(['pfc-cska.com','www.championat.com','pfcks.ru',
+  'fcakron.ru','www.sport-express.ru']);
+function evidenceUrl(value:unknown):value is string {
+  if(typeof value!=='string'||value.length>512)return false;
+  try {
+    const url=new URL(value);
+    return url.protocol==='https:'&&supplementHosts.has(url.hostname)
+      &&!url.username&&!url.password&&!url.port;
+  }catch{return false;}
+}
 function catalog(value:unknown,readAt:string):boolean {
   if(value===null)return true;
-  if(!obj(value)||!keys(value,'season observed_at committed_at agreed_finished agreed_scheduled excluded facts')
+  if(!obj(value)||!keys(value,'season observed_at committed_at agreed_finished agreed_scheduled excluded facts'
+    +(Object.hasOwn(value,'supplements')?' supplements':''))
     ||value.season!=='2026/27'||!instant(value.observed_at)||!instant(value.committed_at)
     ||Date.parse(value.observed_at)>Date.parse(value.committed_at)
     ||Date.parse(value.committed_at)>Date.parse(readAt)
@@ -184,26 +209,31 @@ function catalog(value:unknown,readAt:string):boolean {
   const observed=moscowDay(value.observed_at);
   if(observed<'2026-07-01'||observed>='2027-07-01')return false;
   const pairs=new Set<string>(),roundClubs=new Set<string>();
-  let finished=0;
-  for(const f of value.facts){
-    if(!obj(f)||!keys(f,'round_number home away window_start window_end home_goals away_goals')
-      ||!int(f.round_number,1,30)||!slug(f.home)||!slug(f.away)||f.home===f.away
-      ||!day(f.window_start)||!day(f.window_end)||f.window_start<'2026-07-01'
-      ||f.window_end>='2027-07-01'||f.window_start>f.window_end
-      ||Date.parse(f.window_end)-Date.parse(f.window_start)>14*86400000)return false;
+  const unique=(f:CatalogFact)=>{
     const pair=f.home+':'+f.away;
     const home=f.round_number+':'+f.home,away=f.round_number+':'+f.away;
     if(pairs.has(pair)||roundClubs.has(home)||roundClubs.has(away))return false;
     pairs.add(pair);roundClubs.add(home);roundClubs.add(away);
-    if(f.home_goals===null&&f.away_goals===null){
-      if(f.window_end<observed)return false;
-    }else{
-      if(!int(f.home_goals,0,20)||!int(f.away_goals,0,20)
-        ||f.window_start!==f.window_end||f.window_end>observed)return false;
-      finished++;
-    }
+    return true;
+  };
+  let finished=0;
+  for(const f of value.facts){
+    if(!catalogFact(f,observed)||!unique(f))return false;
+    if(f.home_goals!==null)finished++;
   }
-  return finished===value.agreed_finished;
+  if(finished!==value.agreed_finished)return false;
+  if(!Object.hasOwn(value,'supplements'))return true;
+  if(!Array.isArray(value.supplements)||value.supplements.length>Math.min(value.excluded,5))return false;
+  const readDay=moscowDay(readAt);
+  for(const s of value.supplements){
+    if(!obj(s)||!keys(s,'fact reviewed_on source_a source_b')||!day(s.reviewed_on)
+      ||s.reviewed_on<'2026-07-01'||s.reviewed_on>readDay||readDay>='2027-07-01'
+      ||!evidenceUrl(s.source_a)||!evidenceUrl(s.source_b)
+      ||new URL(s.source_a).hostname===new URL(s.source_b).hostname
+      ||!catalogFact(s.fact,s.reviewed_on)
+      ||(s.fact.home_goals===null&&s.fact.window_end<readDay)||!unique(s.fact))return false;
+  }
+  return true;
 }
 export function parseOwnerSnapshot(value:unknown):Snapshot|null {
   if(!obj(value)||!keys(value,'version read_at window_forecasts strict_forecasts window_metrics strict_metrics schedules results'+(Object.hasOwn(value,'current_catalog')?' current_catalog':''))
@@ -227,15 +257,19 @@ export function catalogFactLabel(f:CatalogFact,readAt:string):string {
   if(f.home_goals!==null)return 'Согласованный результат';
   return f.window_end<moscowDay(readAt)?'Прошедшее окно · результат неизвестен':'Календарное окно · время неизвестно';
 }
+export function catalogEntries(c:CurrentCatalog):Array<{fact:CatalogFact;evidence:CatalogSupplement|null}> {
+  return [...c.facts.map(fact=>({fact,evidence:null})),
+    ...(c.supplements??[]).map(evidence=>({fact:evidence.fact,evidence}))];
+}
 export function summarizeCatalogTeam(c:CurrentCatalog,team:string) {
-  const facts=c.facts.filter(f=>f.home===team||f.away===team);
-  const played=facts.filter(f=>f.home_goals!==null&&f.away_goals!==null);
-  const results=played.map(f=>{
+  const facts=catalogEntries(c).filter(({fact:f})=>f.home===team||f.away===team);
+  const played=facts.filter(({fact:f})=>f.home_goals!==null&&f.away_goals!==null);
+  const results=played.map(({fact:f,evidence})=>{
     const home=f.home===team;
     const scored=(home?f.home_goals:f.away_goals)!;
     const conceded=(home?f.away_goals:f.home_goals)!;
     return {round:f.round_number,day:f.window_end,opponent:home?f.away:f.home,
-      home,scored,conceded,outcome:scored>conceded?'W':scored===conceded?'D':'L'};
+      home,scored,conceded,evidence,outcome:scored>conceded?'W':scored===conceded?'D':'L'};
   }).sort((a,b)=>b.day.localeCompare(a.day)||b.round-a.round);
   const wins=results.filter(f=>f.outcome==='W').length;
   const draws=results.filter(f=>f.outcome==='D').length;

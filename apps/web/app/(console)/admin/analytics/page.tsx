@@ -2,7 +2,7 @@ import 'server-only';
 import {PageHeading} from '@/components/empty-state';
 import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {
-  CLUBS,catalogFactLabel,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseCatalogRound,parseOwnerScope,percent,reasonLabel,
+  CLUBS,catalogEntries,catalogFactLabel,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseCatalogRound,parseOwnerScope,percent,reasonLabel,
   summarizeCatalogTeam,summarizeTeamForecasts,type CurrentCatalog,type Scope,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
 } from '@/lib/owner-analytics-contract';
 
@@ -73,9 +73,11 @@ function CurrentCatalogPanel({catalog,readAt,scope,catalogRound}:{
   </section>;
   const team=scope.team||'zenit';
   const summary=summarizeCatalogTeam(catalog,team);
-  const selected=catalog.facts.filter(f=>(catalogRound===0||f.round_number===catalogRound)
+  const entries=catalogEntries(catalog);
+  const supplemented=catalog.supplements?.length??0;
+  const selected=entries.filter(({fact:f})=>(catalogRound===0||f.round_number===catalogRound)
     &&(!scope.team||f.home===scope.team||f.away===scope.team))
-    .sort((a,b)=>a.round_number-b.round_number||a.home.localeCompare(b.home)||a.away.localeCompare(b.away));
+    .sort(({fact:a},{fact:b})=>a.round_number-b.round_number||a.home.localeCompare(b.home)||a.away.localeCompare(b.away));
   const outcomes={W:'В',D:'Н',L:'П'} as Record<string,string>;
   return <section className="panel informative">
     <h2>Актуальный календарь и результаты РПЛ</h2>
@@ -84,8 +86,12 @@ function CurrentCatalogPanel({catalog,readAt,scope,catalogRound}:{
     <div className="owner-market-grid">
       <div><small>Согласованные результаты</small><strong>{catalog.agreed_finished}</strong></div>
       <div><small>Календарные окна на момент сбора</small><strong>{catalog.agreed_scheduled}</strong></div>
-      <div><small>Нет согласованной записи</small><strong>{catalog.excluded}</strong></div>
+      <div><small>Нет записи в основном наблюдении</small><strong>{catalog.excluded}</strong></div>
     </div>
+    {catalog.supplements!==undefined&&<p>Дополнительно подтверждено: <strong>{supplemented}</strong>.
+      {' '}Общее покрытие: <strong>{entries.length}/240 · {percent(entries.length/240)}</strong>.
+      {' '}Без подтверждения: {catalog.excluded-supplemented}. Дополнения не меняют дату
+      основного наблюдения и показываются отдельно с датой проверки и ссылками.</p>}
     <h3>{clubName(team)} · Фактическая форма</h3>
     <p>Подтверждено {summary.tracked}/30 матчей: {summary.played} со счётом,
       {' '}{summary.scheduled} без счёта, {summary.missing} отсутствуют.</p>
@@ -96,27 +102,30 @@ function CurrentCatalogPanel({catalog,readAt,scope,catalogRound}:{
     </div>
     <h4>Последние {summary.recent.length} подтверждённых результатов</h4>
     <div className="owner-table-scroll"><table className="owner-table">
-      <thead><tr><th>Дата</th><th>Соперник</th><th>Поле</th><th>Счёт команды</th><th>Исход</th></tr></thead>
+      <thead><tr><th>Дата</th><th>Соперник</th><th>Поле</th><th>Счёт команды</th><th>Исход</th><th>Источник</th></tr></thead>
       <tbody>{summary.recent.map(f=><tr key={f.round}>
         <td>{displayDay(f.day)}</td><td>{clubName(f.opponent)}</td>
         <td>{f.home?'Дома':'В гостях'}</td><td>{f.scored}:{f.conceded}</td>
-        <td>{outcomes[f.outcome]}</td></tr>)}</tbody>
-    </table></div></>:<p>Нет согласованных результатов команды.</p>}
+        <td>{outcomes[f.outcome]}</td><td>{f.evidence?'Доп. подтверждение':'RSSSF / MatchTV'}</td></tr>)}</tbody>
+    </table></div></>:<p>Нет подтверждённых результатов команды.</p>}
     <details open={Boolean(scope.team||catalogRound)}>
       <summary>Календарь и результаты в выбранном фильтре · {selected.length}</summary>
-      {!selected.length?<p>Нет согласованных записей.</p>:<div className="owner-table-scroll">
+      {!selected.length?<p>Нет подтверждённых записей.</p>:<div className="owner-table-scroll">
         <table className="owner-table"><thead><tr><th>Тур</th><th>Дата / окно</th><th>Матч</th>
           <th>Счёт</th><th>Статус</th></tr></thead>
-          <tbody>{selected.map(f=><tr key={f.home+':'+f.away}>
+          <tbody>{selected.map(({fact:f,evidence})=><tr key={f.home+':'+f.away}>
             <td>{f.round_number}</td><td>{displayDay(f.window_start)}
               {f.window_start!==f.window_end?' — '+displayDay(f.window_end):''}</td>
             <td>{clubName(f.home)} — {clubName(f.away)}</td>
             <td>{f.home_goals===null?'—':f.home_goals+':'+f.away_goals}</td>
-            <td>{catalogFactLabel(f,readAt)}</td>
+            <td>{evidence?<>{f.home_goals===null?'Доп. календарное окно · время неизвестно':'Доп. подтверждённый результат'}
+              {' · '}{displayDay(evidence.reviewed_on)}{' · '}
+              <a href={evidence.source_a}>Источник 1</a>{' / '}<a href={evidence.source_b}>Источник 2</a>
+              </>:catalogFactLabel(f,readAt)}</td>
           </tr>)}</tbody></table>
       </div>}
     </details>
-    <p className="source-lab-note">Форма рассчитана по доступным согласованным счетам всего сезона,
+    <p className="source-lab-note">Форма рассчитана по доступным подтверждённым счетам всего сезона,
       не по официальной турнирной таблице. Пропущенные матчи не считаются поражениями или нулями.
       Будущие даты — календарные окна, не точное время начала. Каталог не используется
       для оценки старых прогнозов и не подтверждает окончательное официальное решение.</p>

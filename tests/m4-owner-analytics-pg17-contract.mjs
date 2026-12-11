@@ -16,6 +16,7 @@ if(!Object.hasOwn(snapshot,'current_catalog'))
   throw new Error('Current catalog projection missing');
 const today=new Date(Date.now()+3*60*60*1000).toISOString().slice(0,10);
 if(today>='2026-07-01'&&today<'2027-07-01'
-  &&(snapshot.current_catalog?.agreed_finished!==1||snapshot.current_catalog?.agreed_scheduled!==1))
+  &&(snapshot.current_catalog?.agreed_finished!==1||snapshot.current_catalog?.agreed_scheduled!==1
+    ||!Array.isArray(snapshot.current_catalog?.supplements)))
   throw new Error('Latest synthetic current catalog missing');
 console.log('PASS: disposable scoped SQL response accepted by owner web contract');
