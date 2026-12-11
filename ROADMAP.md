@@ -15,9 +15,10 @@ First slice: private current-only corroborated normalized observations from
 RSSSF current-season copy-notice source and permitted MatchTV season calendar;
 exclude all ambiguous/duplicate directed pairs, mismatching results and past
 unscored fixtures independently. Retain append-only provenance; do not read
-2025/26, write predictions or public rows. Integrate owner-facing current facts
-and eligible public catalog transitions only after actual acquisition and
-verification. Explicitly show coverage and missing fixtures, not a falsely
+2025/26, write predictions or public rows. First protected import and independent live readback 2026-12-10: 235/240
+agreed facts (135 scored, 100 calendar windows, 5 excluded). Deliver these
+facts in the existing guarded owner console; keep eligible public catalog
+transitions separate. Explicitly show coverage and missing fixtures, not a falsely
 complete table. No new credential or spend.
 
 ## Next product boundary — usable private analytics (owner direction 2026-12-09)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {isUpcomingWindow,parseOwnerScope,parseOwnerSnapshot,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
+import {catalogFactLabel,isUpcomingWindow,parseCatalogRound,parseOwnerScope,parseOwnerSnapshot,summarizeCatalogTeam,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
 
 const NOW='2026-12-09T11:00:00+00:00';
 const base={
@@ -141,4 +141,55 @@ test('team summaries refuse incomplete and ambiguous originals or truncated hist
     '2027-02-26T14:00:00Z'),false);
   assert.equal(isUpcomingWindow({...f,agreed_scheduled_kickoff_at:'2027-02-26T14:00:00Z'},
     '2027-02-26T13:59:59Z'),true);
+});
+
+
+test('current catalog is backward compatible, bounded, and rejects malformed factual observations',()=>{
+  const past={round_number:17,home:'zenit',away:'fakel',window_start:'2026-12-05',
+    window_end:'2026-12-05',home_goals:2,away_goals:0};
+  const future={round_number:18,home:'cska',away:'zenit',window_start:'2027-02-26',
+    window_end:'2027-03-01',home_goals:null,away_goals:null};
+  const c={season:'2026/27',observed_at:'2026-12-09T10:00:00Z',committed_at:'2026-12-09T10:00:01Z',
+    agreed_finished:1,agreed_scheduled:1,excluded:238,facts:[past,future]};
+  assert.ok(parseOwnerSnapshot(base));
+  assert.ok(parseOwnerSnapshot({...base,current_catalog:null}));
+  assert.ok(parseOwnerSnapshot({...base,current_catalog:c}));
+  const bad=[
+    {...c,excluded:237},
+    {...c,observed_at:'2026-12-10T10:00:00Z'},
+    {...c,committed_at:'2026-12-10T10:00:00Z'},
+    {...c,source_body:'private'},
+    {...c,facts:[{...past,home_goals:true},future]},
+    {...c,facts:[{...past,home_goals:21},future]},
+    {...c,facts:[{...past,window_end:'2026-12-06'},future]},
+    {...c,facts:[past,{...future,home:'zenit',away:'fakel'}]},
+    {...c,facts:[past,{...future,round_number:17}]},
+    {...c,facts:[past,{...future,window_start:'2026-12-01',window_end:'2026-12-02'}]},
+    {...c,facts:[{...past,source_id:'private'},future]},
+  ];
+  for(const value of bad)assert.equal(parseOwnerSnapshot({...base,current_catalog:value}),null);
+  assert.equal(parseCatalogRound({catalog_round:'1'}),1);
+  assert.equal(parseCatalogRound({catalog_round:'31'}),0);
+  assert.equal(parseCatalogRound({catalog_round:['1']}),0);
+  assert.match(catalogFactLabel(future,NOW),/Календарное окно/);
+  assert.match(catalogFactLabel(future,'2027-03-02T00:00:00Z'),/результат неизвестен/);
+});
+test('catalog form uses confirmed home/away scores only, with missing fixtures explicit',()=>{
+  const fact=(round,home,away,day,h,a)=>({round_number:round,home,away,window_start:day,
+    window_end:day,home_goals:h,away_goals:a});
+  const c={facts:[
+    fact(16,'cska','zenit','2026-11-29',1,1),
+    fact(17,'zenit','fakel','2026-12-05',2,0),
+    fact(14,'rostov','zenit','2026-11-15',3,1),
+    fact(18,'zenit','akron','2027-02-26',null,null),
+  ]};
+  const s=summarizeCatalogTeam(c,'zenit');
+  assert.equal(s.tracked,4);
+  assert.equal(s.played,3);
+  assert.equal(s.scheduled,1);
+  assert.equal(s.missing,26);
+  assert.deepEqual([s.wins,s.draws,s.losses,s.points,s.goalsFor,s.goalsAgainst],[1,1,1,4,4,4]);
+  assert.deepEqual(s.recent.map(x=>[x.round,x.outcome,x.scored,x.conceded]),
+    [[17,'W',2,0],[16,'D',1,1],[14,'L',1,3]]);
+  assert.equal(summarizeCatalogTeam(c,'rodina').played,0);
 });

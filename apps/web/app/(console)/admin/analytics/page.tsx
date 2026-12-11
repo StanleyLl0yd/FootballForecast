@@ -2,8 +2,8 @@ import 'server-only';
 import {PageHeading} from '@/components/empty-state';
 import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {
-  CLUBS,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseOwnerScope,percent,reasonLabel,
-  summarizeTeamForecasts,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
+  CLUBS,catalogFactLabel,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseCatalogRound,parseOwnerScope,percent,reasonLabel,
+  summarizeCatalogTeam,summarizeTeamForecasts,type CurrentCatalog,type Scope,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
 } from '@/lib/owner-analytics-contract';
 
 export const dynamic='force-dynamic';
@@ -63,6 +63,64 @@ function MatchCard({f}:{f:Forecast}) {
     <p className="forecast-provenance">Предматчевая версия {f.revision}; запись: {displayTime(committed)}.
       {' '}Фиксированная модель Пуассона.</p>
   </article>;
+}
+function CurrentCatalogPanel({catalog,readAt,scope,catalogRound}:{
+  catalog:CurrentCatalog|null|undefined;readAt:string;scope:Scope;catalogRound:number;
+}) {
+  if(!catalog)return <section className="panel informative">
+    <h2>Актуальный календарь и результаты РПЛ</h2>
+    <p>Согласованный приватный каталог пока не доступен через этот интерфейс.</p>
+  </section>;
+  const team=scope.team||'zenit';
+  const summary=summarizeCatalogTeam(catalog,team);
+  const selected=catalog.facts.filter(f=>(catalogRound===0||f.round_number===catalogRound)
+    &&(!scope.team||f.home===scope.team||f.away===scope.team))
+    .sort((a,b)=>a.round_number-b.round_number||a.home.localeCompare(b.home)||a.away.localeCompare(b.away));
+  const outcomes={W:'В',D:'Н',L:'П'} as Record<string,string>;
+  return <section className="panel informative">
+    <h2>Актуальный календарь и результаты РПЛ</h2>
+    <p>Последнее согласованное наблюдение: <strong>{displayTime(catalog.observed_at)}</strong>.
+      {' '}Источники: RSSSF и MatchTV. Подтверждено {catalog.facts.length}/240 · {percent(catalog.facts.length/240)}.</p>
+    <div className="owner-market-grid">
+      <div><small>Согласованные результаты</small><strong>{catalog.agreed_finished}</strong></div>
+      <div><small>Календарные окна на момент сбора</small><strong>{catalog.agreed_scheduled}</strong></div>
+      <div><small>Нет согласованной записи</small><strong>{catalog.excluded}</strong></div>
+    </div>
+    <h3>{clubName(team)} · Фактическая форма</h3>
+    <p>Подтверждено {summary.tracked}/30 матчей: {summary.played} со счётом,
+      {' '}{summary.scheduled} без счёта, {summary.missing} отсутствуют.</p>
+    {summary.played>0?<><div className="owner-market-grid">
+      <div><small>В / Н / П</small><strong>{summary.wins} / {summary.draws} / {summary.losses}</strong></div>
+      <div><small>Очки по подтверждённым счетам</small><strong>{summary.points}</strong></div>
+      <div><small>Голы за / против</small><strong>{summary.goalsFor} / {summary.goalsAgainst}</strong></div>
+    </div>
+    <h4>Последние {summary.recent.length} подтверждённых результатов</h4>
+    <div className="owner-table-scroll"><table className="owner-table">
+      <thead><tr><th>Дата</th><th>Соперник</th><th>Поле</th><th>Счёт команды</th><th>Исход</th></tr></thead>
+      <tbody>{summary.recent.map(f=><tr key={f.round}>
+        <td>{displayDay(f.day)}</td><td>{clubName(f.opponent)}</td>
+        <td>{f.home?'Дома':'В гостях'}</td><td>{f.scored}:{f.conceded}</td>
+        <td>{outcomes[f.outcome]}</td></tr>)}</tbody>
+    </table></div></>:<p>Нет согласованных результатов команды.</p>}
+    <details open={Boolean(scope.team||catalogRound)}>
+      <summary>Календарь и результаты в выбранном фильтре · {selected.length}</summary>
+      {!selected.length?<p>Нет согласованных записей.</p>:<div className="owner-table-scroll">
+        <table className="owner-table"><thead><tr><th>Тур</th><th>Дата / окно</th><th>Матч</th>
+          <th>Счёт</th><th>Статус</th></tr></thead>
+          <tbody>{selected.map(f=><tr key={f.home+':'+f.away}>
+            <td>{f.round_number}</td><td>{displayDay(f.window_start)}
+              {f.window_start!==f.window_end?' — '+displayDay(f.window_end):''}</td>
+            <td>{clubName(f.home)} — {clubName(f.away)}</td>
+            <td>{f.home_goals===null?'—':f.home_goals+':'+f.away_goals}</td>
+            <td>{catalogFactLabel(f,readAt)}</td>
+          </tr>)}</tbody></table>
+      </div>}
+    </details>
+    <p className="source-lab-note">Форма рассчитана по доступным согласованным счетам всего сезона,
+      не по официальной турнирной таблице. Пропущенные матчи не считаются поражениями или нулями.
+      Будущие даты — календарные окна, не точное время начала. Каталог не используется
+      для оценки старых прогнозов и не подтверждает окончательное официальное решение.</p>
+  </section>;
 }
 function TeamSummary({summary,team}:{summary:TeamForecastSummary|null;team:string}) {
   return <section className="panel informative">
@@ -145,7 +203,9 @@ function RevisionHistory({s}:{s:Snapshot}) {
   </section>;
 }
 export default async function Page({searchParams}:{searchParams:Promise<Record<string,string|string[]|undefined>>}) {
-  const scope=parseOwnerScope(await searchParams);
+  const params=await searchParams;
+  const scope=parseOwnerScope(params);
+  const catalogRound=parseCatalogRound(params);
   const data=await readOwnerAnalytics(scope);
   const s=data.state==='ready'?data.snapshot:null;
   const upcoming=s?s.window_forecasts.filter(f=>isUpcomingWindow(f,s.read_at)):[];
@@ -159,9 +219,13 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
       <p><a className="sources-method" href="/admin/prospective">Статус строгого M4 и источников ↗</a></p>
       {s?<><p>Чтение закрытой базы: {displayTime(s.read_at)}. Это время чтения, не время обновления источника.</p>
         <form className="owner-filter" method="get" action="/admin/analytics">
-          <label>Тур <select name="round" defaultValue={String(scope.round)}>
+          <label>Тур прогнозов <select name="round" defaultValue={String(scope.round)}>
             <option value="0">Все туры</option>
             {Array.from({length:16},(_,i)=>i+15).map(n=><option key={n} value={n}>{n}</option>)}
+          </select></label>
+          <label>Тур каталога <select name="catalog_round" defaultValue={String(catalogRound)}>
+            <option value="0">Все туры</option>
+            {Array.from({length:30},(_,i)=>i+1).map(n=><option key={n} value={n}>{n}</option>)}
           </select></label>
           <label>Команда <select name="team" defaultValue={scope.team}>
             <option value="">Все команды</option>
@@ -176,6 +240,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
       {overflow&&<p role="status">Достигнут предел 1000 записей. Выберите тур или команду, чтобы увидеть оставшуюся историю.</p>}
     </section>
     {s&&<>
+      <CurrentCatalogPanel catalog={s.current_catalog} readAt={s.read_at} scope={scope} catalogRound={catalogRound}/>
       <TeamSummary summary={teamSummary} team={scope.team||'zenit'}/>
       <section><h2>Предстоящие матчи · {upcoming.length}</h2>
         {!upcoming.length?<p>В выбранной выборке нет подтверждённых будущих окон.</p>:

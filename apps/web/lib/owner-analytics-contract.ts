@@ -51,9 +51,18 @@ export type Result = {
   state:'AGREED'|'UNRESOLVED'|'ADVERSE'; reason:string;
   reported_kickoff_at:string|null; home_goals:number|null; away_goals:number|null; committed_at:string;
 };
+export type CatalogFact = {
+  round_number:number; home:string; away:string; window_start:string; window_end:string;
+  home_goals:number|null; away_goals:number|null;
+};
+export type CurrentCatalog = {
+  season:'2026/27'; observed_at:string; committed_at:string;
+  agreed_finished:number; agreed_scheduled:number; excluded:number; facts:CatalogFact[];
+};
 export type Snapshot = {
   version:1; read_at:string; window_forecasts:WindowForecast[]; strict_forecasts:StrictForecast[];
   window_metrics:WindowMetrics[]; strict_metrics:StrictMetrics[]; schedules:Schedule[]; results:Result[];
+  current_catalog?:CurrentCatalog|null;
 };
 
 type Row=Record<string,unknown>;
@@ -159,18 +168,81 @@ function result(x:unknown):boolean {
 }
 const rows=(x:unknown,check:(row:unknown)=>boolean,max=1001) =>
   Array.isArray(x)&&x.length<=max&&x.every(check);
+function moscowDay(value:string):string {
+  return new Date(Date.parse(value)+3*60*60*1000).toISOString().slice(0,10);
+}
+function catalog(value:unknown,readAt:string):boolean {
+  if(value===null)return true;
+  if(!obj(value)||!keys(value,'season observed_at committed_at agreed_finished agreed_scheduled excluded facts')
+    ||value.season!=='2026/27'||!instant(value.observed_at)||!instant(value.committed_at)
+    ||Date.parse(value.observed_at)>Date.parse(value.committed_at)
+    ||Date.parse(value.committed_at)>Date.parse(readAt)
+    ||Date.parse(value.committed_at)-Date.parse(value.observed_at)>7200000
+    ||!int(value.agreed_finished,0,240)||!int(value.agreed_scheduled,0,240)
+    ||!int(value.excluded,0,239)||value.agreed_finished+value.agreed_scheduled+value.excluded!==240
+    ||!Array.isArray(value.facts)||value.facts.length!==value.agreed_finished+value.agreed_scheduled)return false;
+  const observed=moscowDay(value.observed_at);
+  if(observed<'2026-07-01'||observed>='2027-07-01')return false;
+  const pairs=new Set<string>(),roundClubs=new Set<string>();
+  let finished=0;
+  for(const f of value.facts){
+    if(!obj(f)||!keys(f,'round_number home away window_start window_end home_goals away_goals')
+      ||!int(f.round_number,1,30)||!slug(f.home)||!slug(f.away)||f.home===f.away
+      ||!day(f.window_start)||!day(f.window_end)||f.window_start<'2026-07-01'
+      ||f.window_end>='2027-07-01'||f.window_start>f.window_end
+      ||Date.parse(f.window_end)-Date.parse(f.window_start)>14*86400000)return false;
+    const pair=f.home+':'+f.away;
+    const home=f.round_number+':'+f.home,away=f.round_number+':'+f.away;
+    if(pairs.has(pair)||roundClubs.has(home)||roundClubs.has(away))return false;
+    pairs.add(pair);roundClubs.add(home);roundClubs.add(away);
+    if(f.home_goals===null&&f.away_goals===null){
+      if(f.window_end<observed)return false;
+    }else{
+      if(!int(f.home_goals,0,20)||!int(f.away_goals,0,20)
+        ||f.window_start!==f.window_end||f.window_end>observed)return false;
+      finished++;
+    }
+  }
+  return finished===value.agreed_finished;
+}
 export function parseOwnerSnapshot(value:unknown):Snapshot|null {
-  if(!obj(value)||!keys(value,'version read_at window_forecasts strict_forecasts window_metrics strict_metrics schedules results')
+  if(!obj(value)||!keys(value,'version read_at window_forecasts strict_forecasts window_metrics strict_metrics schedules results'+(Object.hasOwn(value,'current_catalog')?' current_catalog':''))
     ||value.version!==1||!instant(value.read_at)
     ||!rows(value.window_forecasts,windowRow)||!rows(value.strict_forecasts,strictRow)
     ||!rows(value.window_metrics,windowMetric,32)||!rows(value.strict_metrics,strictMetric,32)
-    ||!rows(value.schedules,schedule)||!rows(value.results,result)) return null;
+    ||!rows(value.schedules,schedule)||!rows(value.results,result)
+    ||(Object.hasOwn(value,'current_catalog')&&!catalog(value.current_catalog,value.read_at))) return null;
   return value as unknown as Snapshot;
 }
 
 export function parseOwnerScope(params:Record<string,string|string[]|undefined>):Scope {
   const n=typeof params.round==='string'&&/^\d{1,2}$/.test(params.round)?Number(params.round):0;
   return {round:round(n)?n:0,team:slug(params.team)?params.team:''};
+}
+export function parseCatalogRound(params:Record<string,string|string[]|undefined>):number {
+  const n=typeof params.catalog_round==='string'&&/^\d{1,2}$/.test(params.catalog_round)?Number(params.catalog_round):0;
+  return int(n,1,30)?n:0;
+}
+export function catalogFactLabel(f:CatalogFact,readAt:string):string {
+  if(f.home_goals!==null)return 'Согласованный результат';
+  return f.window_end<moscowDay(readAt)?'Прошедшее окно · результат неизвестен':'Календарное окно · время неизвестно';
+}
+export function summarizeCatalogTeam(c:CurrentCatalog,team:string) {
+  const facts=c.facts.filter(f=>f.home===team||f.away===team);
+  const played=facts.filter(f=>f.home_goals!==null&&f.away_goals!==null);
+  const results=played.map(f=>{
+    const home=f.home===team;
+    const scored=(home?f.home_goals:f.away_goals)!;
+    const conceded=(home?f.away_goals:f.home_goals)!;
+    return {round:f.round_number,day:f.window_end,opponent:home?f.away:f.home,
+      home,scored,conceded,outcome:scored>conceded?'W':scored===conceded?'D':'L'};
+  }).sort((a,b)=>b.day.localeCompare(a.day)||b.round-a.round);
+  const wins=results.filter(f=>f.outcome==='W').length;
+  const draws=results.filter(f=>f.outcome==='D').length;
+  return {tracked:facts.length,played:played.length,scheduled:facts.length-played.length,
+    missing:30-facts.length,wins,draws,losses:played.length-wins-draws,points:wins*3+draws,
+    goalsFor:results.reduce((n,f)=>n+f.scored,0),
+    goalsAgainst:results.reduce((n,f)=>n+f.conceded,0),recent:results.slice(0,5)};
 }
 export function clubName(key:string):string {return Object.hasOwn(CLUBS,key)?CLUBS[key]:key;}
 export function displayDay(value:string):string {
