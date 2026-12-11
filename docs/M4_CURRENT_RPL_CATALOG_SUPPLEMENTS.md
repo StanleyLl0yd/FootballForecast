@@ -32,10 +32,9 @@ including a conflicting score. The result is a separate array containing
 fact and evidence, not a fabricated fresh source observation. The helper is
 not exposed to any client or analytics reader by this migration.
 
-Owner-console integration after #435 must explicitly distinguish the two
-coverage counts, show the review date and source links, avoid counting
-expired windows as future matches, and preserve the original source
-observation timestamp. Never use these supplements to score old forecasts or
+The owner-console integration in this PR distinguishes the two coverage
+counts, review dates and source links, expires elapsed unscored windows,
+and preserves the original source observation timestamp. Never use these supplements to score old forecasts or
 establish historical as-of availability. Production activation requires the
 reviewed migration and protected release; no live changes yet.
 
