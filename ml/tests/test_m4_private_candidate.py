@@ -250,7 +250,8 @@ def test_prospective_pair_requires_verified_unchanged_original_identity(model):
     ({"zenit": "club_0"}, ("club_0", "new_club"), "UNKNOWN_MODEL_CLUB_ID"),
     ({"zenit": "club_0", "akron": "club_0"}, ("club_0", "club_0"), "UNKNOWN_MODEL_CLUB_ID"),
     ({"zenit": "club_0", "akron": "new_club"}, ("club_0", "old_club"), "UNKNOWN_MODEL_CLUB_ID"),
-    ({"zenit": "club_0", "akron": "new_club"}, ("club_0", "new_club"), "UNKNOWN_OR_AMBIGUOUS_CLUB_ID"),
+    ({"zenit": "club_0", "akron": "new_club"},
+     ("club_0", "new_club"), "UNKNOWN_OR_AMBIGUOUS_CLUB_ID"),
     ({"zenit": "club_0", "akron": "club_1"}, ("club_0", "club_1"), "UNKNOWN_MODEL_CLUB_ID"),
     ({"zenit": "club_0", "akron": "bad id"}, ("club_0", "bad id"), "UNKNOWN_MODEL_CLUB_ID"),
 ])
@@ -268,7 +269,9 @@ def test_prospective_pair_uses_reviewed_alias_and_never_treats_collision_as_unse
         if row[0] == "club_0":
             row[0] = "team_dinamo_moscow_test"
     artifact = dumps(data, sort_keys=True, separators=(",", ":")).encode()
-    synthetic = replace(model, artifact_bytes=artifact, artifact_sha256=sha256(artifact).hexdigest())
+    synthetic = replace(
+        model, artifact_bytes=artifact, artifact_sha256=sha256(artifact).hexdigest(),
+    )
     ids = {"dynamo_moscow": "team_dynamo_moscow_test", "akron": "new_club"}
     pair = prospective_pair(
         synthetic, ids, "dynamo_moscow", "akron",
