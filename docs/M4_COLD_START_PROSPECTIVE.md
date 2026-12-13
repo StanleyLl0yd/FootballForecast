@@ -8,8 +8,10 @@ Only current RPL 2026/27 rounds 18–30 with an immutable original revision-1 UN
 
 The pure prospective_pair function checks identity admission, returns fixed cold-start and league-only Poisson predictions with the same frozen rates and math, and refuses known-only or ambiguous matches. It does not establish chronological or source evidence. Uniform 1X2 is the additional fixed baseline. No output is persisted by the helper.
 
-## Prospective persistence and evaluation (not yet implemented)
+## Prospective persistence and evaluation (implementation under review)
 
-Use a separate immutable one-per-original research record, with its own server issue time, source/model/code lineage and matched probability pairs. Preserve original abstentions and existing champion/strict metrics. Reuse the existing protected bounded source cycle and result corroboration with appropriate separate private scope; exclude adverse, ambiguous, missing or chronologically ineligible results, including subsequent corrections. Record no private numbers in public logs/repository. No new credential, public API or cost.
+Migration 0026 defines a separate immutable one-per-original research record, with its own server issue time, source/model/code lineage and matched probability pairs. Preserve original abstentions and existing champion/strict metrics. Reuse the existing protected bounded source cycle and result corroboration with appropriate separate private scope; exclude adverse, ambiguous, missing or chronologically ineligible results, including subsequent corrections. Record no private numbers in public logs/repository. No new credential, public API or cost.
 
 Report identical scored cohorts, LL/Brier/RPS, coverage/refusals/pending/corrections and approximate paired uncertainty through the end of 2026/27. Limited/dependent sample is exploratory; no outcome-based selection, tuning, automatic promotion, consumed holdout or R15 access. The operational path remains unchanged until reviewed persistence and evaluation gates pass. Do not repeat the fixed historical cold-start study.
+
+The protected window cycle reuses its existing calendar fetch and combined bounded result queue; no extra per-cycle provider budget is introduced. Capture and evaluation remain dormant unless both new private tables exist. The separate aggregate report is `research/sql/m4_owner_cold_start_evaluation.sql`; potential targets are original model-coverage abstentions, not capture attempts or certified refusals. No deployment or migration activation is implied by implementation.
