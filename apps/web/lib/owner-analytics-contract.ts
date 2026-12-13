@@ -261,6 +261,26 @@ export function catalogEntries(c:CurrentCatalog):Array<{fact:CatalogFact;evidenc
   return [...c.facts.map(fact=>({fact,evidence:null})),
     ...(c.supplements??[]).map(evidence=>({fact:evidence.fact,evidence}))];
 }
+export type CatalogForecastStatus =
+  | {state:'FORECAST'|'ABSTAIN';original:WindowForecast}
+  | {state:'OUTSIDE_SCOPE'|'NOT_CAPTURED'|'UNAVAILABLE'|'ROUND_MISMATCH'};
+
+export function catalogForecastStatus(fact:CatalogFact,rows:readonly WindowForecast[],scope:Scope):CatalogForecastStatus {
+  // A scoped response cannot establish absence outside its filter or when truncated.
+  if(fact.round_number<18||(scope.round!==0&&scope.round!==fact.round_number)
+    ||(scope.team!==''&&scope.team!==fact.home&&scope.team!==fact.away))
+    return {state:'OUTSIDE_SCOPE'};
+  if(rows.length>1000)return {state:'UNAVAILABLE'};
+  const pair=rows.filter(f=>f.home_club_key===fact.home&&f.away_club_key===fact.away);
+  if(!pair.length)return {state:'NOT_CAPTURED'};
+  const originals=pair.filter(f=>f.revision===1);
+  if(originals.length!==1||pair.some(f=>f.fixture_key!==originals[0].fixture_key))
+    return {state:'UNAVAILABLE'};
+  const original=originals[0];
+  if(original.round_number!==fact.round_number)return {state:'ROUND_MISMATCH'};
+  return {state:original.entry_kind,original};
+}
+
 export function summarizeCatalogTeam(c:CurrentCatalog,team:string) {
   const facts=catalogEntries(c).filter(({fact:f})=>f.home===team||f.away===team);
   const played=facts.filter(({fact:f})=>f.home_goals!==null&&f.away_goals!==null);

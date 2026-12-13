@@ -1,6 +1,6 @@
 # FootballForecast product roadmap
 
-**Current: 2026-12-10. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
+**Current: 2026-12-11. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
 The owner approved Product-First, Forecast-Driven, Evidence-Based,
 Autonomous, Release-Oriented Development. See [AGENTS.md](AGENTS.md)
 and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
@@ -16,14 +16,15 @@ RSSSF current-season copy-notice source and permitted MatchTV season calendar;
 exclude all ambiguous/duplicate directed pairs, mismatching results and past
 unscored fixtures independently. Retain append-only provenance; do not read
 2025/26, write predictions or public rows. First protected import and independent live readback 2026-12-10: 235/240
-agreed facts (135 scored, 100 calendar windows, 5 excluded). Deliver these
-facts in the existing guarded owner console (#435); keep eligible public catalog
-transitions separate. Five separately corroborated gaps (one played result,
-four future date windows) are reviewed in #436. Deliver their immutable evidence
-and guarded owner overlay together, with distinct primary and combined counts,
-review dates and expiration; 240/240 coverage was verified by a read-only
-compatibility check, not yet live activation. Explicitly show missing fixtures,
-not a falsely complete table. No new credential or spend.
+agreed facts (135 scored, 100 calendar windows, 5 excluded). #435 delivered
+these facts via the existing guarded owner console. #436 released and activated
+2026-12-11: five separately corroborated gaps (one played result, four future
+windows); independent live read-only owner RPC verification confirmed 240/240,
+136 scored, 104 windows, all 30 rounds and 16 clubs, unchanged primary snapshot
+and denied direct/non-owner access. This is coverage at observation/review time,
+not exact kickoffs or official settlement. Continue existing bounded refresh
+and expire elapsed unscored supplements. Keep eligible public transitions
+separate. No new credential or spend.
 
 ## Next product boundary — usable private analytics (owner direction 2026-12-09)
 
@@ -43,7 +44,9 @@ to bypass safeguards; independent work may proceed when one item is blocked.
   OAuth session and a single authenticated-only RPC checking current provider
   identity and session in PostgreSQL. Reuse scoped NOLOGIN roles and FORCE RLS;
   no direct private-table grants, broad service access, DB login or new secret.
-  Direct server password/pooler activation is superseded.
+  Direct server password/pooler activation is superseded. #430/#433/#435/#436
+  are deployed; live scoped RPC retrieval and denial verified with internally
+  simulated session context. Actual browser OAuth retrieval remains unobserved.
 - [ ] **P0.7 — catalog freshness.** Last confirmed current-season public
   catalog read (2026-12-08): 136 fixtures, 103 finished, 33 overdue scheduled,
   zero future scheduled; latest row modification 2026-11-01. PitchAPI free
@@ -71,7 +74,9 @@ to bypass safeguards; independent work may proceed when one item is blocked.
   First team-oriented slice: original window forecast coverage, expected points,
   team-perspective goals and probability, and matched preliminary realized/model
   comparison for selected team/round (Zenit by default). No league-table
-  extrapolation or new model/data acquisition; live form still awaits eligible data.
+  extrapolation or new model/data acquisition. #433 forecast summary and
+  #435/#436 current-season factual form are deployed. Connect the calendar to
+  matching immutable original forecast cards and explicit coverage states.
 - [ ] **Recovery risk review (#96).** Reassess the accepted absence of actual
   production backup now that immutable forecasts exist; plan a simple free
   private recovery path. No live export/upload, new secret or external
@@ -181,6 +186,20 @@ cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS
   for the preliminary or independent prospective pipeline.
 
 ## P1 — forecasting quality and useful analytics
+
+- [x] Execute the targeted, pre-registered cold-start coverage study on
+  fixtures with an unseen training club in the same five chronological
+  development folds ([pre-registration #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7628884797),
+  [SELECT-only query](research/sql/p1_development_cold_start_observation.sql)).
+  Completed 2026-12-11; cohort and probability gates passed. Private outcomes
+  remain private. Compare against league-only Poisson and uniform 1X2 on
+  identical eligible fixtures, not against an abstention scored as zero.
+  Research-only neutral venue priors require independently verified unseen
+  identities; the strict frozen candidate still abstains. No model promotion,
+  forecast write, holdout reuse or retrospective replacement of abstentions.
+- [ ] Verify and integrate the isolated cold-start implementation, then
+  establish a distinct prospective evaluation protocol before operational use.
+  Do not repeat the fixed historical study or tune on its outcomes.
 
 - [x] Execute the fixed two-season half-life Poisson challenger study
   privately on the accepted chronological development folds
