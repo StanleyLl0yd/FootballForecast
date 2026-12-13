@@ -29,6 +29,10 @@ from football_forecast.research.m4_future_rpl_independent import (
 from football_forecast.research.m4_future_rpl_source import COMPETITION, MAX_BYTES_PER_DAY
 from football_forecast.research.m4_future_shadow import FROZEN_MODEL_SHA256, sealed_candidate_from_row
 from football_forecast.research.m4_private_candidate import private_candidate_distribution
+from football_forecast.research.m4_round_refresh import (
+    RefreshAnchor, baseline_refresh_status, nearest_round_displays, refresh_cutoff,
+    refresh_day_allowed,
+)
 from football_forecast.research.m4_window_calendar import (
     WindowFixture,
     discover_window_fixtures,
@@ -593,6 +597,83 @@ def evaluate_window_results(conn, raw, observed_at, model_id):
     return failed
 
 
+def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids):
+    """Recheck the nearest round using the existing source and frozen candidate."""
+    if not refresh_day_allowed(
+        observed_at, spring_result_seen=bool(calendar_results(raw, observed_at)),
+    ):
+        return 0
+    displays = nearest_round_displays(scheduled_displays(raw, observed_at), observed_at)
+    if not displays:
+        return 0
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("set transaction read only")
+        if cur.execute(
+            "select to_regclass('ff_private.ff_m4_round_refresh_checks') is not null"
+        ).fetchone() != (True,):
+            return 0
+        originals = {
+            row[0]: row[1:] for row in cur.execute(
+                """select f.fixture_key,f.id,f.round_number,f.window_start,f.window_end,
+                          s.id,s.round_number,coalesce(s.agreed_local_day,
+                            (s.scheduled_kickoff_at at time zone 'Europe/Moscow')::date),
+                          s.scheduled_kickoff_at,
+                          f.entry_kind,f.abstention_reason,f.home_provider_id,f.away_provider_id,
+                          f.home_win,f.draw,f.away_win,f.expected_home,f.expected_away
+                   from ff_private.ff_m4_window_forecasts f
+                   left join lateral (
+                     select * from ff_private.ff_m4_window_schedule_revisions
+                     where fixture_key=f.fixture_key and window_forecast_id=f.id
+                     order by revision desc limit 1
+                   ) s on true
+                   where f.model_id=%s and f.revision=1
+                     and not exists(select 1 from ff_private.ff_m4_round_refresh_checks c
+                         where c.original_id=f.id and c.check_day=
+                           (statement_timestamp() at time zone 'Europe/Moscow')::date)
+                     and not exists(select 1 from ff_private.ff_m4_window_forecasts p
+                         where p.fixture_key=f.fixture_key and p.model_id=f.model_id
+                           and p.revision<>1)
+                     and not exists(select 1 from ff_private.ff_m4_window_result_revisions o
+                         where o.fixture_key=f.fixture_key)
+                     and not exists(select 1 from ff_private.ff_m4_cold_start_result_revisions o
+                         where o.fixture_key=f.fixture_key)""",
+                (model_id,),
+            ).fetchall()
+        }
+    failed = 0
+    digest = sha256(raw).hexdigest()
+    for display in displays:
+        original = originals.get(display.key)
+        if original is None:
+            continue
+        anchor = RefreshAnchor(*original[:8])
+        cutoff = refresh_cutoff(display, anchor, observed_at)
+        if cutoff is None:
+            continue
+        try:
+            status = baseline_refresh_status(tuple(original[8:]), decision(candidate, ids, display))
+            with conn.transaction(), conn.cursor() as cur:
+                row = cur.execute(
+                    """insert into ff_private.ff_m4_round_refresh_checks (
+                         original_id,fixture_key,round_number,schedule_id,displayed_day,
+                         candidate_kickoff_at,model_sha256,status,source_sha256,observed_at,
+                         code_sha,github_run_id,github_run_attempt)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       on conflict(original_id,check_day) do nothing
+                       returning original_id,fixture_key,status,checked_at,publication_allowed""",
+                    (anchor.original_id, display.key, display.round_number, anchor.schedule_id,
+                     display.local_day, display.candidate_kickoff, candidate.artifact_sha256,
+                     status, digest, observed_at, os.environ["GITHUB_SHA"],
+                     int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])),
+                ).fetchone()
+                if row is not None and (row[:3] != (anchor.original_id, display.key, status)
+                        or row[3]+timedelta(minutes=15)>cutoff or row[4] is not False):
+                    raise DataError("M4_ROUND_REFRESH_READBACK")
+        except (DataError, psycopg.Error, ValueError):
+            failed += 1
+    return failed
+
+
 def main():
     gate()
     with connect() as conn:
@@ -619,6 +700,7 @@ def main():
         failed += refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids)
         failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
         failed += capture_cold_start(conn, raw, observed_at, model_id, candidate, ids)
+        failed += record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids)
         failed += evaluate_window_results(conn, raw, observed_at, model_id)
         if failed:
             # Do not publish match-level statuses, counts, or private details.

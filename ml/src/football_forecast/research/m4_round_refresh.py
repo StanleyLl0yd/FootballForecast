@@ -33,9 +33,21 @@ def nearest_round_displays(
     eligible = tuple(row for row in displays if row.local_day >= today)
     if not eligible:
         return ()
-    number = min(row.round_number for row in eligible)
+    number = min(eligible, key=lambda row: (row.local_day, row.round_number)).round_number
     return tuple(sorted((row for row in eligible if row.round_number == number),
                         key=lambda row: row.key))
+
+
+def refresh_day_allowed(observed_at: datetime, *, spring_result_seen: bool = False) -> bool:
+    """Weekly before the reviewed spring restart, daily thereafter.
+
+    An earlier genuine spring result permits daily checks. Calendar acquisition
+    can run more frequently to detect changes; this controls baseline checks.
+    """
+    if not isinstance(observed_at, datetime) or observed_at.tzinfo != UTC:
+        raise DataError("M4_ROUND_REFRESH_CLOCK")
+    today = observed_at.astimezone(MSK).date()
+    return spring_result_seen or today >= date(2027, 2, 26) or today.weekday() == 0
 
 
 def refresh_cutoff(
