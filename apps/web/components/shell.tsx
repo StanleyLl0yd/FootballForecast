@@ -1,11 +1,10 @@
 import Link from 'next/link';
 import {ThemeToggle} from '@/components/theme-toggle';
-import {LayoutDashboard, CalendarDays, FlaskConical, ChartNoAxesCombined, Database, Archive, CircleDot, Wifi} from 'lucide-react';
+import {LayoutDashboard, CalendarDays, FlaskConical, Database, Archive, CircleDot, Wifi} from 'lucide-react';
 const nav = [
   {href:'/dashboard',label:'Обзор',icon:LayoutDashboard},
   {href:'/matches',label:'Матчи и прогнозы',icon:CalendarDays},
-  {href:'/models',label:'Лаборатория моделей',icon:FlaskConical},
-  {href:'/analytics',label:'Качество прогнозов',icon:ChartNoAxesCombined},
+  {href:'/models',label:'Модели и точность',icon:FlaskConical},
   {href:'/data',label:'Центр данных',icon:Database},
   {href:'/archive',label:'Архив прогнозов',icon:Archive},
   {href:'/connectivity',label:'Проверка связи',icon:Wifi},
