@@ -187,6 +187,20 @@ cycle before further challenger studies. See [protocol](docs/M4_WINDOW_FORECASTS
 
 ## P1 — forecasting quality and useful analytics
 
+- [x] Execute the targeted, pre-registered cold-start coverage study on
+  fixtures with an unseen training club in the same five chronological
+  development folds ([pre-registration #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7628884797),
+  [SELECT-only query](research/sql/p1_development_cold_start_observation.sql)).
+  Completed 2026-12-11; cohort and probability gates passed. Private outcomes
+  remain private. Compare against league-only Poisson and uniform 1X2 on
+  identical eligible fixtures, not against an abstention scored as zero.
+  Research-only neutral venue priors require independently verified unseen
+  identities; the strict frozen candidate still abstains. No model promotion,
+  forecast write, holdout reuse or retrospective replacement of abstentions.
+- [ ] Verify and integrate the isolated cold-start implementation, then
+  establish a distinct prospective evaluation protocol before operational use.
+  Do not repeat the fixed historical study or tune on its outcomes.
+
 - [x] Execute the fixed two-season half-life Poisson challenger study
   privately on the accepted chronological development folds
   ([pre-registration #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7484648054);
