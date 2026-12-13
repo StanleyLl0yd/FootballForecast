@@ -1,11 +1,42 @@
 # FootballForecast product roadmap
 
-**Current: 2026-12-11. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
+**Current: 2026-12-13. M0/M1/M2/M3 ACCEPTED; M4 OPEN 5/8, private only.**
 The owner approved Product-First, Forecast-Driven, Evidence-Based,
 Autonomous, Release-Oriented Development. See [AGENTS.md](AGENTS.md)
 and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
 
-## Immediate P0 — current-season data restoration (owner direction 2026-12-10)
+## Immediate P0 — round-focused dynamic forecasting (owner direction 2026-12-13)
+
+- [x] #438 links factual calendar to original forecast/abstention. #439/#440
+  released; separate cold-start study 0026 active. Actual scheduled capture,
+  live owner browser retrieval and future result evidence remain pending.
+- [ ] D1: separate immutable daily/weekly check history for the nearest
+  relevant round, current calendar and latest corroborated schedule, unchanged
+  frozen baseline verified without copying probabilities. Preserve original
+  forecasts and existing result/cold-start paths. Show actual check time and
+  missing/unchanged status in the private owner console.
+- [ ] D2: validated dynamic strength/form challenger from eligible chronological
+  development data and reliably timed current results. Retain the frozen
+  comparator; append genuinely new predictions with model/input/time lineage,
+  no tuning on consumed holdout or fixed prospective evaluation outcomes.
+- [ ] D3: bounded zero-cost current team availability, official lineups, coaches,
+  transfers, rest and verified venue/weather observations; prove incremental
+  feature value before use. Unknown means unknown, not zero or healthy.
+- [ ] D4: per-match official-lineup refresh around T-60 and final T-1 target,
+  actual fresh status/kickoff corroboration and server-side pre-kickoff gate.
+  Validate no-cost scheduler and eligible sources; no precision guarantee from
+  GitHub cron. Missing/late slot is explicitly missed, not backfilled. Replan on
+  schedule changes, never reopen after possible play.
+- [ ] D5: same-fixture/horizon evaluation (initial, daily, lineup, final),
+  coverage/uncertainty/proper scores, explain changes and show in owner console.
+  Maintain bounded full factual calendar, not mandatory full-season forecasts.
+
+[Protocol](docs/ROUND_FORECAST_LIFECYCLE.md). Existing winter schedule retained
+until genuine operation observed. Daily scheduling during active season is
+already configured; precise event-driven dispatch and dynamic model/feature
+updates are not yet operational. Strict A6–A8 remain open.
+
+## Prior P0 — current-season data restoration (owner direction 2026-12-10)
 
 Backfill real played RPL 2026/27 matches, restore remaining planned fixture
 windows, then automate bounded refresh; prioritize usable fresh facts before

@@ -16,6 +16,24 @@ A6 preliminary metrics and strict final acceptance are separate tiers.
 
 ## Product priorities and autonomy
 
+**Owner direction, 2026-12-13 — Round-Focused, Dynamic, Multi-Factor,
+Event-Aware, Evidence-Based Football Forecasting.** See
+[round forecast lifecycle](docs/ROUND_FORECAST_LIFECYCLE.md) and #304
+comment 7678039485. Keep the full factual calendar; focus routine forecast
+refreshes on the nearest relevant round, not every remaining season match.
+Weekly during the winter pause, daily in the active season between rounds,
+plus per-match penultimate update around T-60 when official starting lineups
+are available and final target T-1 minute before kickoff. Both targets must
+be verified in actual operation; late/missing observations are not forecasts.
+Replan on corroborated schedule changes; stop before kickoff or known play.
+Keep initial, strict and cold-start histories unchanged; use a distinct
+immutable dynamic lineage, measured model/feature improvements and a separate
+record of unchanged checks. Prioritize form, availability/lineups, coaches,
+transfers, rest and venue/weather within reliable forecast horizons. No
+invented effects, future facts, holdout reuse, model promotion, publication
+or paid service. This direction supersedes earlier discretionary frequency
+and all-season scope proposals, not binding security/statistical safeguards.
+
 **Owner direction, 2026-12-10 — data freshness is the immediate P0 priority.**
 Complete current-season result backfill and remaining calendar first, then
 bounded autonomous refresh, then data-driven team form/model improvements.
