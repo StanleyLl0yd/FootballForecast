@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from test_m4_private_candidate import corpus, model  # noqa: F401
 
 from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_current_form import (
@@ -11,7 +12,6 @@ from football_forecast.research.m4_current_form import (
     current_form_distribution,
 )
 from football_forecast.research.m4_private_candidate import private_candidate_distribution
-from test_m4_private_candidate import corpus, model  # noqa: F401
 
 ISSUED = datetime(2026, 12, 14, 8, tzinfo=UTC)
 CUTOFF = datetime(2027, 2, 26, tzinfo=UTC)

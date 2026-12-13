@@ -99,6 +99,7 @@ def admit_current_form(
     by_pair = defaultdict(list)
     for result in corrections:
         if (not isinstance(result, ResultEvidence)
+                or type(result.home) is not str or type(result.away) is not str
                 or result.home not in CLUBS or result.away not in CLUBS
                 or result.home == result.away or type(result.day) is not date
                 or not SEASON_START <= result.day <= today

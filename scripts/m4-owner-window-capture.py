@@ -690,7 +690,8 @@ def capture_current_form(conn, model_id, candidate, ids):
                from ff_private.ff_current_rpl_catalog_observations
                where season='2026/27' and not (publication_allowed or holdout_2025_26_read)
                  and committed_at<=%s
-               order by observed_at desc,committed_at desc,github_run_id desc,github_run_attempt desc
+               order by observed_at desc,committed_at desc,
+                        github_run_id desc,github_run_attempt desc
                limit 1""", (source_cut,),
         ).fetchone()
         if catalog is None:
@@ -793,7 +794,8 @@ def capture_current_form(conn, model_id, candidate, ids):
                     (original_id, refresh_id, catalog_id, key, (revision or 0)+1,
                      previous_id, candidate.artifact_sha256, source_cut, fingerprint, *values),
                 ).fetchone()
-                if (row is None or row[:4] != (original_id, refresh_id, catalog_id, (revision or 0)+1)
+                expected = (original_id, refresh_id, catalog_id, (revision or 0)+1)
+                if (row is None or row[:4] != expected
                         or row[4] < source_cut or row[4]+timedelta(minutes=15)>cutoff
                         or row[5] is not False or row[6:] != values):
                     raise DataError("M4_CURRENT_FORM_READBACK")

@@ -37,7 +37,8 @@ def capture(cur, anchor, refresh, catalog, digest, *, source_cut=None, revision=
     return cur.execute(
         """insert into ff_private.ff_m4_current_form_forecasts (
              original_id,refresh_id,catalog_id,fixture_key,revision,previous_id,model_sha256,
-             source_cut_at,input_sha256,home_win,draw,away_win,expected_home,expected_away,committed_at)
+             source_cut_at,input_sha256,home_win,draw,away_win,
+             expected_home,expected_away,committed_at)
            values (%s,%s,%s,%s,%s,%s,%s,%s,repeat('e',64),%s,%s,%s,%s,%s,'2000-01-01')
            returning id,committed_at""",
         (anchor["id"], refresh, catalog, anchor["fixture_key"], revision, previous,
@@ -120,7 +121,8 @@ def main():
             }
             catalog = cur.execute(
                 """insert into ff_private.ff_current_rpl_catalog_observations (
-                     observed_at,rsssf_sha256,matchtv_sha256,code_sha,github_run_id,github_run_attempt,
+                     observed_at,rsssf_sha256,matchtv_sha256,code_sha,
+                     github_run_id,github_run_attempt,
                      rsssf_unique_candidates,matchtv_unique_candidates,
                      agreed_finished,agreed_scheduled,excluded,facts)
                    values (clock_timestamp(),repeat('a',64),repeat('b',64),repeat('c',40),
@@ -142,13 +144,13 @@ def main():
             refuse(conn, lambda: cur.execute(
                 "update ff_private.ff_m4_current_form_forecasts set revision=revision where id=%s",
                 (first["id"],),
-            ), "immutable")
+            ), "append-only")
             refuse(conn, lambda: cur.execute(
                 "delete from ff_private.ff_m4_current_form_forecasts where id=%s", (first["id"],),
-            ), "immutable")
+            ), "append-only")
             refuse(conn, lambda: cur.execute(
                 "truncate ff_private.ff_m4_current_form_forecasts",
-            ), "immutable")
+            ), "append-only")
             before = totals(cur)
             assert set(before) == {"FIRST", "LATEST"}
             for row in before.values():
