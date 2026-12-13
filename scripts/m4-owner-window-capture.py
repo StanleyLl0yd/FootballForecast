@@ -533,7 +533,14 @@ def evaluate_window_results(conn, raw, observed_at, model_id):
             displays[display.key] = CalendarResult(
                 display.home, display.away, display.local_day, (0, 0), True,
             )
-    pending = due_result_keys(displays, {key: row[8] for key, row in anchors.items()}, observed_at)
+    # Preserve the champion correction budget; research uses only spare slots.
+    pending = due_result_keys(
+        displays, {key: row[8] for key, row in anchors.items() if key not in cold_keys},
+        observed_at,
+    )
+    pending += due_result_keys(
+        displays, {key: anchors[key][8] for key in cold_keys}, observed_at,
+    )[:16-len(pending)]
     failed = 0
     pages = {}
     for key in pending:
