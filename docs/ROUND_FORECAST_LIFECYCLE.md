@@ -1,0 +1,55 @@
+# Round-focused forecast lifecycle (owner decision 2026-12-13)
+
+[Owner direction / checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7678039485).
+The full current-season factual calendar is maintained, but routine forecast
+refreshes focus on the nearest relevant round. No mandatory all-season
+probability refresh. Preserve the existing preliminary, strict and cold-start
+records. Product-first, zero cost, owner-only.
+
+## Update policy
+
+- Winter pause: weekly, not daily. Active season between rounds: daily.
+- Each fixture has its own corroborated schedule. A TBA or nominal hour is
+  not a kickoff. The penultimate target is approximately T-60 when official
+  starting lineups are available; the final target is T-1 minute. Actual
+  issue time, source availability and status govern the label, not a planned
+  timer. No claim that a scheduler or source can guarantee minute precision.
+- On changed date/time, replan using corroboration, preserve earlier versions.
+  Never reopen after possible play or known result. If a target is missed or
+  data are missing, retain the last valid prediction and show missing/missed.
+- Keep initial forecasts immutable. A check of unchanged inputs and frozen
+  output is not a new improved prediction. A changed output requires its
+  own immutable model/input/issue-time lineage. Do not mix with strict A5
+  or the cold-start prospective study.
+
+## Implementation order
+
+D1 records actual baseline rechecks (not new predictions) from the existing
+protected cycle. The conservative 15-minute margin remains: latest confirmed
+exact schedule if it still agrees with the fresh calendar; corroborated day
+otherwise; original earliest planned day when no schedule is confirmed.
+Do not cross possible play based on a later uncorroborated date. A matched
+day-only observation does not authorize minute-level targets. Unchanged
+checks reference original probabilities; mismatches are explicit and cannot
+overwrite them. No additional source request or credential.
+
+D2 adds a separate empirically validated dynamic prediction lineage, using
+form and team strength first. D3 adds verified availability, starting
+lineups, transfers, coaches, rest, venue and weather as time-available
+features; distinguish missing from negative facts. Do not use future observed
+weather or speculative long-range conditions. No arbitrary probability
+adjustment; evaluate each factor against fixed baselines on chronological
+eligible data. The consumed 2025/26 and fixed evaluation cohorts remain closed.
+
+D4 implements and verifies a bounded event-aware scheduler and fresh status
+agreement before near-kickoff writes. Existing GitHub Actions daily/weekly
+cron is not precise enough to guarantee T-60/T-1. No weakening the existing
+15-minute initial ledger guard. Near-kickoff writes need a separate stricter
+actual-time/status/source guard and measured dispatch latency; fail closed if
+not feasible for zero cost. T-60 should be tied to the publication of an
+official lineup, not guessed availability. T-1 is a target, never a backdated
+timestamp. D5 evaluates the same matched fixtures by actual issue horizon,
+reports coverage, abstentions, missed slots and proper scores with uncertainty,
+and exposes the separate lineage in the authorized owner console.
+
+Current state: D1 implementation under review; D2–D5 not operational.
