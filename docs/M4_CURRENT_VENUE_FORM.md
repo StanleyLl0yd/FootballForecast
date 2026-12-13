@@ -43,3 +43,24 @@ latest as-of corrections under the protected read path; the pure helper
 cannot establish database provenance or chronology independently. No private
 facts have been read or stored. The separate forecast lineage and paired
 report remain required before activation.
+
+## Proposed durable capture and evaluation
+
+Use a separate FORCE-RLS ledger linked to a same-day successful unchanged
+baseline recheck, original forecast and latest eligible catalog observation.
+The server assigns the actual commitment time, requires a conservative day
+cutoff minus 15 minutes (including when exact kickoff is known), and rejects
+changed schedules or known results. First capture is recorded even if the
+probabilities equal the baseline; later identical probabilities and rates
+are not duplicated. A later change may return to earlier values. Each version
+retains the input digest, source cut, method, model, check and predecessor.
+This deliberately does not implement T-60/T-1.
+
+Use the existing original forecast's latest preliminary result revision;
+no extra result source request or duplicate result ledger. Report FIRST and
+LATEST form revisions separately, selected by sequence before inspecting the
+outcome, with matched original probabilities. Chronologically ineligible,
+missing, adverse or unresolved results stay unscored. Different stage cohorts
+need not be identical; do not infer horizon improvement from unmatched scores.
+Approximate paired intervals are not dependence-adjusted. Existing bounded
+post-match correction window applies. No public private metrics or promotion.
