@@ -36,6 +36,31 @@ until genuine operation observed. Daily scheduling during active season is
 already configured; precise event-driven dispatch and dynamic model/feature
 updates are not yet operational. Strict A6–A8 remain open.
 
+## Parallel P0 — product-facing UI overhaul (owner-approved 2026-12-13)
+
+- [ ] U1: replace `/models` and `/analytics` research-first/empty screens
+  with Models and Accuracy: active private baseline, actual factors, honest
+  challenger states, available private matched-cohort scores and limitations.
+  Keep technical evidence on existing guarded administrative research pages.
+- [ ] U2: simplify navigation to Home, Championship, Forecasts, Zenit,
+  Models and Accuracy, Administration. Use existing owner authorization,
+  explicit anonymous login/freshness states and stable route compatibility.
+- [ ] U3: Home and Championship: nearest round, actual results and calendar,
+  derived standings only when complete and appropriate (provisional if
+  official settlement is unknown); filter by team/round and distinguish
+  known exact kickoff from date windows, stale from unavailable data.
+- [ ] U4: Forecasts and Zenit: reuse current owner forecast cards, team
+  summary and coverage, integrate D1 recheck and D2–D5 revision/feature/horizon
+  evidence as it becomes available, explain abstention and changes.
+- [ ] U5: user-facing acceptance on mobile/desktop, real owner retrieval,
+  non-owner refusal, readable empty/error states, keyboard accessibility,
+  consistent layout, no private client/public payload leakage. Continue
+  independent D1–D5 implementation and release usable slices as ready.
+
+[UI product contract](docs/PRODUCT_UI.md), owner approval #304 comment
+7678204908. This supersedes earlier deferral of optional UI work, not the
+security, zero-cost or scientific requirements. No automatic model approval.
+
 ## Prior P0 — current-season data restoration (owner direction 2026-12-10)
 
 Backfill real played RPL 2026/27 matches, restore remaining planned fixture

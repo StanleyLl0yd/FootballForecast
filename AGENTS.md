@@ -16,6 +16,20 @@ A6 preliminary metrics and strict final acceptance are separate tiers.
 
 ## Product priorities and autonomy
 
+**Owner direction, 2026-12-13 — product-first user experience.** Develop
+[the product UI](docs/PRODUCT_UI.md) in parallel with D1–D5 forecasting.
+The six main sections are Home, Championship, Forecasts, Zenit, Models and
+Accuracy, Administration. Prioritize `/models` and `/analytics`: explain the
+active private forecasting baseline, factors, measured accuracy and actual
+challenger status in ordinary language. Move technical M2–M4 evidence,
+SHA and workflow controls to existing protected administrative research
+screens; preserve evidence and access boundaries. Reuse real owner data,
+not invented values or a stale public catalog masquerading as current.
+Keep public data and owner-only predictions/metrics separate. Do not equate
+active private use with model promotion or permission to publish. Deliver
+responsive, accessible, tested slices without blocking forecast improvements.
+See #304 comment 7678204908.
+
 **Owner direction, 2026-12-13 — Round-Focused, Dynamic, Multi-Factor,
 Event-Aware, Evidence-Based Football Forecasting.** See
 [round forecast lifecycle](docs/ROUND_FORECAST_LIFECYCLE.md) and #304
