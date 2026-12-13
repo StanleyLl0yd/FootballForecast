@@ -10,7 +10,7 @@ the current product usable. No public private forecasts or model approval.
 | Section | User purpose | Initial implementation |
 |---|---|---|
 | Home | What is happening in the nearest round? | /dashboard, protected owner summary; clear public/login fallback |
-| Championship | RPL calendar, scores, standings | /matches, reuse verified owner catalog, round/team filters |
+| Championship | RPL calendar, scores, standings | /championship, guarded owner catalog, round/team filters; retain /matches as public catalog |
 | Forecasts | Probabilities, scores, factors, coverage and history | /admin/analytics, existing protected cards and reports |
 | Zenit | Team form, remaining fixtures, forecasts and expected points | /admin/analytics?team=zenit, focused team presentation |
 | Models and Accuracy | What model is used and how well does it perform? | /models and /analytics, current baseline, genuine available metrics |
@@ -59,3 +59,16 @@ desktop/mobile rendering, deep links, and absence of private payloads for
 non-owner users. A real authenticated owner browser session is still an
 unobserved acceptance gate. Ship protected small slices, no unnecessary
 redesign churn or duplicate CI. D1–D5 continue in parallel.
+
+## U2/U3 working slice
+
+Six football-first navigation entries link existing protected forecasts, Zenit,
+models and admin; old public catalog, source, archive and connectivity routes
+remain reachable. The home route checks owner identity before the existing
+independently guarded RPC; public fallback stays separate. Championship is a
+new protected route. The table requires a complete 240-pair validated catalog,
+no elapsed unscored window or known conflicting latest result; it is provisional
+score-only ordering (points, goal difference, goals scored), not official
+settlement or tie-breaking. No private payload for non-owner, no new grants.
+The nearest round follows earliest remaining calendar window, not nominal round
+number alone. All data are from stored observations, not live scores.

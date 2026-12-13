@@ -12,7 +12,8 @@ const setup=read('../apps/web/app/setup/page.tsx');
 const dataCenter=read('../apps/web/app/(console)/data/page.tsx');
 
 test('public shell and README report current M4 and preserve accepted milestone history',()=>{
-  assert.match(shell,/M4 · 5\/8 · Закрытое прогнозирование/);
+  assert.match(shell,/РПЛ · Сезон 2026\/27/);
+  assert.match(admin,/M4 · 5\/8 · Закрытое прогнозирование/);
   assert.doesNotMatch(shell,/M2 · Принят · M3 · Исследование/);
   const current=readme.match(/Актуальный статус \((\d{2})\.(\d{2})\.(\d{4})\): M0–M3 приняты; M4 открыт, 5\/8/);
   assert.ok(current,'README must state the dated current M4 status');
