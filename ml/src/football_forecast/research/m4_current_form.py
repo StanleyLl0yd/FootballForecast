@@ -19,7 +19,11 @@ from football_forecast.research.m4_private_candidate import (
     PrivateCandidate,
     _validated_candidate_data,
 )
-from football_forecast.research.m4_window_calendar import MSK, reviewed_model_ids
+from football_forecast.research.m4_window_calendar import (
+    MSK,
+    reviewed_model_ids,
+    unambiguous_provider_ids,
+)
 
 METHOD = "m4-current-venue-form-shrink12-v1"
 
@@ -72,6 +76,8 @@ def current_form_distribution(
         raise DataError("M4 form: season scope")
     if type(form.scores) is not tuple or len(form.scores) > 240:
         raise DataError("M4 form: bounded snapshot required")
+    if type(ids) is not dict or unambiguous_provider_ids(ids.items()) != ids:
+        raise DataError("M4 form: ambiguous provider identity")
     teams = {row[0]: row[1:] for row in data["teams"]}
     resolved = reviewed_model_ids(ids, set(teams))
     if home == away or home not in resolved or away not in resolved:
@@ -85,7 +91,7 @@ def current_form_distribution(
     away_defence = (a[5] + prior * mu_h) / (a[1] + prior)
     seen = set()
     daily = Counter()
-    hn = an = hs = hc = ass = ac = 0
+    hn = an = hs = hc = away_scored = ac = 0
     observed_day = form.observed_at.astimezone(MSK).date()
     for row in form.scores:
         if (not isinstance(row, CurrentScore) or row.season != "2026/27"
@@ -112,11 +118,11 @@ def current_form_distribution(
             hc += row.away_goals
         if row.away == away:
             an += 1
-            ass += row.away_goals
+            away_scored += row.away_goals
             ac += row.home_goals
     home_attack = (prior * home_attack + hs) / (prior + hn) if hn else home_attack
     home_defence = (prior * home_defence + hc) / (prior + hn) if hn else home_defence
-    away_attack = (prior * away_attack + ass) / (prior + an) if an else away_attack
+    away_attack = (prior * away_attack + away_scored) / (prior + an) if an else away_attack
     away_defence = (prior * away_defence + ac) / (prior + an) if an else away_defence
     lambda_h = max(MIN_RATE, min(MAX_RATE, home_attack * away_defence / mu_h))
     lambda_a = max(MIN_RATE, min(MAX_RATE, away_attack * home_defence / mu_a))

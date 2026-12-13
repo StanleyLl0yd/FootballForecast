@@ -91,3 +91,11 @@ def test_unknown_target_refuses_cold_start_admission(model):
             model, {"zenit": "club_0", "akron": "unknown"}, "zenit", "akron",
             form(), issued_at=ISSUED, cutoff=CUTOFF,
         )
+
+
+def test_ambiguous_provider_map_refused(model):
+    with pytest.raises(DataError, match="ambiguous provider"):
+        current_form_distribution(
+            model, {**IDS, "cska": "club_0"}, "zenit", "akron",
+            form(), issued_at=ISSUED, cutoff=CUTOFF,
+        )
