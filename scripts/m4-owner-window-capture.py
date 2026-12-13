@@ -21,6 +21,7 @@ from football_forecast.data.contracts import DataError
 from football_forecast.evaluation.m4_window_results import (
     CalendarResult, ResultAgreement, calendar_results, compare_result, due_result_keys,
 )
+from football_forecast.research.m4_cold_start_prospective import prospective_pair
 from football_forecast.research.m4_future_rpl_independent import (
     MATCHTV_SEASON_URL,
     MAX_CALENDAR_BYTES,
@@ -31,6 +32,7 @@ from football_forecast.research.m4_private_candidate import private_candidate_di
 from football_forecast.research.m4_window_calendar import (
     WindowFixture,
     discover_window_fixtures,
+    planned_window,
     reviewed_model_ids,
     scheduled_displays,
     unambiguous_provider_ids,
@@ -379,6 +381,83 @@ def refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids):
     return failed
 
 
+def capture_cold_start(conn, raw, observed_at, model_id, candidate, ids):
+    """Separate prospective research only; reuse the current source fetch."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("set transaction read only")
+        if cur.execute(
+            "select to_regclass('ff_private.ff_m4_cold_start_forecasts') is not null "
+            "and to_regclass('ff_private.ff_m4_cold_start_result_revisions') is not null"
+        ).fetchone() != (True,):
+            return 0
+        originals = {
+            row[0]: row[1:] for row in cur.execute(
+                """select f.fixture_key,f.id,f.round_number,f.window_start,f.window_end,
+                          f.home_provider_id,f.away_provider_id,f.abstention_reason
+                   from ff_private.ff_m4_window_forecasts f
+                   where f.model_id=%s and f.revision=1 and f.entry_kind='ABSTAIN'
+                     and f.abstention_reason='UNKNOWN_MODEL_CLUB_ID'
+                     and not exists(select 1 from ff_private.ff_m4_cold_start_forecasts c
+                                    where c.original_id=f.id)
+                     and not exists(select 1 from ff_private.ff_m4_window_forecasts p
+                                    where p.fixture_key=f.fixture_key and p.model_id=f.model_id
+                                      and p.revision<>1)
+                     and not exists(select 1 from ff_private.ff_m4_window_result_revisions o
+                                    where o.fixture_key=f.fixture_key)
+                     and not exists(select 1 from ff_private.ff_m4_window_schedule_revisions s
+                                    where s.fixture_key=f.fixture_key and
+                                      (s.round_number<>f.round_number or
+                                       coalesce(s.agreed_local_day,(s.scheduled_kickoff_at
+                                         at time zone 'Europe/Moscow')::date)
+                                         not between f.window_start and f.window_end))""",
+                (model_id,),
+            ).fetchall()
+        }
+    failed = 0
+    digest = sha256(raw).hexdigest()
+    for display in scheduled_displays(raw, observed_at):
+        original = originals.get(display.key)
+        if original is None:
+            continue
+        fixture = planned_window(display)
+        anchor, number, start, end, home_id, away_id, reason = original
+        if ((number, start, end) != (fixture.round_number, fixture.window_start, fixture.window_end)
+                or not start <= display.local_day <= end
+                or observed_at + timedelta(minutes=15) > fixture.earliest_utc):
+            continue
+        try:
+            pair = prospective_pair(
+                candidate, ids, fixture.home, fixture.away,
+                original_provider_ids=(home_id, away_id), original_reason=reason,
+            )
+            if pair is None:
+                continue
+            h, a = pair.model_keys
+            c, l = pair.challenger, pair.league
+            with conn.transaction(), conn.cursor() as cur:
+                row = cur.execute(
+                    """insert into ff_private.ff_m4_cold_start_forecasts (
+                         original_id,fixture_key,round_number,window_start,window_end,displayed_day,
+                         model_sha256,home_model_key,away_model_key,home_unseen,away_unseen,
+                         home_win,draw,away_win,league_home_win,league_draw,league_away_win,
+                         source_sha256,observed_at,code_sha,github_run_id,github_run_attempt)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
+                               %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       returning original_id,fixture_key,committed_at,publication_allowed""",
+                    (anchor, fixture.key, number, start, end, display.local_day,
+                     candidate.artifact_sha256, h, a, h in pair.unseen_ids, a in pair.unseen_ids,
+                     c.home_win, c.draw, c.away_win, l.home_win, l.draw, l.away_win,
+                     digest, observed_at, os.environ["GITHUB_SHA"],
+                     int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])),
+                ).fetchone()
+                if (row is None or row[:2] != (anchor, fixture.key) or row[3] is not False
+                        or row[2] + timedelta(minutes=15) > fixture.earliest_utc):
+                    raise DataError("M4_COLD_START_READBACK")
+        except (DataError, psycopg.Error, ValueError):
+            failed += 1
+    return failed
+
+
 def evaluate_window_results(conn, raw, observed_at, model_id):
     """Evaluate independently, retaining result corrections as immutable revisions."""
     with conn.transaction(), conn.cursor() as cur:
@@ -411,6 +490,40 @@ def evaluate_window_results(conn, raw, observed_at, model_id):
                 (model_id,),
             ).fetchall()
         }
+        cold_keys = set()
+        if cur.execute(
+            "select to_regclass('ff_private.ff_m4_cold_start_forecasts') is not null "
+            "and to_regclass('ff_private.ff_m4_cold_start_result_revisions') is not null"
+        ).fetchone() == (True,):
+            cold = {
+                row[0]: row[1:] for row in cur.execute(
+                    """select c.fixture_key,c.id,f.home_provider_id,f.away_provider_id,
+                              c.committed_at,coalesce(s.source_match_id,a.source_match_id),
+                              p.id,p.revision,p.result_day,p.state,p.reason,p.source_match_id,
+                              p.reported_kickoff_at,p.home_goals,p.away_goals
+                       from ff_private.ff_m4_cold_start_forecasts c
+                       join ff_private.ff_m4_window_forecasts f on f.id=c.original_id
+                       left join lateral (
+                         select source_match_id from ff_private.ff_m4_window_schedule_revisions
+                         where fixture_key=c.fixture_key order by revision desc limit 1
+                       ) s on true
+                       left join lateral (
+                         select source_match_id from ff_private.ff_m4_cold_start_result_revisions
+                         where fixture_key=c.fixture_key and source_match_id is not null
+                         order by revision desc limit 1
+                       ) a on true
+                       left join lateral (
+                         select * from ff_private.ff_m4_cold_start_result_revisions
+                         where cold_start_id=c.id order by revision desc limit 1
+                       ) p on true
+                       where f.model_id=%s""",
+                    (model_id,),
+                ).fetchall()
+            }
+            if anchors.keys() & cold.keys():
+                raise DataError("M4_COLD_START_RESULT_OVERLAP")
+            cold_keys = set(cold)
+            anchors.update(cold)
     displays = calendar_results(raw, observed_at)
     # A formerly scored match that is explicitly displayed again as scheduled
     # is unresolved, not silently retained as a played result.
@@ -420,7 +533,14 @@ def evaluate_window_results(conn, raw, observed_at, model_id):
             displays[display.key] = CalendarResult(
                 display.home, display.away, display.local_day, (0, 0), True,
             )
-    pending = due_result_keys(displays, {key: row[8] for key, row in anchors.items()}, observed_at)
+    # Preserve the champion correction budget; research uses only spare slots.
+    pending = due_result_keys(
+        displays, {key: row[8] for key, row in anchors.items() if key not in cold_keys},
+        observed_at,
+    )
+    pending += due_result_keys(
+        displays, {key: anchors[key][8] for key in cold_keys}, observed_at,
+    )[:16-len(pending)]
     failed = 0
     pages = {}
     for key in pending:
@@ -444,14 +564,24 @@ def evaluate_window_results(conn, raw, observed_at, model_id):
             if tuple(prior) == state:
                 continue
             with conn.transaction(), conn.cursor() as cur:
-                row = cur.execute(
+                statement = (
+                    """insert into ff_private.ff_m4_cold_start_result_revisions
+                       (cold_start_id,fixture_key,revision,previous_id,result_day,state,reason,
+                        source_match_id,reported_kickoff_at,home_goals,away_goals,matchtv_sha256,
+                        openfoot_sha256,matchtv_observed_at,openfoot_observed_at,code_sha,
+                        github_run_id,github_run_attempt)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       returning cold_start_id,state,actual_kickoff_attested,played_final_attested""" if key in cold_keys else
                     """insert into ff_private.ff_m4_window_result_revisions
                        (window_forecast_id,fixture_key,revision,previous_id,result_day,state,reason,
                         source_match_id,reported_kickoff_at,home_goals,away_goals,matchtv_sha256,
                         openfoot_sha256,matchtv_observed_at,openfoot_observed_at,code_sha,
                         github_run_id,github_run_attempt)
                        values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                       returning window_forecast_id,state,actual_kickoff_attested,played_final_attested""",
+                       returning window_forecast_id,state,actual_kickoff_attested,played_final_attested"""
+                )
+                row = cur.execute(
+                    statement,
                     (anchor, key, (revision or 0)+1, previous, *state, sha256(raw).hexdigest(),
                      provider_digest, observed_at, provider_at, os.environ["GITHUB_SHA"],
                      int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])),
@@ -488,6 +618,7 @@ def main():
                 failed += 1
         failed += refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids)
         failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
+        failed += capture_cold_start(conn, raw, observed_at, model_id, candidate, ids)
         failed += evaluate_window_results(conn, raw, observed_at, model_id)
         if failed:
             # Do not publish match-level statuses, counts, or private details.

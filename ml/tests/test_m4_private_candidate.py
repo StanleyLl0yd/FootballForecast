@@ -1,13 +1,14 @@
 """M4 model lock: reproducible *synthetic* 1673-row training and refusal."""
 from dataclasses import replace
 from hashlib import sha256
-from json import loads
+from json import dumps, loads
 from math import isfinite
 
 import pytest
 from test_rpl_development_folds import synthetic_corpus
 
 from football_forecast.data.contracts import DataError
+from football_forecast.research.m4_cold_start_prospective import prospective_pair
 from football_forecast.research.m4_private_candidate import (
     MODEL_VERSION,
     SourceSnapshot,
@@ -225,3 +226,65 @@ def test_cold_start_does_not_change_frozen_candidate_or_bypass_artifact_gate(mod
             replace(model, artifact_sha256="0" * 64), "club_0", "new_away",
             verified_unseen_ids=frozenset({"new_away"}),
         )
+
+
+def test_prospective_pair_requires_verified_unchanged_original_identity(model):
+    pair = prospective_pair(
+        model, {"zenit": "club_0", "akron": "new_club"}, "zenit", "akron",
+        original_provider_ids=("club_0", "new_club"),
+        original_reason="UNKNOWN_MODEL_CLUB_ID",
+    )
+    assert pair is not None
+    assert pair.unseen_ids == frozenset({"new_club"})
+    assert pair.model_keys == ("club_0", "new_club")
+    assert pair.challenger == private_cold_start_distribution(
+        model, "club_0", "new_club", verified_unseen_ids=frozenset({"new_club"}),
+    )
+    data = loads(model.artifact_bytes)
+    assert pair.league.expected_home == pytest.approx(data["leagueHome"])
+    assert pair.league.expected_away == pytest.approx(data["leagueAway"])
+    pair.league.validate()
+
+
+@pytest.mark.parametrize(("ids", "original", "reason"), [
+    ({"zenit": "club_0"}, ("club_0", "new_club"), "UNKNOWN_MODEL_CLUB_ID"),
+    ({"zenit": "club_0", "akron": "club_0"}, ("club_0", "club_0"), "UNKNOWN_MODEL_CLUB_ID"),
+    ({"zenit": "club_0", "akron": "new_club"}, ("club_0", "old_club"), "UNKNOWN_MODEL_CLUB_ID"),
+    ({"zenit": "club_0", "akron": "new_club"},
+     ("club_0", "new_club"), "UNKNOWN_OR_AMBIGUOUS_CLUB_ID"),
+    ({"zenit": "club_0", "akron": "club_1"}, ("club_0", "club_1"), "UNKNOWN_MODEL_CLUB_ID"),
+    ({"zenit": "club_0", "akron": "bad id"}, ("club_0", "bad id"), "UNKNOWN_MODEL_CLUB_ID"),
+])
+def test_prospective_pair_refuses_unqualified_anchors(model, ids, original, reason):
+    assert prospective_pair(
+        model, ids, "zenit", "akron",
+        original_provider_ids=original, original_reason=reason,
+    ) is None
+
+
+def test_prospective_pair_uses_reviewed_alias_and_never_treats_collision_as_unseen(model):
+    # Synthetic artifact with the reviewed historical spelling in its model keys.
+    data = loads(model.artifact_bytes)
+    for row in data["teams"]:
+        if row[0] == "club_0":
+            row[0] = "team_dinamo_moscow_test"
+    artifact = dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    synthetic = replace(
+        model, artifact_bytes=artifact, artifact_sha256=sha256(artifact).hexdigest(),
+    )
+    ids = {"dynamo_moscow": "team_dynamo_moscow_test", "akron": "new_club"}
+    pair = prospective_pair(
+        synthetic, ids, "dynamo_moscow", "akron",
+        original_provider_ids=(ids["dynamo_moscow"], ids["akron"]),
+        original_reason="UNKNOWN_MODEL_CLUB_ID",
+    )
+    assert pair is not None
+    assert pair.model_keys == ("team_dinamo_moscow_test", "new_club")
+    assert pair.unseen_ids == frozenset({"new_club"})
+    # The historical ID assigned to another current club blocks the alias.
+    ids["zenit"] = "team_dinamo_moscow_test"
+    assert prospective_pair(
+        synthetic, ids, "dynamo_moscow", "akron",
+        original_provider_ids=(ids["dynamo_moscow"], ids["akron"]),
+        original_reason="UNKNOWN_MODEL_CLUB_ID",
+    ) is None
