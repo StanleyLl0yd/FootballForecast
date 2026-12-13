@@ -27,3 +27,19 @@ requires review of source admission and correction handling, separate immutable
 model/source/time lineage and actual pre-kickoff commitment. Evaluate the same
 prospectively scored cohort against the unchanged comparator, with coverage,
 LL/Brier/RPS and uncertainty, not against abstentions. No automatic promotion.
+
+## Current catalog admission (D2b work in progress)
+
+Use the latest immutable primary 0024 snapshot, not a union of older results.
+Require the target to remain scheduled in the same round and day window.
+Omit results not yet available on a completed local day, unknown identities,
+and facts contradicted by the latest available current-season result revisions.
+Do not add rows missing from the primary snapshot, even from a result ledger;
+reviewed supplemental facts are not admitted in this first form method.
+Missing data is not zero. Fail closed on malformed or duplicate evidence.
+Freshness is bounded to eight days during the winter pause and two days
+from the reviewed spring restart. The caller must select latest snapshot and
+latest as-of corrections under the protected read path; the pure helper
+cannot establish database provenance or chronology independently. No private
+facts have been read or stored. The separate forecast lineage and paired
+report remain required before activation.
