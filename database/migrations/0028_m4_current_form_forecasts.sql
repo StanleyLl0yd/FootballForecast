@@ -105,7 +105,7 @@ begin
   if not found or v_catalog.id<>new.catalog_id
      or v_catalog.committed_at>new.source_cut_at
      or v_catalog.observed_at<v_now-v_age
-     or not exists(select 1 from jsonb_array_elements(v_catalog.facts) as row(fact)
+     or not exists(select 1 from jsonb_array_elements(v_catalog.facts) as entry(fact)
        where fact->>'home'=v_anchor.home_club_key and fact->>'away'=v_anchor.away_club_key
          and (fact->>'round_number')::integer=v_anchor.check_round
          and v_anchor.displayed_day between (fact->>'window_start')::date and (fact->>'window_end')::date

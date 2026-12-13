@@ -64,3 +64,16 @@ missing, adverse or unresolved results stay unscored. Different stage cohorts
 need not be identical; do not infer horizon improvement from unmatched scores.
 Approximate paired intervals are not dependence-adjusted. Existing bounded
 post-match correction window applies. No public private metrics or promotion.
+
+The proposed runner is wired after D1 rechecks and before the existing result
+evaluator. It uses only same-run unchanged original forecast checks and the
+latest primary catalog available at a database input cut. Latest as-of
+current-window result revisions are read from both existing ledgers; no
+R15 evaluation read or extra source request. Missing/invalid evidence skips
+the target, unexpected storage failure is reported generically. If a separate
+catalog refresh wins the race, the server refuses the superseded input; the
+next normal cycle can retry. No duplicate probabilities, and no new grants.
+The input digest covers the exact admitted scores and verified ID mapping;
+source facts remain in immutable catalog/result ledgers. Python and disposable
+PG17 regression tests are wired to CI; no live activation or test result
+is implied by the proposed implementation.
