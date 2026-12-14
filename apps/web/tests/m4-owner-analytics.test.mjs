@@ -275,3 +275,28 @@ test('round refresh projection is optional, bounded, and never a new forecast',(
   assert.equal(snapshot(Array(1002).fill(check)),null);
   assert.ok(parseOwnerSnapshot({...base,read_at:readAt,window_forecasts:[f]}));
 });
+
+test('cold-start read contract preserves original abstention and actual issue time',()=>{
+  const readAt='2026-12-14T08:00:00Z';
+  const original={...f,entry_kind:'ABSTAIN',abstention_reason:'UNKNOWN_MODEL_CLUB_ID',
+    home_win:null,draw:null,away_win:null,expected_home:null,expected_away:null,
+    derived_top_scorelines:null,derived_score_grid_tail:null,derived_over_2_5:null,
+    derived_under_2_5:null,derived_both_teams_score:null,lifecycle_status:'ABSTAIN'};
+  const cold={fixture_key:f.fixture_key,round_number:18,home_unseen:false,away_unseen:true,
+    home_win:.5,draw:.3,away_win:.2,observed_at:'2026-12-14T06:59:00Z',
+    committed_at:'2026-12-14T07:00:00Z',result_state:null,result_home_goals:null,
+    result_away_goals:null,result_observed_at:null};
+  const snapshot=(rows,anchor=original)=>parseOwnerSnapshot({...base,read_at:readAt,
+    window_forecasts:[anchor],cold_start_forecasts:rows});
+  assert.ok(snapshot([cold]));
+  assert.ok(snapshot([]));
+  assert.equal(snapshot([cold],f),null);
+  for(const bad of [{...cold,home_model_key:'private'},{...cold,away_unseen:false},
+    {...cold,home_win:0},{...cold,home_win:.9},{...cold,round_number:19},
+    {...cold,committed_at:'2026-12-14T09:00:00Z'},{...cold,result_home_goals:1},
+    {...cold,result_state:'AGREED'},{...cold,result_state:'UNRESOLVED',result_observed_at:null}])
+    assert.equal(snapshot([bad]),null);
+  assert.equal(snapshot([cold,cold]),null);
+  assert.ok(snapshot([{...cold,result_state:'UNRESOLVED',result_observed_at:'2026-12-14T07:30:00Z'}]));
+  assert.equal(snapshot([{...cold,result_state:'UNRESOLVED',result_observed_at:'2026-12-14T06:00:00Z'}]),null);
+});

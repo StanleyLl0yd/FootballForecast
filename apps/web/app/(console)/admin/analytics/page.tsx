@@ -202,6 +202,35 @@ function MetricTable({rows,title}:{rows:Metrics[];title:string}) {
       Метрики относятся ко всему контуру/туру, не к выбранной команде.</p>
   </section>;
 }
+function ColdStartPanel({s}:{s:Snapshot}) {
+  const originals=new Map(s.window_forecasts.filter(f=>f.revision===1).map(f=>[f.fixture_key,f]));
+  return <section className="panel informative">
+    <h2>Экспериментальные прогнозы для новых клубов</h2>
+    <p>Cold-start использует нейтральную оценку силы клуба, которого нет в замороженной модели.
+      Первоначальное воздержание остаётся неизменным. Эти прогнозы не входят в оценку базовой модели.</p>
+    {s.cold_start_forecasts===undefined?<p>Отдельные прогнозы пока недоступны через этот интерфейс.</p>:
+      !s.cold_start_forecasts.length?<p>В выбранной группе нет сохранённых экспериментальных прогнозов.</p>:
+        <div className="owner-match-grid">{s.cold_start_forecasts.map(c=>{
+          const f=originals.get(c.fixture_key);
+          return <article className="panel owner-match" key={c.fixture_key}>
+            <h3><a href={'#window-'+c.fixture_key}>{f?fixtureLabel(f):c.fixture_key}</a></h3>
+            <p>Тур {c.round_number} · отдельный прогноз Cold-start</p>
+            <div className="owner-probabilities">
+              <div><small>П1</small><strong>{percent(c.home_win)}</strong></div>
+              <div><small>Ничья</small><strong>{percent(c.draw)}</strong></div>
+              <div><small>П2</small><strong>{percent(c.away_win)}</strong></div>
+            </div>
+            <p>Нейтральная оценка: {c.home_unseen?(f?clubName(f.home_club_key):'хозяева'):''}
+              {c.home_unseen&&c.away_unseen?' и ':''}{c.away_unseen?(f?clubName(f.away_club_key):'гости'):''}.</p>
+            <p>Запись: {displayTime(c.committed_at)}. Источник: {displayTime(c.observed_at)}.</p>
+            {c.result_state==='AGREED'?<p>Предварительное совпадение источников: {c.result_home_goals}:{c.result_away_goals}.</p>:
+              c.result_state?<p>{lifecycleLabel(c.result_state)}.</p>:<p>Согласованного результата пока нет.</p>}
+            {c.result_observed_at&&<small>Наблюдение результата: {displayTime(c.result_observed_at)}</small>}
+          </article>;
+        })}</div>}
+    <p>Не утверждён для публикации. Превосходство над базовыми методами проверяется отдельно.</p>
+  </section>;
+}
 function RevisionHistory({s}:{s:Snapshot}) {
   const labels=new Map(s.window_forecasts.map(f=>[f.fixture_key,fixtureLabel(f)]));
   return <section className="panel informative">
@@ -284,6 +313,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
           <div className="owner-match-grid">{upcoming.slice(0,1000).map(f=><MatchCard
             key={'window:'+f.fixture_key+':'+f.revision} f={f}/>)}</div>}
       </section>
+      <ColdStartPanel s={s}/>
       <MetricTable rows={s.window_metrics} title="Оценка прогнозов по календарным окнам"/>
       {s.window_metrics.length>0&&<section className="panel informative"><h3>Исключения и ожидание</h3>
         {s.window_metrics.filter(m=>m.scope==='ALL_WINDOW_FIXTURES').map(m=>

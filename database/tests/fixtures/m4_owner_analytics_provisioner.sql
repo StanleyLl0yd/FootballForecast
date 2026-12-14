@@ -13,6 +13,8 @@ alter table ff_private.ff_m4_preliminary_metrics owner to ff_analytics_ci_provis
 alter table ff_private.ff_current_rpl_catalog_observations owner to ff_analytics_ci_provisioner;
 alter table ff_private.ff_current_rpl_catalog_supplements owner to ff_analytics_ci_provisioner;
 alter table ff_private.ff_m4_round_refresh_checks owner to ff_analytics_ci_provisioner;
+alter table ff_private.ff_m4_cold_start_forecasts owner to ff_analytics_ci_provisioner;
+alter table ff_private.ff_m4_cold_start_result_revisions owner to ff_analytics_ci_provisioner;
 alter function ff_private.ff_current_rpl_catalog_supplement_projection(jsonb,date)
   owner to ff_analytics_ci_provisioner;
 -- Model managed Auth catalog access without granting it to the reader.

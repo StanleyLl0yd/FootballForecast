@@ -3,6 +3,7 @@
 do $test$
 declare
   model uuid;
+  artifact bytea;
   start_day date := greatest(date '2027-02-26',(clock_timestamp() at time zone 'Europe/Moscow')::date+1);
   actor text;
 begin
@@ -40,12 +41,15 @@ begin
      or has_table_privilege('ff_owner_analytics_definer','ff_private.ff_m4_window_forecasts','INSERT')
   then raise exception 'analytics exceeds read scope'; end if;
   if start_day+4>=date '2027-07-01' then return; end if;
+  select convert_to(jsonb_build_object('teams',jsonb_agg(jsonb_build_array(
+    'synthetic-'||n,1,1,1,1,1,1) order by n))::text,'UTF8') into artifact
+  from generate_series(0,25) n;
   insert into ff_private.ff_m4_candidate_models (
     model_version,training_scope,training_matches,distinct_clubs,source_manifest_sha256,
     eligible_rows_sha256,model_sha256,model_bytes,code_sha,github_run_id
   ) values ('m4-team-poisson-shrink12-shadow-v1','2018/19-2024/25-development-only',1673,26,
-    repeat('a',64),repeat('b',64),encode(sha256(convert_to('synthetic-analytics-model','UTF8')),'hex'),
-    convert_to('synthetic-analytics-model','UTF8'),repeat('c',40),9924001)
+    repeat('a',64),repeat('b',64),encode(sha256(artifact),'hex'),
+    artifact,repeat('c',40),9924001)
   returning id into model;
   insert into ff_private.ff_m4_window_forecasts (
     round_number,home_club_key,away_club_key,window_start,window_end,model_id,revision,

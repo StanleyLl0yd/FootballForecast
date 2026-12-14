@@ -59,3 +59,9 @@ check timestamps, distinct unchanged/changed decision labels and bounded
 history. Deploy the backward-compatible parser before atomically applying the
 reviewed owner provisioning extension. No new public routine or direct client
 grant. D2–D5 not operational.
+
+The U4 owner projection also returns the separate actual cold-start forecast
+probabilities, neutral-club indicators, source and issue times, and latest
+preliminary result observation. Original abstentions and base metrics remain
+unchanged. No private model keys or provider IDs, no new public routine, and
+no claim of paired accuracy from an observed result alone.
