@@ -267,7 +267,7 @@ test('round refresh projection is optional, bounded, and never a new forecast',(
   assert.ok(snapshot([check]));
   for(const bad of [
     {...check,source_sha256:'private'}, {...check,fixture_key:'rpl-2026-27-other'},
-    {...check,status:'UNCHANGED_ABSTENTION'}, {...check,check_day:'2026-12-15'},
+    {...check,status:'UNCHANGED_ABSTENTION'}, {...check,status:['UNCHANGED_FORECAST']}, {...check,check_day:'2026-12-15'},
     {...check,observed_at:'2026-12-14T07:01:00Z'}, {...check,checked_at:'2026-12-14T09:00:00Z'},
     {...check,observed_at:'2026-12-14T04:59:00Z'}, {...check,corroborated_schedule:1},
   ])assert.equal(snapshot([bad]),null);

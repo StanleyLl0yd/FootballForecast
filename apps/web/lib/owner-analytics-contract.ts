@@ -257,7 +257,8 @@ function refreshHistory(value:unknown,readAt:string,forecasts:unknown):boolean {
       ||moscowDay(x.observed_at)!==x.check_day||Date.parse(x.observed_at)>Date.parse(x.checked_at)
       ||Date.parse(x.checked_at)-Date.parse(x.observed_at)>7200000
       ||Date.parse(x.checked_at)>Date.parse(readAt)||typeof x.corroborated_schedule!=='boolean'
-      ||!['UNCHANGED_FORECAST','UNCHANGED_ABSTENTION','INPUT_OR_OUTPUT_CHANGED'].includes(String(x.status))
+      ||typeof x.status!=='string'
+      ||!['UNCHANGED_FORECAST','UNCHANGED_ABSTENTION','INPUT_OR_OUTPUT_CHANGED'].includes(x.status)
       ||typeof x.fixture_key!=='string')return false;
     const f=originals.get(x.fixture_key),key=x.fixture_key+':'+x.check_day;
     if(!f||seen.has(key)||Date.parse(x.checked_at)<Date.parse(f.committed_at)
