@@ -2,6 +2,7 @@ import 'server-only';
 import {PageHeading} from '@/components/empty-state';
 import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {CurrentFormAccuracy} from '@/components/current-form-accuracy';
+import {CalendarContextCoveragePanel} from '@/components/calendar-context-coverage';
 import {
   CLUBS,catalogEntries,catalogFactLabel,catalogForecastStatus,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseCatalogRound,parseOwnerScope,percent,reasonLabel,roundRefreshLabel,
   summarizeCatalogTeam,summarizeTeamForecasts,type CatalogForecastStatus,type CurrentCatalog,type Scope,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
@@ -343,6 +344,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
       <ColdStartPanel s={s}/>
       <CurrentFormPanel s={s}/>
       <CurrentFormAccuracy rows={s.current_form_metrics}/>
+      <CalendarContextCoveragePanel rows={s.rpl_rest_coverage}/>
       <MetricTable rows={s.window_metrics} title="Оценка прогнозов по календарным окнам"/>
       {s.window_metrics.length>0&&<section className="panel informative"><h3>Исключения и ожидание</h3>
         {s.window_metrics.filter(m=>m.scope==='ALL_WINDOW_FIXTURES').map(m=>

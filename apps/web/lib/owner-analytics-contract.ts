@@ -87,6 +87,12 @@ export type CurrentFormMetric = {
   challenger_brier:number|null; baseline_rps:number|null; challenger_rps:number|null;
   publication_allowed:false; played_final_attested:false;
 };
+export type CalendarContextCoverage = {
+  stage:'ALL_RECHECKS'|'FIRST_RECHECK'|'LATEST_RECHECK';
+  rechecks:number; distinct_fixtures:number; captured:number; not_captured:number;
+  known_home:number; known_away:number; both_known:number; one_known:number; neither_known:number;
+  publication_allowed:false;
+};
 export type Snapshot = {
   version:1; read_at:string; window_forecasts:WindowForecast[]; strict_forecasts:StrictForecast[];
   window_metrics:WindowMetrics[]; strict_metrics:StrictMetrics[]; schedules:Schedule[]; results:Result[];
@@ -95,6 +101,7 @@ export type Snapshot = {
   cold_start_forecasts?:ColdStartForecast[];
   current_form_forecasts?:CurrentFormForecast[];
   current_form_metrics?:CurrentFormMetric[];
+  rpl_rest_coverage?:CalendarContextCoverage[];
 };
 
 type Row=Record<string,unknown>;
@@ -381,8 +388,36 @@ function currentFormMetrics(value:unknown):boolean {
   }
   return true;
 }
+function calendarContextCoverage(value:unknown):boolean {
+  if(!Array.isArray(value)||value.length!==3)return false;
+  const seen=new Map<string,CalendarContextCoverage>();
+  for(const x of value){
+    if(!obj(x)||!keys(x,'stage rechecks distinct_fixtures captured not_captured known_home known_away both_known one_known neither_known publication_allowed')
+      ||(x.stage!=='ALL_RECHECKS'&&x.stage!=='FIRST_RECHECK'&&x.stage!=='LATEST_RECHECK')||seen.has(x.stage)
+      ||x.publication_allowed!==false||!int(x.rechecks,0,50000)
+      ||!int(x.distinct_fixtures,0,Math.min(104,x.rechecks))||!int(x.captured,0,x.rechecks)
+      ||x.not_captured!==x.rechecks-x.captured
+      ||!int(x.known_home,0,x.captured)||!int(x.known_away,0,x.captured)
+      ||!int(x.both_known,0,Math.min(x.known_home,x.known_away))
+      ||!int(x.one_known,0,x.captured)||!int(x.neither_known,0,x.captured)
+      ||x.both_known+x.one_known+x.neither_known!==x.captured
+      ||x.known_home+x.known_away!==2*x.both_known+x.one_known
+      ||(x.rechecks>0&&x.distinct_fixtures===0)
+      ||(x.stage!=='ALL_RECHECKS'&&x.rechecks!==x.distinct_fixtures))return false;
+    seen.set(x.stage,x as CalendarContextCoverage);
+  }
+  const all=seen.get('ALL_RECHECKS')!;
+  return ['FIRST_RECHECK','LATEST_RECHECK'].every(stage=>{
+    const row=seen.get(stage)!;
+    return row.distinct_fixtures===all.distinct_fixtures
+      &&row.captured<=all.captured&&row.not_captured<=all.not_captured
+      &&row.known_home<=all.known_home&&row.known_away<=all.known_away
+      &&row.both_known<=all.both_known&&row.one_known<=all.one_known
+      &&row.neither_known<=all.neither_known;
+  });
+}
 export function parseOwnerSnapshot(value:unknown):Snapshot|null {
-  if(!obj(value)||!keys(value,'version read_at window_forecasts strict_forecasts window_metrics strict_metrics schedules results'+(Object.hasOwn(value,'current_catalog')?' current_catalog':'')+(Object.hasOwn(value,'round_refreshes')?' round_refreshes':'')+(Object.hasOwn(value,'cold_start_forecasts')?' cold_start_forecasts':'')+(Object.hasOwn(value,'current_form_forecasts')?' current_form_forecasts':'')+(Object.hasOwn(value,'current_form_metrics')?' current_form_metrics':''))
+  if(!obj(value)||!keys(value,'version read_at window_forecasts strict_forecasts window_metrics strict_metrics schedules results'+(Object.hasOwn(value,'current_catalog')?' current_catalog':'')+(Object.hasOwn(value,'round_refreshes')?' round_refreshes':'')+(Object.hasOwn(value,'cold_start_forecasts')?' cold_start_forecasts':'')+(Object.hasOwn(value,'current_form_forecasts')?' current_form_forecasts':'')+(Object.hasOwn(value,'current_form_metrics')?' current_form_metrics':'')+(Object.hasOwn(value,'rpl_rest_coverage')?' rpl_rest_coverage':''))
     ||value.version!==1||!instant(value.read_at)
     ||!rows(value.window_forecasts,windowRow)||!rows(value.strict_forecasts,strictRow)
     ||!rows(value.window_metrics,windowMetric,32)||!rows(value.strict_metrics,strictMetric,32)
@@ -391,7 +426,8 @@ export function parseOwnerSnapshot(value:unknown):Snapshot|null {
     ||(Object.hasOwn(value,'round_refreshes')&&!refreshHistory(value.round_refreshes,value.read_at,value.window_forecasts))
     ||(Object.hasOwn(value,'cold_start_forecasts')&&!coldStartHistory(value.cold_start_forecasts,value.read_at,value.window_forecasts))
     ||(Object.hasOwn(value,'current_form_forecasts')&&!currentFormHistory(value.current_form_forecasts,value.read_at,value.window_forecasts))
-    ||(Object.hasOwn(value,'current_form_metrics')&&!currentFormMetrics(value.current_form_metrics))) return null;
+    ||(Object.hasOwn(value,'current_form_metrics')&&!currentFormMetrics(value.current_form_metrics))
+    ||(Object.hasOwn(value,'rpl_rest_coverage')&&!calendarContextCoverage(value.rpl_rest_coverage))) return null;
   return value as unknown as Snapshot;
 }
 
