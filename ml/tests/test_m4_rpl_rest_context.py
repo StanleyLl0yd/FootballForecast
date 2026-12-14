@@ -107,3 +107,13 @@ def test_target_result_or_stale_snapshot_refused():
         admit(corrections=(ResultEvidence(HOME, AWAY, NOW.date(), "UNRESOLVED", None, None, NOW),))
     with pytest.raises(DataError):
         admit(observed_at=NOW-timedelta(days=9), committed_at=NOW-timedelta(days=9))
+
+def test_contradicted_later_calendar_fixture_refuses_only_affected_club():
+    rows = full_calendar()
+    pending = next(f for f in rows if HOME in (f["home"], f["away"])
+                   and AWAY not in (f["home"], f["away"]) and f["round_number"] == 30)
+    correction = ResultEvidence(
+        pending["home"], pending["away"], NOW.date(), "UNRESOLVED", None, None, NOW,
+    )
+    result = admit(rows, corrections=(correction,))
+    assert result.home is None and result.away is not None
