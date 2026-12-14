@@ -97,7 +97,7 @@ select coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
   'home_win',c.home_win,'draw',c.draw,'away_win',c.away_win,
   'observed_at',c.observed_at,'committed_at',c.committed_at,
   'result_state',s.state,'result_home_goals',s.home_goals,'result_away_goals',s.away_goals,
-  'result_observed_at',s.committed_at) order by c.round_number,c.fixture_key),'[]'::jsonb)
+  'result_committed_at',s.committed_at) order by c.round_number,c.fixture_key),'[]'::jsonb)
 from ff_private.ff_m4_cold_start_forecasts c
 join ff_private.ff_m4_window_forecasts f on f.id=c.original_id and f.fixture_key=c.fixture_key
 join ff_private.ff_m4_candidate_models m on m.id=f.model_id and m.model_sha256=c.model_sha256

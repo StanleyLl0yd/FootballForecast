@@ -72,7 +72,7 @@ export type ColdStartForecast = {
   fixture_key:string; round_number:number; home_unseen:boolean; away_unseen:boolean;
   home_win:number; draw:number; away_win:number; observed_at:string; committed_at:string;
   result_state:Result['state']|null; result_home_goals:number|null; result_away_goals:number|null;
-  result_observed_at:string|null;
+  result_committed_at:string|null;
 };
 export type Snapshot = {
   version:1; read_at:string; window_forecasts:WindowForecast[]; strict_forecasts:StrictForecast[];
@@ -290,7 +290,7 @@ function coldStartHistory(value:unknown,readAt:string,forecasts:unknown):boolean
   }
   const seen=new Set<string>();
   for(const x of value){
-    if(!obj(x)||!keys(x,'fixture_key round_number home_unseen away_unseen home_win draw away_win observed_at committed_at result_state result_home_goals result_away_goals result_observed_at')
+    if(!obj(x)||!keys(x,'fixture_key round_number home_unseen away_unseen home_win draw away_win observed_at committed_at result_state result_home_goals result_away_goals result_committed_at')
       ||!fixture(x.fixture_key)||typeof x.fixture_key!=='string'||!int(x.round_number,18,30)
       ||typeof x.home_unseen!=='boolean'||typeof x.away_unseen!=='boolean'||!(x.home_unseen||x.away_unseen)
       ||!num(x.home_win,Number.MIN_VALUE,1)||!num(x.draw,Number.MIN_VALUE,1)||!num(x.away_win,Number.MIN_VALUE,1)
@@ -298,16 +298,16 @@ function coldStartHistory(value:unknown,readAt:string,forecasts:unknown):boolean
       ||Date.parse(x.observed_at)>Date.parse(x.committed_at)
       ||Date.parse(x.committed_at)-Date.parse(x.observed_at)>7200000
       ||Date.parse(x.committed_at)>Date.parse(readAt)
-      ||!nullable(x.result_state,state)||!nullable(x.result_observed_at,instant))return false;
+      ||!nullable(x.result_state,state)||!nullable(x.result_committed_at,instant))return false;
     const f=originals.get(x.fixture_key);
     if(!f||seen.has(x.fixture_key)||f.entry_kind!=='ABSTAIN'||f.abstention_reason!=='UNKNOWN_MODEL_CLUB_ID'
       ||f.round_number!==x.round_number||Date.parse(x.committed_at)<Date.parse(f.committed_at)
       ||Date.parse(x.committed_at)+900000>Date.parse(f.window_start+'T00:00:00+03:00'))return false;
     if(x.result_state==='AGREED'?!goals(x.result_home_goals)||!goals(x.result_away_goals):
       x.result_home_goals!==null||x.result_away_goals!==null)return false;
-    if(x.result_state===null?x.result_observed_at!==null:
-      x.result_observed_at===null||Date.parse(x.result_observed_at as string)<Date.parse(x.committed_at)
-        ||Date.parse(x.result_observed_at as string)>Date.parse(readAt))return false;
+    if(x.result_state===null?x.result_committed_at!==null:
+      x.result_committed_at===null||Date.parse(x.result_committed_at as string)<Date.parse(x.committed_at)
+        ||Date.parse(x.result_committed_at as string)>Date.parse(readAt))return false;
     seen.add(x.fixture_key);
   }
   return true;

@@ -225,7 +225,7 @@ function ColdStartPanel({s}:{s:Snapshot}) {
             <p>Запись: {displayTime(c.committed_at)}. Источник: {displayTime(c.observed_at)}.</p>
             {c.result_state==='AGREED'?<p>Предварительное совпадение источников: {c.result_home_goals}:{c.result_away_goals}.</p>:
               c.result_state?<p>{lifecycleLabel(c.result_state)}.</p>:<p>Согласованного результата пока нет.</p>}
-            {c.result_observed_at&&<small>Наблюдение результата: {displayTime(c.result_observed_at)}</small>}
+            {c.result_committed_at&&<small>Запись наблюдения результата: {displayTime(c.result_committed_at)}</small>}
           </article>;
         })}</div>}
     <p>Не утверждён для публикации. Превосходство над базовыми методами проверяется отдельно.</p>

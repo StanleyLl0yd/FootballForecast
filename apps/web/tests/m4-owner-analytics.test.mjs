@@ -285,7 +285,7 @@ test('cold-start read contract preserves original abstention and actual issue ti
   const cold={fixture_key:f.fixture_key,round_number:18,home_unseen:false,away_unseen:true,
     home_win:.5,draw:.3,away_win:.2,observed_at:'2026-12-14T06:59:00Z',
     committed_at:'2026-12-14T07:00:00Z',result_state:null,result_home_goals:null,
-    result_away_goals:null,result_observed_at:null};
+    result_away_goals:null,result_committed_at:null};
   const snapshot=(rows,anchor=original)=>parseOwnerSnapshot({...base,read_at:readAt,
     window_forecasts:[anchor],cold_start_forecasts:rows});
   assert.ok(snapshot([cold]));
@@ -294,9 +294,9 @@ test('cold-start read contract preserves original abstention and actual issue ti
   for(const bad of [{...cold,home_model_key:'private'},{...cold,away_unseen:false},
     {...cold,home_win:0},{...cold,home_win:.9},{...cold,round_number:19},
     {...cold,committed_at:'2026-12-14T09:00:00Z'},{...cold,result_home_goals:1},
-    {...cold,result_state:'AGREED'},{...cold,result_state:'UNRESOLVED',result_observed_at:null}])
+    {...cold,result_state:'AGREED'},{...cold,result_state:'UNRESOLVED',result_committed_at:null}])
     assert.equal(snapshot([bad]),null);
   assert.equal(snapshot([cold,cold]),null);
-  assert.ok(snapshot([{...cold,result_state:'UNRESOLVED',result_observed_at:'2026-12-14T07:30:00Z'}]));
-  assert.equal(snapshot([{...cold,result_state:'UNRESOLVED',result_observed_at:'2026-12-14T06:00:00Z'}]),null);
+  assert.ok(snapshot([{...cold,result_state:'UNRESOLVED',result_committed_at:'2026-12-14T07:30:00Z'}]));
+  assert.equal(snapshot([{...cold,result_state:'UNRESOLVED',result_committed_at:'2026-12-14T06:00:00Z'}]),null);
 });
