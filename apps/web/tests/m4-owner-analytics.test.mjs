@@ -300,3 +300,29 @@ test('cold-start read contract preserves original abstention and actual issue ti
   assert.ok(snapshot([{...cold,result_state:'UNRESOLVED',result_committed_at:'2026-12-14T07:30:00Z'}]));
   assert.equal(snapshot([{...cold,result_state:'UNRESOLVED',result_committed_at:'2026-12-14T06:00:00Z'}]),null);
 });
+
+test('form history and matched metrics are distinct from original forecasts',()=>{
+  const readAt='2026-12-14T08:00:00Z';
+  const v={fixture_key:f.fixture_key,revision:1,home_win:.6,draw:.25,away_win:.15,
+    expected_home:1.4,expected_away:.7,source_cut_at:'2026-12-14T06:59:00Z',
+    committed_at:'2026-12-14T07:00:00Z'};
+  const m={stage:'FIRST',scope:'ALL_CURRENT_FORM',potential_targets:1,captured:1,scored:0,
+    not_captured:0,pending:1,adverse:0,unresolved:0,corrected:0,baseline_ll:null,challenger_ll:null,
+    paired_ll_gain:null,paired_gain_approx_95pct_halfwidth:null,baseline_brier:null,challenger_brier:null,
+    baseline_rps:null,challenger_rps:null,publication_allowed:false,played_final_attested:false};
+  const snapshot=(history,metrics=[m,{...m,stage:'LATEST'}])=>parseOwnerSnapshot({
+    ...base,read_at:readAt,window_forecasts:[f],current_form_forecasts:history,current_form_metrics:metrics});
+  assert.ok(snapshot([v]));
+  assert.ok(snapshot([v],[]));
+  for(const bad of [{...v,input_sha256:'private'},{...v,home_win:.9},{...v,revision:2},
+    {...v,source_cut_at:'2026-12-14T07:01:00Z'},{...v,committed_at:'2026-12-14T09:00:00Z'}])
+    assert.equal(snapshot([bad]),null);
+  assert.equal(snapshot([v,v]),null);
+  assert.equal(snapshot([v],[m,m]),null);
+  assert.equal(snapshot([v],[{...m,challenger_ll:1},{...m,stage:'LATEST'}]),null);
+  assert.equal(snapshot([v],[{...m,scored:1},{...m,stage:'LATEST'}]),null);
+  const scored={...m,scored:1,pending:0,baseline_ll:1.1,challenger_ll:1,paired_ll_gain:.1,
+    baseline_brier:.38,challenger_brier:.245,baseline_rps:.29,challenger_rps:.1825};
+  assert.ok(snapshot([v],[scored,{...scored,stage:'LATEST'}]));
+  assert.equal(snapshot([v],[{...scored,paired_ll_gain:.3},{...scored,stage:'LATEST'}]),null);
+});

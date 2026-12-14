@@ -80,7 +80,23 @@ begin
     'round_refreshes',ff_private.ff_owner_round_refreshes(p_round,p_team),
     'cold_start_forecasts',ff_private.ff_owner_cold_start_forecasts(p_round,p_team));
 end;
-$rpc_round_history$)
+$rpc_round_history$
+         AND a.prosrc IS DISTINCT FROM $rpc_current_form$
+declare snapshot jsonb;
+begin
+  if not exists(select 1 from ff_private.ff_owner_analytics_identity where allowed) then
+    raise exception 'Owner analytics access denied' using errcode='42501';
+  end if;
+  snapshot:=ff_private.ff_owner_analytics_snapshot(p_round,p_team);
+  if snapshot is null then return null; end if;
+  return snapshot || pg_catalog.jsonb_build_object(
+    'current_catalog',ff_private.ff_owner_current_catalog(),
+    'round_refreshes',ff_private.ff_owner_round_refreshes(p_round,p_team),
+    'cold_start_forecasts',ff_private.ff_owner_cold_start_forecasts(p_round,p_team),
+    'current_form_forecasts',ff_private.ff_owner_current_form_forecasts(p_round,p_team),
+    'current_form_metrics',ff_private.ff_owner_current_form_metrics(p_round,p_team));
+end;
+$rpc_current_form$)
      ELSE
        a.return_oid IS DISTINCT FROM 'pg_catalog.trigger'::regtype::oid
        OR a.prosecdef IS DISTINCT FROM false
