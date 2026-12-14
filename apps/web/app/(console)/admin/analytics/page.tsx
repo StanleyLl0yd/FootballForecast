@@ -1,6 +1,7 @@
 import 'server-only';
 import {PageHeading} from '@/components/empty-state';
 import {readOwnerAnalytics} from '@/lib/owner-analytics';
+import {CurrentFormAccuracy} from '@/components/current-form-accuracy';
 import {
   CLUBS,catalogEntries,catalogFactLabel,catalogForecastStatus,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseCatalogRound,parseOwnerScope,percent,reasonLabel,roundRefreshLabel,
   summarizeCatalogTeam,summarizeTeamForecasts,type CatalogForecastStatus,type CurrentCatalog,type Scope,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
@@ -231,6 +232,32 @@ function ColdStartPanel({s}:{s:Snapshot}) {
     <p>Не утверждён для публикации. Превосходство над базовыми методами проверяется отдельно.</p>
   </section>;
 }
+function CurrentFormPanel({s}:{s:Snapshot}){
+  const originals=new Map(s.window_forecasts.filter(f=>f.revision===1).map(f=>[f.fixture_key,f]));
+  const rows=s.current_form_forecasts;
+  return <section className="panel informative">
+    <h2>Прогнозы с учётом текущей формы</h2>
+    <p>Динамический эксперимент использует согласованные результаты текущего сезона.
+      Первоначальные прогнозы не перезаписываются. Показываются только сохранённые версии.</p>
+    {rows===undefined?<p>История ещё недоступна через этот интерфейс.</p>:rows.length===0?
+      <p>Нет сохранённых динамических прогнозов в выбранной группе.</p>:<>
+      {rows.length>1000&&<p role="status">Показаны 1000 последних версий. Уточните тур или команду.</p>}
+      <div className="owner-table-scroll"><table className="owner-table">
+        <thead><tr><th scope="col">Матч и версия</th><th scope="col">Первоначальный прогноз</th>
+          <th scope="col">С учётом формы</th><th scope="col">Время записи</th></tr></thead>
+        <tbody>{rows.slice(0,1000).map(v=>{
+          const f=originals.get(v.fixture_key);
+          return <tr key={v.fixture_key+':'+v.revision}>
+            <th scope="row"><a href={'#window-'+v.fixture_key}>{f?fixtureLabel(f):v.fixture_key}</a>
+              <small>Динамическая версия {v.revision}</small></th>
+            <td>П1 {percent(f?.home_win??null)} · Н {percent(f?.draw??null)} · П2 {percent(f?.away_win??null)}</td>
+            <td><strong>П1 {percent(v.home_win)} · Н {percent(v.draw)} · П2 {percent(v.away_win)}</strong>
+              <small>Ожидаемые голы: {decimal(v.expected_home,2)} : {decimal(v.expected_away,2)}</small></td>
+            <td>{displayTime(v.committed_at)}<small>Срез входных данных: {displayTime(v.source_cut_at)}</small></td>
+          </tr>;
+        })}</tbody></table></div></>}
+  </section>;
+}
 function RevisionHistory({s}:{s:Snapshot}) {
   const labels=new Map(s.window_forecasts.map(f=>[f.fixture_key,fixtureLabel(f)]));
   return <section className="panel informative">
@@ -314,6 +341,8 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
             key={'window:'+f.fixture_key+':'+f.revision} f={f}/>)}</div>}
       </section>
       <ColdStartPanel s={s}/>
+      <CurrentFormPanel s={s}/>
+      <CurrentFormAccuracy rows={s.current_form_metrics}/>
       <MetricTable rows={s.window_metrics} title="Оценка прогнозов по календарным окнам"/>
       {s.window_metrics.length>0&&<section className="panel informative"><h3>Исключения и ожидание</h3>
         {s.window_metrics.filter(m=>m.scope==='ALL_WINDOW_FIXTURES').map(m=>

@@ -5,6 +5,7 @@ import {ownerAccess} from '@/lib/auth';
 import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {decimal,displayTime,percent,type Metrics} from '@/lib/owner-analytics-contract';
 import {selectModelAccuracy} from '@/lib/model-accuracy';
+import {CurrentFormAccuracy} from '@/components/current-form-accuracy';
 
 export const dynamic='force-dynamic';
 export const revalidate=0;
@@ -73,7 +74,7 @@ export default async function Page(){
       </section>
       <section className="panel informative">
         <h2>Что ещё не влияет на прогноз</h2>
-        <p>Текущая форма, травмы, составы, тренеры, трансферы, отдых и погода
+        <p>Основная модель остаётся фиксированной. Травмы, составы, тренеры, трансферы, отдых и погода
           будут включаться после проверки доступности и измерения полезности.
           Динамические обновления T−60 и T−1 ещё не работают.</p>
       </section>
@@ -83,6 +84,7 @@ export default async function Page(){
       <div className="owner-table-scroll"><table className="owner-table">
         <thead><tr><th scope="col">Подход</th><th scope="col">Состояние</th></tr></thead>
         <tbody>
+          <tr><th scope="row">Poisson с текущей формой</th><td>Отдельный динамический эксперимент развёрнут; качество проверяется на будущих матчах.</td></tr>
           <tr><th scope="row">Cold-start</th><td>Отдельная перспективная проверка развёрнута; не заменяет основную модель.</td></tr>
           {['Poisson с временным затуханием','Dixon–Coles','Venue-pooled Poisson','Elo–Davidson'].map(name=>
             <tr key={name}><th scope="row">{name}</th><td>Историческое сравнение проведено; победитель не установлен.</td></tr>)}
@@ -104,6 +106,7 @@ export default async function Page(){
       <AccuracyPanel title="Прогнозы по календарным окнам" metrics={accuracy.window}/>
       <AccuracyPanel title="Отдельная контрольная выборка R15" metrics={accuracy.strict}/>
     </div>}
+    {snapshot&&<CurrentFormAccuracy rows={snapshot.current_form_metrics}/>}
     <section className="panel informative">
       <h2>Подробнее</h2>
       <p><Link className="sources-method" href="/admin/research">Администрирование · исследования и доказательства ↗</Link></p>

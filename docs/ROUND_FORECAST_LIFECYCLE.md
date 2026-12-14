@@ -58,10 +58,18 @@ narrow owner-only projection of real baseline checks, with actual source and
 check timestamps, distinct unchanged/changed decision labels and bounded
 history. Deploy the backward-compatible parser before atomically applying the
 reviewed owner provisioning extension. No new public routine or direct client
-grant. D2–D5 not operational.
+grant. D2 released and 0028 activated on 2026-12-14; no real form version yet.
+D3–D5 not operational.
 
 The U4 owner projection also returns the separate actual cold-start forecast
 probabilities, neutral-club indicators, source and issue times, and latest
 preliminary result observation. Original abstentions and base metrics remain
 unchanged. No private model keys or provider IDs, no new public routine, and
 no claim of paired accuracy from an observed result alone.
+
+U4b adds separately stored dynamic revisions and paired FIRST/LATEST scores
+through a second restricted owner RPC extension after U4a. The evaluation
+uses the same fixed scoring query with explicit permitted columns and a
+scope filter; it is not computed from truncated display history. The input
+cut is not the source observation timestamp. No invented scores or public
+private metrics. Activate only after a compatible tested frontend release.
