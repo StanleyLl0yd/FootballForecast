@@ -63,7 +63,8 @@ before accessing any new private outcome evidence. The read-only study
 development snapshots and administrative exclusions. Match-day differences use
 Europe/Moscow calendar dates, not physiological recovery. No cross-season gap;
 an earlier excluded result for a club leaves its gap unknown. A duplicate
-local-day club appearance or invalid season topology refuses the report.
+local-day club appearance, overlapping actual season times or invalid season
+topology refuses the report.
 
 For each season from 2019/20, calculate frozen prior-season venue Poisson rates
 using the existing M3 shrinkage. Fit a shared own-team scoring-rate multiplier

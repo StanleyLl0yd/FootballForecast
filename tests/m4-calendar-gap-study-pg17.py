@@ -19,7 +19,7 @@ EXCLUSIONS = {
 
 def synthetic_rows():
     for order, season in enumerate(SEASONS):
-        start = date(2018 + order, 7, 1)
+        start = date(2018 + order, 8 if season == "2020/21" else 7, 1)
         # 26 earlier regular rounds plus the pinned administrative fixtures.
         exclusions = EXCLUSIONS.get(season, [])
         days = [(start + timedelta(days=2 * i), None)
@@ -85,6 +85,12 @@ def main():
             assert before["factor"] == after["factor"]
             assert before["scored_n"] == after["scored_n"]
             assert before["baseline_ll"] != after["baseline_ll"]
+            # Calendar overlap cannot disguise future training observations.
+            cur.execute("""update synthetic_gap set kickoff_at=kickoff_at-interval '31 days'
+                           where source_match_id='synthetic_2_0_0'""")
+            assert read_report(cur) == []
+            cur.execute("""update synthetic_gap set kickoff_at=kickoff_at+interval '31 days'
+                           where source_match_id='synthetic_2_0_0'""")
             # Duplicate local-day appearances refuse the entire report.
             cur.execute("""update synthetic_gap set kickoff_at=kickoff_at-interval '2 days'
                            where source_match_id='synthetic_0_1_0'""")

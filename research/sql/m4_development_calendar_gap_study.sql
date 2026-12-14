@@ -38,7 +38,8 @@ WITH seasons(season,season_order) AS (
  FROM appearances
  WINDOW history AS (PARTITION BY season,club ORDER BY day,source_match_id)
 ), season_check AS (
- SELECT season,count(*) n,count(DISTINCT home_team_id) h,
+ SELECT season,min(kickoff_at) first_kickoff,max(kickoff_at) last_kickoff,
+ count(*) n,count(DISTINCT home_team_id) h,
  count(DISTINCT away_team_id) a,
  count(DISTINCT (home_team_id,away_team_id)) pairs,
  count(DISTINCT source_match_id) ids,
@@ -52,6 +53,8 @@ WITH seasons(season,season_order) AS (
  SELECT count(*)=7 AND min(n)=240 AND max(n)=240
  AND min(h)=16 AND max(h)=16 AND min(a)=16 AND max(a)=16
  AND min(pairs)=240 AND max(pairs)=240 AND min(ids)=240 AND max(ids)=240 AND sum(invalid)=0
+ AND NOT EXISTS (SELECT 1 FROM season_check earlier JOIN season_check later
+   ON earlier.season<later.season WHERE earlier.last_kickoff>=later.first_kickoff)
  AND NOT EXISTS (SELECT 1 FROM appearances GROUP BY season,club,day HAVING count(*)>1)
  AND NOT EXISTS (SELECT 1 FROM appearances GROUP BY season,club HAVING count(*)<>30)
  AND NOT EXISTS (SELECT 1 FROM raw GROUP BY season,home_team_id HAVING count(*)<>15)
