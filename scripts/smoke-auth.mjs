@@ -113,7 +113,7 @@ async function testServer(name, overrides) {
     assert.equal(health.headers.get('x-frame-options'), 'DENY');
     assert.equal(health.headers.get('x-content-type-options'), 'nosniff');
 
-    for (const path of ['/dashboard','/matches','/models','/analytics','/data','/archive','/connectivity']) {
+    for (const path of ['/dashboard','/matches','/models','/data','/archive','/connectivity']) {
       const r = await get(path);
       assert.equal(r.status, 200, `${name}: ${path} must be public`);
       if(path==='/connectivity'){
@@ -124,6 +124,16 @@ async function testServer(name, overrides) {
           'initial SSR state must not falsely claim client scripts are ready');
       }
     }
+    const analytics=await get('/analytics');
+    assert.equal(analytics.status,307,`${name}: legacy accuracy route redirects`);
+    const accuracyUrl=new URL(analytics.headers.get('location'),origin);
+    assert.equal(accuracyUrl.href,origin+'/models#accuracy');
+    const accuracy=await get(accuracyUrl.pathname);
+    assert.equal(accuracy.status,200,`${name}: accuracy destination remains public`);
+    const accuracyHtml=await accuracy.text();
+    assert.match(accuracyHtml,/Модели и точность/);
+    assert.match(accuracyHtml,/id="accuracy"/);
+    assert.doesNotMatch(accuracyHtml,/Прогнозы по календарным окнам|Отдельная контрольная выборка R15/);
     const offlineCarrier=await get('/m0-carrier-check.html');
     assert.equal(offlineCarrier.status,200,`${name}: offline static carrier checker`);
     assert.match(await offlineCarrier.text(),/id="run" type="button"/);

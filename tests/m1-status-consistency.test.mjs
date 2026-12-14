@@ -47,8 +47,13 @@ test('auth and model screens accurately describe current M4 and publication rest
   assert.match(dataCenter,/M2 принят 09\.11\.2026/);
   assert.match(setup,/FOOTBALLFORECAST \/ M4 · ЗАКРЫТОЕ ПРОГНОЗИРОВАНИЕ/);
   assert.match(models,/Обучающая выборка/);
-  assert.match(models,/private escrow Poisson, TRAIN_ONLY_UNAPPROVED/);
-  assert.match(models,/Один защищённый ретроспективный тест 2025\/26 выполнен/);
+  assert.match(models,/Poisson · действующая приватная модель/);
+  assert.match(models,/Публичная публикация запрещена/);
+  assert.match(models,/Повторное использование контрольного сезона 2025\/26 запрещено/);
+  const research=read('../apps/web/app/(console)/admin/research/page.tsx');
+  assert.match(research,/await requireOwner\(\)/);
+  assert.match(research,/TRAIN_ONLY_UNAPPROVED/);
+  assert.match(research,/2025\/26/);
   const viewer=read('../apps/web/components/research-lock-viewer.tsx');
   assert.match(viewer,/Файл обрабатывается исключительно в браузере/);
   assert.doesNotMatch(viewer,/fetch\(|supabase\.from\(|createClient\(/);
