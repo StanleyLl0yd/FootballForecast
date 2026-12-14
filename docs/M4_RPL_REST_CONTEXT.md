@@ -54,3 +54,33 @@ same-horizon D2/frozen baseline on the same eligible independently agreed
 outcomes, using LL/Brier/RPS, coverage and paired uncertainty; no consumed
 holdout, R15 read or retrospective promotion. No predictive coefficient or
 accuracy claim is part of 0029.
+
+## D3b: fixed exploratory historical calendar-gap study
+
+Pre-registered [#304 comment 7698702385](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7698702385)
+before accessing any new private outcome evidence. The read-only study
+`research/sql/m4_development_calendar_gap_study.sql` reuses the seven fixed
+development snapshots and administrative exclusions. Match-day differences use
+Europe/Moscow calendar dates, not physiological recovery. No cross-season gap;
+an earlier excluded result for a club leaves its gap unknown. A duplicate
+local-day club appearance or invalid season topology refuses the report.
+
+For each season from 2019/20, calculate frozen prior-season venue Poisson rates
+using the existing M3 shrinkage. Fit a shared own-team scoring-rate multiplier
+for a 1–3-day gap from earlier seasons' eligible short-gap goals and expected
+goals: (20 + goals)/(20 + expected goals). Both clubs must be known to the
+prior-season baseline and both gaps known. All other rates are unchanged;
+the existing 0.05–6 clamp applies. Evaluate 2020/21–2024/25 using coefficients
+fit only to earlier residual seasons. Separate all known-gap and short-exposed
+paired cohorts, count all eligible targets, show matched LL/Brier/RPS and
+approximate paired LL intervals. Neither validation labels nor later seasons
+fit that season's coefficient. No hyperparameter search, no 2025/26 or
+2026/27 labels, no claim of independent or strict as-of testing on previously
+used development seasons. No new model bytes, source query, forecast write or
+publication. Actual execution is a separately reviewed read-only owner study;
+numeric metrics and coefficients remain private. Synthetic PG17 evaluates the
+exact feature/fit/scoring query and checks chronology and duplicate-day refusal.
+
+If supported, a later frozen coefficient requires a new prospective cutoff
+and paired evaluation against same-horizon D2/frozen forecasts. This study
+does not select, approve or activate a coefficient.

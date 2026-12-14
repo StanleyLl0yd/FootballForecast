@@ -16,6 +16,9 @@ claim. D4 #448 released as a separate pure admission candidate; no actual
 scheduler or writer. U4c #449 merged; release/owner RPC activation tracked in
 checkpoint. U4d connects actual rechecks and stored form versions to each
 original match card without changing the existing private read contract.
+D5 #451 merged for paired first/latest dynamic versions; production activation
+tracked in checkpoint. D3b fixed exploratory short-calendar-gap study is
+separate from the frozen baseline; no coefficient approved or activated.
 
 - [x] #438 links factual calendar to original forecast/abstention. #439/#440
   released; separate cold-start study 0026 active. Actual scheduled capture,
