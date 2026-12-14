@@ -25,7 +25,8 @@ if(snapshot.window_forecasts.some(f=>f.revision===1)&&snapshot.round_refreshes.l
 if(!Array.isArray(snapshot.cold_start_forecasts))throw new Error('Cold-start projection missing');
 if(snapshot.window_forecasts.some(f=>f.entry_kind==='ABSTAIN')&&snapshot.cold_start_forecasts.length!==1)
   throw new Error('Synthetic separate cold-start forecast missing');
-if(!Array.isArray(snapshot.current_form_forecasts)||!Array.isArray(snapshot.current_form_metrics))
+if(!Array.isArray(snapshot.current_form_forecasts)||!Array.isArray(snapshot.current_form_metrics)
+  ||(snapshot.current_form_metrics.length>0&&!snapshot.current_form_metrics.some(m=>m.stage==='LATEST_VS_FIRST')))
   throw new Error('Current form projections missing');
 if(snapshot.window_forecasts.some(f=>f.entry_kind==='FORECAST')&&today>='2026-07-01'
   &&snapshot.current_form_forecasts.length!==1)throw new Error('Synthetic form revision missing');

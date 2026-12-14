@@ -77,3 +77,19 @@ The input digest covers the exact admitted scores and verified ID mapping;
 source facts remain in immutable catalog/result ledgers. Python and disposable
 PG17 regression tests are wired to CI; no live activation or test result
 is implied by the proposed implementation.
+
+## D5 same-fixture first-versus-latest comparison
+
+Keep the existing FIRST and LATEST comparisons against the original unchanged.
+LATEST_VS_FIRST selects the same initial and last stored versions by revision,
+before inspecting the latest shared preliminary result. It requires two distinct
+revisions and chronological eligibility on both; a single stored version is not
+a pair. The denominator is all original baseline forecast targets; captured means
+a pair of distinct versions. Pending, adverse, unresolved and corrected counts
+remain explicit. Log Loss, Brier and RPS use the identical scored pairs, with
+first form as comparator and latest form as challenger. The paired LL interval
+is approximate and not dependence-adjusted. Do not select or tune by outcome.
+No new model, data source, result write, consumed holdout or strict R15 read.
+After compatible frontend deployment, separately apply the reviewed private
+helper replacement with exact prior body and unchanged roles/grants/public RPC.
+No real paired performance claim until genuine results arrive.
