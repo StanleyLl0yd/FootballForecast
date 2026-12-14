@@ -39,7 +39,8 @@ def forecast(candidate, current, **kwargs):
 
 
 def test_empty_form_exact_frozen_comparator(candidate):
-    assert forecast(candidate, form()) == private_candidate_distribution(candidate, "club_0", "club_1")
+    baseline = private_candidate_distribution(candidate, "club_0", "club_1")
+    assert forecast(candidate, form()) == baseline
 
 
 def test_current_venue_form_moves_expected_goals(candidate):
