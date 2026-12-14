@@ -1,6 +1,7 @@
 """D4 candidate: actual-time near-kickoff input admission, no forecast writer.
 
-Policy fixed in #304 comment 7692662464. The protected caller must verify
+Policy fixed in #304 comments 7692662464 and 7692789856.
+The protected caller must verify
 immutable exact-schedule lineage, actual observation/issue clocks and known
 play status. A normalized claim is not proof of provider serving freshness.
 """
@@ -187,14 +188,14 @@ def _status_valid(claim, issuer, status, anchor, now, max_age):
             and _matches(_SHA, claim.response_sha256))
 
 
-def _lineup_valid(claim, club, anchor, now):
+def _lineup_valid(claim, club, anchor, now, earliest_observation):
     return (isinstance(claim, StartingXI) and claim.issuer in (
                 "official_club", "matchtv_official_attributed")
             and claim.fixture_key == anchor.fixture_key and claim.club == club
             and _is_utc(claim.kickoff_at) and claim.kickoff_at == anchor.kickoff_at
             and _is_utc(claim.observed_at)
-            and max(anchor.confirmed_at, anchor.kickoff_at-timedelta(minutes=90))
-            <= claim.observed_at <= now and _matches(_SHA, claim.response_sha256)
+            and earliest_observation <= claim.observed_at <= now
+            and _matches(_SHA, claim.response_sha256)
             and type(claim.player_ids) is tuple and len(claim.player_ids) == 11
             and all(_matches(_ID, key) for key in claim.player_ids)
             and len(set(claim.player_ids)) == 11)
@@ -218,15 +219,18 @@ def admit_near_kickoff(
             or openfoot.response_sha256 == matchtv.response_sha256):
         raise DataError("M4_NEAR_KICKOFF_STATUS_EVIDENCE")
     if lineups is None:
-        if slot == "T60":
-            raise DataError("M4_NEAR_KICKOFF_LINEUP_REQUIRED")
-    elif (type(lineups) is not tuple or len(lineups) != 2
-          or not _lineup_valid(lineups[0], anchor.home, anchor, checked_at)
-          or not _lineup_valid(lineups[1], anchor.away, anchor, checked_at)
-          or set(lineups[0].player_ids) & set(lineups[1].player_ids)):
+        raise DataError("M4_NEAR_KICKOFF_LINEUP_REQUIRED")
+    earliest = max(anchor.confirmed_at, anchor.kickoff_at-timedelta(minutes=90))
+    if slot == "T1":
+        # Reconfirm both official XIs at the final slot, including late changes.
+        earliest = max(earliest, checked_at-timedelta(seconds=age))
+    if (type(lineups) is not tuple or len(lineups) != 2
+            or not _lineup_valid(lineups[0], anchor.home, anchor, checked_at, earliest)
+            or not _lineup_valid(lineups[1], anchor.away, anchor, checked_at, earliest)
+            or set(lineups[0].player_ids) & set(lineups[1].player_ids)):
         raise DataError("M4_NEAR_KICKOFF_LINEUP_EVIDENCE")
     target = anchor.kickoff_at-timedelta(minutes=60 if slot == "T60" else 1)
     return SlotAdmission(
         slot, target, checked_at, (anchor.kickoff_at-checked_at).total_seconds(),
-        lineups is not None,
+        True,
     )

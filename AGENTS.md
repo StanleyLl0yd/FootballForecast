@@ -37,8 +37,11 @@ comment 7678039485. Keep the full factual calendar; focus routine forecast
 refreshes on the nearest relevant round, not every remaining season match.
 Weekly during the winter pause, daily in the active season between rounds,
 plus per-match penultimate update around T-60 when official starting lineups
-are available and final target T-1 minute before kickoff. Both targets must
-be verified in actual operation; late/missing observations are not forecasts.
+are available and final target T-1 minute before kickoff. Both slots require
+confirmed official starting XIs for both teams (owner correction 2026-12-14,
+#304 comment 7692789856); reconfirm both at T-1, including late changes.
+Missing, stale or conflicting lineups mean a missed slot, never a new forecast.
+Both targets must be verified in actual operation; late observations are not forecasts.
 Replan on corroborated schedule changes; stop before kickoff or known play.
 Keep initial, strict and cold-start histories unchanged; use a distinct
 immutable dynamic lineage, measured model/feature improvements and a separate

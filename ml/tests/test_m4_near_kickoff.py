@@ -57,12 +57,12 @@ def status_claims(now):
     }
 
 
-def xis():
+def xis(observed_at=KICKOFF-timedelta(minutes=70)):
     return tuple(
         StartingXI(
             "official_club", ANCHOR.fixture_key, KICKOFF, club,
             tuple(f"{club}_player_{i}" for i in range(11)),
-            KICKOFF-timedelta(minutes=70), digest*64,
+            observed_at, digest*64,
         )
         for club, digest in (("zenit", "c"), ("akron", "d"))
     )
@@ -71,7 +71,7 @@ def xis():
 def admit(slot="T60", now=T60, **overrides):
     args = {
         "checked_at": now, "known_play_or_result": False, **status_claims(now),
-        "lineups": xis(),
+        "lineups": xis(now-timedelta(seconds=2)) if slot == "T1" else xis(),
     }
     return admit_near_kickoff(ANCHOR, slot, **(args | overrides))
 
@@ -86,14 +86,14 @@ def test_actual_slot_boundaries(slot, lead, expected):
     assert slot_state(ANCHOR, slot, KICKOFF-timedelta(seconds=lead)) == expected
 
 
-def test_both_slots_keep_actual_time_and_unknown_lineups():
+def test_both_slots_keep_actual_time_and_confirmed_lineups():
     initial = admit()
     assert initial.checked_at == initial.target_at == T60
     assert initial.lead_seconds == 3600 and initial.lineups_observed
-    later = admit("T1", T1+timedelta(seconds=7), lineups=None)
+    later = admit("T1", T1+timedelta(seconds=7))
     assert later.target_at == T1
     assert later.checked_at == T1+timedelta(seconds=7)
-    assert later.lead_seconds == 53 and not later.lineups_observed
+    assert later.lead_seconds == 53 and later.lineups_observed
 
 
 def test_no_reopening_late_schedule_or_known_play():
@@ -153,11 +153,13 @@ def test_two_fresh_independent_status_claims_required():
                               observed_at=T60-timedelta(seconds=121)))
 
 
-def test_official_lineups_are_independent_required_inputs_at_t60():
-    home, away = xis()
-    with pytest.raises(DataError):
-        admit(lineups=None)
+@pytest.mark.parametrize(("slot", "now"), [("T60", T60), ("T1", T1)])
+def test_official_lineups_are_required_at_both_slots(slot, now):
+    home, away = xis(now-timedelta(seconds=2))
+    with pytest.raises(DataError, match="M4_NEAR_KICKOFF_LINEUP_REQUIRED"):
+        admit(slot, now, lineups=None)
     for bad in (
+        (home,), (),
         (replace(home, issuer="prediction"), away),
         (replace(home, player_ids=home.player_ids[:10]), away),
         (replace(home, player_ids=(home.player_ids[0],)*11), away),
@@ -165,7 +167,22 @@ def test_official_lineups_are_independent_required_inputs_at_t60():
         (replace(home, observed_at=KICKOFF-timedelta(minutes=91)), away),
         (away, home),
     ):
-        with pytest.raises(DataError):
-            admit(lineups=bad)
-    with pytest.raises(DataError):
-        admit("T1", T1, lineups=(home, replace(away, club="zenit")))
+        with pytest.raises(DataError, match="M4_NEAR_KICKOFF_LINEUP_EVIDENCE"):
+            admit(slot, now, lineups=bad)
+    with pytest.raises(DataError, match="M4_NEAR_KICKOFF_LINEUP_EVIDENCE"):
+        admit(slot, now, lineups=(home, replace(away, club="zenit")))
+
+
+def test_t1_requires_fresh_reconfirmation_of_both_official_xis():
+    home, away = xis(T1-timedelta(seconds=10))
+    assert admit("T1", T1, lineups=(home, away)).lineups_observed
+    for bad in (
+        xis(),
+        (replace(home, observed_at=T1-timedelta(seconds=11)), away),
+        (home, replace(away, observed_at=T1-timedelta(seconds=11))),
+        (home, replace(away, observed_at=T1+timedelta(seconds=1))),
+    ):
+        with pytest.raises(DataError, match="M4_NEAR_KICKOFF_LINEUP_EVIDENCE"):
+            admit("T1", T1, lineups=bad)
+    changed = replace(home, player_ids=(*home.player_ids[:10], "zenit_late_replacement"))
+    assert admit("T1", T1, lineups=(changed, away)).lineups_observed

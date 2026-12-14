@@ -2,6 +2,9 @@
 
 Fixed before any new real near-kickoff observations in
 [checkpoint #304 comment 7692662464](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7692662464).
+The owner's mandatory-lineup correction
+[comment 7692789856](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7692789856)
+supersedes the previous T1 unknown-lineup exception.
 No scheduler, source requests, forecast writer, public data, new credentials,
 cost or model coefficient. The existing D1/D2/D3 conservative cutoffs are
 unchanged.
@@ -34,10 +37,14 @@ different digests do not prove upstream data serving freshness or actual
 play status. A real adapter needs actual bounded pre-kickoff observation
 and documented source/status semantics before any activation.
 
-T60 requires two attributed official 11-player starting XIs with stable
-verified player IDs; no lineup inferred from predicted teams. T1 may retain
-explicitly unknown lineups. An observed earlier lineup is not proof of no
-subsequent change. No automated extraction from the official RPL website.
+Both T60 and T1 require two attributed official 11-player starting XIs with
+stable verified player IDs. T1 must reconfirm both within the same 10-second
+observation-age bound as final status, including any late changes. Earlier
+observations alone cannot prove that the lineups remain unchanged. No predicted,
+missing, partial, contradictory or stale lineup permits a forecast. On missing
+confirmation, mark the slot missed and retain the last valid immutable forecast.
+Fresh retrieval is not proof of upstream publication freshness.
+No automated extraction from the official RPL website.
 No MatchTV pregame or lineup adapter is implemented by this candidate.
 
 Next: observe genuine eligible sources during a real match window, implement

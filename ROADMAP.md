@@ -22,8 +22,11 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 - [ ] D3: bounded zero-cost current team availability, official lineups, coaches,
   transfers, rest and verified venue/weather observations; prove incremental
   feature value before use. Unknown means unknown, not zero or healthy.
-- [ ] D4: per-match official-lineup refresh around T-60 and final T-1 target,
-  actual fresh status/kickoff corroboration and server-side pre-kickoff gate.
+- [ ] D4: per-match official-lineup refresh around T-60 and final T-1 target.
+  Confirm both official starting XIs at both slots; reconfirm at T-1 including
+  late changes (owner correction 2026-12-14, #304 comment 7692789856).
+  Missing/stale/conflicting lineups prohibit a new forecast. Require actual
+  fresh status/kickoff corroboration and server-side pre-kickoff gate.
   Validate no-cost scheduler and eligible sources; no precision guarantee from
   GitHub cron. Missing/late slot is explicitly missed, not backfilled. Replan on
   schedule changes, never reopen after possible play.

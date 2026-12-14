@@ -11,8 +11,11 @@ records. Product-first, zero cost, owner-only.
 - Winter pause: weekly, not daily. Active season between rounds: daily.
 - Each fixture has its own corroborated schedule. A TBA or nominal hour is
   not a kickoff. The penultimate target is approximately T-60 when official
-  starting lineups are available; the final target is T-1 minute. Actual
-  issue time, source availability and status govern the label, not a planned
+  starting lineups are available; the final target is T-1 minute. Both slots
+  require both officially confirmed starting XIs; T-1 requires fresh
+  reconfirmation including late changes (owner correction 2026-12-14,
+  #304 comment 7692789856). Actual issue time, source availability and status
+  govern the label, not a planned
   timer. No claim that a scheduler or source can guarantee minute precision.
 - On changed date/time, replan using corroboration, preserve earlier versions.
   Never reopen after possible play or known result. If a target is missed or
@@ -47,8 +50,10 @@ cron is not precise enough to guarantee T-60/T-1. No weakening the existing
 15-minute initial ledger guard. Near-kickoff writes need a separate stricter
 actual-time/status/source guard and measured dispatch latency; fail closed if
 not feasible for zero cost. T-60 should be tied to the publication of an
-official lineup, not guessed availability. T-1 is a target, never a backdated
-timestamp. D5 evaluates the same matched fixtures by actual issue horizon,
+official lineup, not guessed availability. T-1 requires both official starting
+XIs freshly reconfirmed; missing/stale/conflicting lineups mark a missed slot,
+retaining the last valid forecast. T-1 is a target, never a backdated timestamp.
+D5 evaluates the same matched fixtures by actual issue horizon,
 reports coverage, abstentions, missed slots and proper scores with uncertainty,
 and exposes the separate lineage in the authorized owner console.
 
