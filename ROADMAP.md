@@ -11,9 +11,11 @@ Implementation status 2026-12-14: D1/D2 and U1–U4b released, including
 0027/0028 and both guarded owner RPC history extensions. Genuine scheduled
 D2 capture and prospective accuracy, and actual owner OAuth browser
 acceptance, remain open. See [checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
-D3a calendar-separation observation capture passed exact-head checks and
-merged as #447; see checkpoint for production activation. No model coefficient.
-D4 #448 is a separate admission candidate; no actual scheduler or writer.
+D3a #447 released and 0029 activated; no model coefficient or real coverage
+claim. D4 #448 released as a separate pure admission candidate; no actual
+scheduler or writer. U4c #449 merged; release/owner RPC activation tracked in
+checkpoint. U4d connects actual rechecks and stored form versions to each
+original match card without changing the existing private read contract.
 
 - [x] #438 links factual calendar to original forecast/abstention. #439/#440
   released; separate cold-start study 0026 active. Actual scheduled capture,

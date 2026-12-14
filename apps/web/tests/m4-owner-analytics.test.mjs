@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {catalogEntries,catalogFactLabel,catalogForecastStatus,isUpcomingWindow,parseCatalogRound,parseOwnerScope,parseOwnerSnapshot,summarizeCatalogTeam,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
+import {catalogEntries,catalogFactLabel,catalogForecastStatus,isUpcomingWindow,matchUpdateEvidence,parseCatalogRound,parseOwnerScope,parseOwnerSnapshot,summarizeCatalogTeam,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
 
 const NOW='2026-12-09T11:00:00+00:00';
 const base={
@@ -350,4 +350,38 @@ test('calendar context coverage distinguishes missing observations and unknown t
   assert.equal(snapshot([row,first,first]),null);
   assert.equal(snapshot([row,{...first,captured:2,not_captured:0,
     neither_known:2},latest]),null);
+});
+
+test('match card evidence keeps actual checks and dynamic versions separate',()=>{
+  const readAt='2026-12-14T08:00:00Z';
+  const check={fixture_key:f.fixture_key,round_number:18,check_day:'2026-12-14',
+    checked_at:'2026-12-14T07:00:00Z',observed_at:'2026-12-14T06:59:00Z',
+    status:'INPUT_OR_OUTPUT_CHANGED',corroborated_schedule:false};
+  const earlier={...check,check_day:'2026-12-13',checked_at:'2026-12-13T07:00:00Z',
+    observed_at:'2026-12-13T06:59:00Z',status:'UNCHANGED_FORECAST'};
+  const v={fixture_key:f.fixture_key,revision:1,home_win:.6,draw:.25,away_win:.15,
+    expected_home:1.4,expected_away:.7,source_cut_at:'2026-12-13T06:59:00Z',
+    committed_at:'2026-12-13T07:00:00Z'};
+  const v2={...v,revision:2,home_win:.55,draw:.3,away_win:.15,
+    source_cut_at:'2026-12-14T06:59:00Z',committed_at:'2026-12-14T07:00:00Z'};
+  const s=parseOwnerSnapshot({...base,read_at:readAt,window_forecasts:[f],
+    round_refreshes:[earlier,check],current_form_forecasts:[v2,v]});
+  assert.ok(s);
+  assert.deepEqual(matchUpdateEvidence(s,s.window_forecasts[0]),{
+    refresh:{state:'RECORDED',row:check},form:{state:'RECORDED',row:v2}});
+  assert.equal(s.window_forecasts[0].home_win,.5);
+  const old=parseOwnerSnapshot({...base,window_forecasts:[f]});
+  assert.deepEqual(matchUpdateEvidence(old,f),{
+    refresh:{state:'UNAVAILABLE'},form:{state:'UNAVAILABLE'}});
+  assert.deepEqual(matchUpdateEvidence({...s,round_refreshes:[check],current_form_forecasts:[]},f),{
+    refresh:{state:'RECORDED',row:check},form:{state:'NOT_RECORDED'}});
+  assert.deepEqual(matchUpdateEvidence({...s,round_refreshes:[],current_form_forecasts:[v2,v]},f),{
+    refresh:{state:'NOT_RECORDED'},form:{state:'RECORDED',row:v2}});
+  assert.equal(matchUpdateEvidence({...s,round_refreshes:Array(1001).fill(check)},f).refresh.state,'INCOMPLETE');
+  assert.equal(matchUpdateEvidence({...s,current_form_forecasts:Array(1001).fill(v)},f).form.state,'INCOMPLETE');
+  assert.equal(matchUpdateEvidence({...s,window_forecasts:[f,f]},f),null);
+  assert.equal(matchUpdateEvidence(s,{...f,revision:2}),null);
+  assert.equal(matchUpdateEvidence(s,{...f}),null);
+  const abstain={...f,entry_kind:'ABSTAIN',home_win:null,draw:null,away_win:null};
+  assert.equal(matchUpdateEvidence({...s,window_forecasts:[abstain]},abstain).form.state,'NOT_APPLICABLE');
 });

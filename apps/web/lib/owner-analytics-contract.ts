@@ -431,6 +431,42 @@ export function parseOwnerSnapshot(value:unknown):Snapshot|null {
   return value as unknown as Snapshot;
 }
 
+type LatestEvidence<T> =
+  | {state:'RECORDED';row:T}
+  | {state:'NOT_RECORDED'|'UNAVAILABLE'|'INCOMPLETE'};
+
+export type MatchUpdateEvidence = {
+  refresh:LatestEvidence<RoundRefresh>;
+  form:LatestEvidence<CurrentFormForecast>|{state:'NOT_APPLICABLE'};
+};
+
+function latestEvidence<T extends {fixture_key:string}>(
+  rows:readonly T[]|undefined,fixtureKey:string,isLater:(a:T,b:T)=>boolean,
+):LatestEvidence<T> {
+  if(rows===undefined)return {state:'UNAVAILABLE'};
+  // The bounded RPC's overflow sentinel cannot prove that absent records are missing.
+  // Do not label a truncated response as the complete latest per-fixture history.
+  if(rows.length>1000)return {state:'INCOMPLETE'};
+  let latest:T|undefined;
+  for(const row of rows){
+    if(row.fixture_key===fixtureKey&&(!latest||isLater(row,latest)))latest=row;
+  }
+  return latest?{state:'RECORDED',row:latest}:{state:'NOT_RECORDED'};
+}
+
+// Only use the parsed, owner-scoped snapshot; never infer revisions from checks.
+export function matchUpdateEvidence(s:Snapshot,f:WindowForecast):MatchUpdateEvidence|null {
+  if(f.revision!==1||s.window_forecasts.length>1000
+    ||s.window_forecasts.filter(x=>x.fixture_key===f.fixture_key&&x.revision===1).length!==1
+    ||!s.window_forecasts.includes(f))return null;
+  return {
+    refresh:latestEvidence(s.round_refreshes,f.fixture_key,
+      (a,b)=>Date.parse(a.checked_at)>Date.parse(b.checked_at)),
+    form:f.entry_kind==='FORECAST'?latestEvidence(s.current_form_forecasts,f.fixture_key,
+      (a,b)=>a.revision>b.revision):{state:'NOT_APPLICABLE'},
+  };
+}
+
 export function parseOwnerScope(params:Record<string,string|string[]|undefined>):Scope {
   const n=typeof params.round==='string'&&/^\d{1,2}$/.test(params.round)?Number(params.round):0;
   return {round:round(n)?n:0,team:slug(params.team)?params.team:''};
