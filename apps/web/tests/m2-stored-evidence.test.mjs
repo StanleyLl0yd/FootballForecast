@@ -49,11 +49,11 @@ test('both successful run identities refer to distinct exact protected-code jobs
 test('public report and models panel do not embed match rows or imply an approved source lock',()=>{
   const rendered=JSON.stringify(evidence);
   assert.doesNotMatch(rendered,/home_goals|away_goals|home_team_id|away_team_id|match_id|fixtureRows|coefficients|password|service_role/i);
-  const page=readFileSync(new URL('../app/(console)/models/page.tsx',import.meta.url),'utf8');
-  assert.match(page,/storedReplayEvidence\.receipt\.fittedModelSha256/);
-  assert.match(page,/storedReplayEvidence\.receiptSha256/);
-  assert.match(page,/storedReplayEvidence\.runs\.map/);
-  assert.match(page,/не утверждённая модель/);
-  assert.match(page,/holdout 2025\/26/);
+  const page=readFileSync(new URL('../app/(console)/admin/research/page.tsx',import.meta.url),'utf8');
+  assert.match(page,/await requireOwner\(\)/);
+  assert.match(page,/summarizeM2OwnerEvidence\(recordedEvidence\)/);
+  assert.match(page,/evidence\.receipt\.fittedModelSha256/);
+  assert.match(page,/evidence\.receipt\.receiptSha256/);
+  assert.match(page,/evidence\.runs\.map/);
   assert.doesNotMatch(page,/createClient\s*\(|\bpostMessage\b|\bwriteFile\b/);
 });

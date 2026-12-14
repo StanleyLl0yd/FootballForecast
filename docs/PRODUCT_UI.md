@@ -1,0 +1,61 @@
+# Product UI contract (owner-approved 2026-12-13)
+
+[Owner direction / checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304#issuecomment-7678204908).
+Develop the private football product experience alongside D1–D5. Use existing
+real data and routes; don't require completed challenger research to make
+the current product usable. No public private forecasts or model approval.
+
+## Information architecture
+
+| Section | User purpose | Initial implementation |
+|---|---|---|
+| Home | What is happening in the nearest round? | /dashboard, protected owner summary; clear public/login fallback |
+| Championship | RPL calendar, scores, standings | /matches, reuse verified owner catalog, round/team filters |
+| Forecasts | Probabilities, scores, factors, coverage and history | /admin/analytics, existing protected cards and reports |
+| Zenit | Team form, remaining fixtures, forecasts and expected points | /admin/analytics?team=zenit, focused team presentation |
+| Models and Accuracy | What model is used and how well does it perform? | /models and /analytics, current baseline, genuine available metrics |
+| Administration | Technical evidence, sources, workflow and recovery status | existing /admin, /admin/research and /admin/prospective |
+
+Retain old URLs or intentional redirects, not broken bookmarks. Archive,
+data and connectivity diagnostics belong in the relevant protected or
+public-compatible administrative/support view. Keep technical evidence
+available; don't merely hide unreviewed private data behind a client toggle.
+
+## First slice: models and accuracy
+
+Replace stale M2/M3 laboratory content, old train-only experiment as the
+apparent current model, and the empty historical-testing placeholder.
+Distinguish:
+- the frozen Poisson baseline actually used for owner-only predictions;
+- the historical archive versus the model's eligible training cohort;
+- the separate deployed prospective cold-start study (not a replacement);
+- the four completed historical challenger investigations, no invented
+  winner or absent numeric results, and dynamic factors not yet admitted;
+- retrospective evidence, preliminary prospective metrics, and strict
+  final validation; no unsupported confidence, profitability or superiority.
+
+Use the protected read path for actual available private metrics and forecasts.
+Show counts, coverage, evaluation status and same-cohort proper scores, with
+unavailable/insufficient evidence explicitly labeled. Anonymous/non-owner
+views cannot receive private data, including server-rendered or serialized
+payloads. Describe private operation separately from public release approval.
+Preserve existing technical controls and evidence at guarded research routes.
+
+## Product design and acceptance
+
+Use Russian, football-first labels, consistent responsive navigation and
+cards, accessible contrast, keyboard focus, readable tables and timestamps
+in Moscow time. Show source observation versus read time, date window versus
+confirmed kickoff, no forecast versus abstention, unchanged check versus
+new immutable forecast, and preliminary versus official result. Do not
+estimate league standings from incomplete/conflicting fixtures or claim
+official ranking without evidence; explicitly mark provisional calculations.
+
+Reuse existing components, guarded RPC, owner OAuth and data contracts;
+extend only narrow reviewed private projections when required. Never add
+broad client grants, new secrets, paid services or unnecessary dependencies.
+Test actual available data and unavailable/denied/empty states, responsive
+desktop/mobile rendering, deep links, and absence of private payloads for
+non-owner users. A real authenticated owner browser session is still an
+unobserved acceptance gate. Ship protected small slices, no unnecessary
+redesign churn or duplicate CI. D1–D5 continue in parallel.

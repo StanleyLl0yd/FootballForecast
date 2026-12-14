@@ -72,9 +72,9 @@ test('M3 accepted 8/8 and M4 private-only open are consistent on three product p
   for(const page of [owner,models,admin]){
     assert.doesNotMatch(page,/M3 (?:не разрешён|не разрешены|не разрешено|остаётся запрещён)/i);
   }
-  assert.match(models,/M3 принят 8\/8 \(11\.11\.2026\); M4 открыт/);
-  assert.match(models,/Пять хронологических folds проверены на реальных исторических матчах/);
-  assert.match(models,/Защищённый контроль M3/);
+  assert.match(models,/Poisson · действующая приватная модель/);
+  assert.match(models,/Историческое исследование не равно независимой оценке будущих матчей/);
+  assert.match(models,/href="\/admin\/research"/);
   assert.match(admin,/M3 принят 11\.11\.2026 как закрытое ретроспективное исследование/);
   assert.match(owner,/M2 · принятое и оставшиеся ограничения/);
   assert.match(owner,/M3 принят 8\/8/);
