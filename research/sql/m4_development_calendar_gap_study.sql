@@ -25,18 +25,18 @@ WITH seasons(season,season_order) AS (
  AND r.hg=e.hg AND r.ag=e.ag
 ), appearances AS (
  SELECT season,source_match_id,home_team_id club,
- (kickoff_at AT TIME ZONE 'Europe/Moscow')::date day,reason FROM tagged
+ (kickoff_at AT TIME ZONE 'Europe/Moscow')::date AS match_day,reason FROM tagged
  UNION ALL
  SELECT season,source_match_id,away_team_id,
  (kickoff_at AT TIME ZONE 'Europe/Moscow')::date,reason FROM tagged
 ), previous_days AS (
  SELECT season,source_match_id,club,
- day-lag(day) OVER history gap,
+ match_day-lag(match_day) OVER history gap,
  count(*) FILTER(WHERE reason IS NOT NULL) OVER (
-   PARTITION BY season,club ORDER BY day,source_match_id
+   PARTITION BY season,club ORDER BY match_day,source_match_id
    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) prior_excluded
  FROM appearances
- WINDOW history AS (PARTITION BY season,club ORDER BY day,source_match_id)
+ WINDOW history AS (PARTITION BY season,club ORDER BY match_day,source_match_id)
 ), season_check AS (
  SELECT season,min(kickoff_at) first_kickoff,max(kickoff_at) last_kickoff,
  count(*) n,count(DISTINCT home_team_id) h,
@@ -55,7 +55,7 @@ WITH seasons(season,season_order) AS (
  AND min(pairs)=240 AND max(pairs)=240 AND min(ids)=240 AND max(ids)=240 AND sum(invalid)=0
  AND NOT EXISTS (SELECT 1 FROM season_check earlier JOIN season_check later
    ON earlier.season<later.season WHERE earlier.last_kickoff>=later.first_kickoff)
- AND NOT EXISTS (SELECT 1 FROM appearances GROUP BY season,club,day HAVING count(*)>1)
+ AND NOT EXISTS (SELECT 1 FROM appearances GROUP BY season,club,match_day HAVING count(*)>1)
  AND NOT EXISTS (SELECT 1 FROM appearances GROUP BY season,club HAVING count(*)<>30)
  AND NOT EXISTS (SELECT 1 FROM raw GROUP BY season,home_team_id HAVING count(*)<>15)
  AND NOT EXISTS (SELECT 1 FROM raw GROUP BY season,away_team_id HAVING count(*)<>15)
