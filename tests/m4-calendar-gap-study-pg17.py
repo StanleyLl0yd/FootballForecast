@@ -77,7 +77,7 @@ def main():
                 assert isclose(all_["baseline_ll"] - all_["gap_ll"], all_["paired_ll_gain"])
             assert sum(by_key[(s, "known_gaps")]["potential_n"] for s in SEASONS[2:]) == 1197
             # Current-season outcomes cannot change that same season's coefficient.
-            cur.execute("update synthetic_gap set hg=5 where season='2023/24'")
+            cur.execute("update synthetic_gap set hg=0 where season='2023/24'")
             changed = read_report(cur)
             before = by_key[("2023/24", "known_gaps")]
             after = next(r for r in changed if r["validation_season"] == "2023/24"
