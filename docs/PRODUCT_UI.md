@@ -67,7 +67,8 @@ models and admin; old public catalog, source, archive and connectivity routes
 remain reachable. The home route checks owner identity before the existing
 independently guarded RPC; public fallback stays separate. Championship is a
 new protected route. The table requires a complete 240-pair validated catalog,
-no elapsed unscored window or known conflicting latest result; it is provisional
+no elapsed unscored window, duplicate played club/day or known conflicting latest
+result; it is provisional
 score-only ordering (points, goal difference, goals scored), not official
 settlement or tie-breaking. No private payload for non-owner, no new grants.
 The nearest round follows earliest remaining calendar window, not nominal round

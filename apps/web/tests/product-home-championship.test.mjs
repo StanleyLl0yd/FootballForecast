@@ -11,9 +11,10 @@ function full(){
   let rotation=Object.keys(CLUBS);
   const first=[];
   for(let i=0;i<15;i++){
+    const day=new Date(Date.UTC(2026,6,25+i*7)).toISOString().slice(0,10);
     for(let j=0;j<8;j++){
       const home=i%2?rotation[15-j]:rotation[j],away=i%2?rotation[j]:rotation[15-j];
-      first.push({round_number:i+1,home,away,window_start:'2026-08-01',window_end:'2026-08-01',
+      first.push({round_number:i+1,home,away,window_start:day,window_end:day,
         home_goals:2,away_goals:1});
     }
     rotation=[rotation[0],rotation[15],...rotation.slice(1,15)];
@@ -42,6 +43,9 @@ test('incomplete or elapsed unscored calendar refuses table',()=>{
   assert.equal(provisionalStandings(snap({...c,facts:c.facts.slice(1),agreed_finished:119,excluded:1})),null);
   assert.equal(provisionalStandings({...snap(c),read_at:'2027-03-02T00:00:00Z'}),null);
   assert.equal(provisionalStandings(snap({...c,facts:[c.facts[1],...c.facts.slice(1)]})),null);
+  const firstDay=c.facts[0].window_start;
+  const conflict=c.facts.map(f=>f.round_number===2?{...f,window_start:firstDay,window_end:firstDay}:f);
+  assert.equal(provisionalStandings(snap({...c,facts:conflict})),null);
   assert.equal(provisionalStandings(snap(null)),null);
 });
 test('latest contradictory result refuses table',()=>{
@@ -70,6 +74,8 @@ test('private home and championship use guarded reader; stable legacy routes rem
   assert.match(championship,/import 'server-only'/);
   assert.match(championship,/await readOwnerAnalytics\(\{round:0,team:''\}\)/);
   assert.match(championship,/Не официальная таблица РПЛ/);
+  assert.match(read('../proxy.ts'),/matcher: \['\/admin\/:path\*','\/championship'\]/);
+  assert.match(read('../../../scripts/smoke-auth.mjs'),/championship is protected/);
   const shell=read('../components/shell.tsx');
   for(const label of ['Главная','Чемпионат','Прогнозы','Зенит','Модели и точность','Администрирование'])
     assert.ok(shell.includes("label:'"+label+"'"));

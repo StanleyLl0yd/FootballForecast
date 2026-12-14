@@ -21,5 +21,5 @@ export async function proxy(request: NextRequest) {
   response.headers.set('Cache-Control', 'private, no-store');
   return response;
 }
-// Next.js requires a statically analyzable matcher. Only /admin needs OAuth refresh.
-export const config = { matcher: ['/admin/:path*'] };
+// Next.js requires a statically analyzable matcher. Refresh only protected routes.
+export const config = { matcher: ['/admin/:path*','/championship'] };

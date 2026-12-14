@@ -455,8 +455,14 @@ export function provisionalStandings(s:Snapshot):Standing[]|null {
         ||fact.window_end!==f.latest_reported_result_day)return null;
     }else if(fact.home_goals!==null)return null;
   }
+  const playedDays=new Set<string>();
   for(const f of facts){
     if(f.home_goals===null||f.away_goals===null)continue;
+    for(const team of [f.home,f.away]){
+      const key=f.window_end+':'+team;
+      if(playedDays.has(key))return null;
+      playedDays.add(key);
+    }
     const h=table.get(f.home),a=table.get(f.away);
     if(!h||!a)return null;
     h.played++;a.played++;h.goalsFor+=f.home_goals;h.goalsAgainst+=f.away_goals;

@@ -7,6 +7,7 @@ import {ownerAccess} from '@/lib/auth';
 import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {OwnerHome} from '@/components/owner-home';
 export const dynamic='force-dynamic';
+export const revalidate=0;
 export default async function Dashboard(){
   let isOwner=false;
   try {isOwner=await ownerAccess();} catch { /* Fail closed. */ }
