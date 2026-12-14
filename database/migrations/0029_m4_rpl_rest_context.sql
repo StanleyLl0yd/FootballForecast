@@ -128,6 +128,41 @@ begin
              and (fact->>'window_start')::date<=new.window_end)))
     then raise exception 'M4 rest claimed gap lacks complete calendar evidence'; end if;
   end loop;
+  -- Independently reject contradicted facts for any claimed club. Select the
+  -- latest revision in each current-window ledger, never an old agreed score.
+  if (new.home_previous_day is not null or new.away_previous_day is not null)
+    and exists (
+      with window_results as (
+        select distinct on (s.fixture_key)
+          f.home_club_key h,f.away_club_key a,s.result_day,s.state,s.home_goals,s.away_goals
+        from ff_private.ff_m4_window_result_revisions s
+        join ff_private.ff_m4_window_forecasts f on f.id=s.window_forecast_id
+        where f.season='2026/27' and f.revision=1 and s.committed_at<=new.source_cut_at
+          and not (s.publication_allowed or s.holdout_2025_26_read)
+        order by s.fixture_key,s.revision desc
+      ), cold_results as (
+        select distinct on (s.fixture_key)
+          f.home_club_key h,f.away_club_key a,s.result_day,s.state,s.home_goals,s.away_goals
+        from ff_private.ff_m4_cold_start_result_revisions s
+        join ff_private.ff_m4_cold_start_forecasts c on c.id=s.cold_start_id
+        join ff_private.ff_m4_window_forecasts f on f.id=c.original_id
+        where f.season='2026/27' and f.revision=1 and s.committed_at<=new.source_cut_at
+          and not (s.publication_allowed or s.holdout_2025_26_read)
+        order by s.fixture_key,s.revision desc
+      ), latest_results as (
+        select * from window_results union all select * from cold_results
+      )
+      select 1 from latest_results s
+      join jsonb_array_elements(v_catalog.facts) as entry(fact)
+        on s.h=fact->>'home' and s.a=fact->>'away'
+      where ((new.home_previous_day is not null and v_anchor.home_club_key in (s.h,s.a))
+          or (new.away_previous_day is not null and v_anchor.away_club_key in (s.h,s.a)))
+        and (fact->'home_goals'='null'::jsonb or
+          (s.state,s.result_day,s.home_goals,s.away_goals) is distinct from
+          ('AGREED'::text,(fact->>'window_end')::date,
+           (fact->>'home_goals')::smallint,(fact->>'away_goals')::smallint))
+    )
+  then raise exception 'M4 rest conflicting result evidence'; end if;
   return new;
 end;
 $guard$;

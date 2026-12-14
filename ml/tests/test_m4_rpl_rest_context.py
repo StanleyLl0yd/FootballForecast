@@ -108,6 +108,7 @@ def test_target_result_or_stale_snapshot_refused():
     with pytest.raises(DataError):
         admit(observed_at=NOW-timedelta(days=9), committed_at=NOW-timedelta(days=9))
 
+
 def test_contradicted_later_calendar_fixture_refuses_only_affected_club():
     rows = full_calendar()
     pending = next(f for f in rows if HOME in (f["home"], f["away"])

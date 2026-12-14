@@ -735,8 +735,10 @@ def capture_current_form(conn, model_id, candidate, ids):
         originals = cur.execute(
             """select r.id,f.id,f.fixture_key,f.home_club_key,f.away_club_key,
                       f.home_provider_id,f.away_provider_id,r.round_number,r.displayed_day,
-                      f.window_start,r.schedule_id,p.id,p.revision,p.home_win,p.draw,p.away_win,
-                      p.expected_home,p.expected_away
+                      f.window_start,r.schedule_id,
+                      exists(select 1 from ff_private.ff_m4_current_form_forecasts c
+                             where c.refresh_id=r.id) as form_captured,
+                      p.id,p.revision,p.home_win,p.draw,p.away_win,p.expected_home,p.expected_away
                from ff_private.ff_m4_round_refresh_checks r
                join ff_private.ff_m4_window_forecasts f on f.id=r.original_id
                left join lateral (
@@ -746,14 +748,18 @@ def capture_current_form(conn, model_id, candidate, ids):
                where f.model_id=%s and f.season='2026/27' and f.revision=1
                  and f.entry_kind='FORECAST' and r.status='UNCHANGED_FORECAST'
                  and r.github_run_id=%s and r.github_run_attempt=%s and r.code_sha=%s
-                 and r.checked_at<=%s
-                 and not exists(select 1 from ff_private.ff_m4_current_form_forecasts c
-                                where c.refresh_id=r.id)""",
+                 and r.checked_at<=%s""",
             (model_id, int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"]),
              os.environ["GITHUB_SHA"], source_cut),
         ).fetchall()
         if not originals:
             return 0
+        rest_captured = set()
+        if rest_installed:
+            rest_captured = {row[0] for row in cur.execute(
+                """select refresh_id from ff_private.ff_m4_rpl_rest_context
+                   where refresh_id=any(%s)""", ([row[0] for row in originals],),
+            ).fetchall()}
         # Both result ledgers are current-window-only; no R15 or holdout query.
         corrections = tuple(ResultEvidence(
             h, a, day, state, hg, ag, committed.astimezone(UTC),
@@ -785,7 +791,10 @@ def capture_current_form(conn, model_id, candidate, ids):
     failed = 0
     for original in originals:
         (refresh_id, original_id, key, home, away, home_id, away_id, number, displayed_day,
-         window_start, schedule_id, previous_id, revision, *previous_values) = original
+         window_start, schedule_id, form_captured, previous_id, revision, *previous_values) = original
+        rest_pending = rest_installed and refresh_id not in rest_captured
+        if form_captured and not rest_pending:
+            continue
         if ids.get(home) != home_id or ids.get(away) != away_id:
             continue
         cutoff = day_cutoff(displayed_day if schedule_id is not None else window_start)
@@ -797,7 +806,7 @@ def capture_current_form(conn, model_id, candidate, ids):
             agreed_scheduled=scheduled, ids=ids, home=home, away=away,
             target_round=number, target_day=displayed_day, corrections=corrections,
         )
-        if rest_installed:
+        if rest_pending:
             try:
                 context = admit_rpl_rest_context(**admission)
             except (DataError, ValueError):
@@ -811,6 +820,8 @@ def capture_current_form(conn, model_id, candidate, ids):
                     )
                 except (DataError, psycopg.Error, ValueError):
                     failed += 1
+        if form_captured:
+            continue
         try:
             form = admit_current_form(**admission)
             result = current_form_distribution(
