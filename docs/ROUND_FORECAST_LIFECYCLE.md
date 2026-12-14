@@ -15,8 +15,7 @@ records. Product-first, zero cost, owner-only.
   require both officially confirmed starting XIs; T-1 requires fresh
   reconfirmation including late changes (owner correction 2026-12-14,
   #304 comment 7692789856). Actual issue time, source availability and status
-  govern the label, not a planned
-  timer. No claim that a scheduler or source can guarantee minute precision.
+  govern the label, not a planned timer. No guarantee of minute precision.
 - On changed date/time, replan using corroboration, preserve earlier versions.
   Never reopen after possible play or known result. If a target is missed or
   data are missing, retain the last valid prediction and show missing/missed.
@@ -77,4 +76,12 @@ through a second restricted owner RPC extension after U4a. The evaluation
 uses the same fixed scoring query with explicit permitted columns and a
 scope filter; it is not computed from truncated display history. The input
 cut is not the source observation timestamp. No invented scores or public
-private metrics. Activate only after a compatible tested frontend release.
+private metrics. U4b was released and activated on 2026-12-14 after the
+compatible frontend and release integrity passed. Actual browser OAuth
+retrieval and future D2 matched scoring remain unobserved.
+
+D3a merged in #447: capture immutable RPL calendar separation from the same
+protected D1/D2 current-season inputs before the day cutoff. See
+[M4_RPL_REST_CONTEXT.md](M4_RPL_REST_CONTEXT.md). No probability adjustment
+or physical rest/availability claim; no activation until reviewed CI and
+separate live migration. Other D3 factors and D4–D5 remain pending.
