@@ -4,8 +4,8 @@ import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {CurrentFormAccuracy} from '@/components/current-form-accuracy';
 import {CalendarContextCoveragePanel} from '@/components/calendar-context-coverage';
 import {
-  CLUBS,catalogEntries,catalogFactLabel,catalogForecastStatus,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseCatalogRound,parseOwnerScope,percent,reasonLabel,roundRefreshLabel,
-  summarizeCatalogTeam,summarizeTeamForecasts,type CatalogForecastStatus,type CurrentCatalog,type Scope,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
+  CLUBS,catalogEntries,catalogFactLabel,catalogForecastStatus,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,matchUpdateEvidence,parseCatalogRound,parseOwnerScope,percent,reasonLabel,roundRefreshLabel,
+  summarizeCatalogTeam,summarizeTeamForecasts,type CatalogForecastStatus,type CurrentCatalog,type MatchUpdateEvidence,type Scope,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
 } from '@/lib/owner-analytics-contract';
 
 export const dynamic='force-dynamic';
@@ -16,7 +16,42 @@ type Forecast=WindowForecast|StrictForecast;
 const isWindow=(f:Forecast):f is WindowForecast=>'window_start' in f;
 const fixtureLabel=(f:Forecast)=>clubName(f.home_club_key)+' — '+clubName(f.away_club_key);
 
-function MatchCard({f}:{f:Forecast}) {
+function MatchUpdatePanel({evidence,f}:{evidence:MatchUpdateEvidence|null;f:WindowForecast}){
+  if(evidence===null)return <p>История обновлений неполна. Уточните фильтр.</p>;
+  const {refresh,form}=evidence;
+  const missing=(state:'NOT_RECORDED'|'UNAVAILABLE'|'INCOMPLETE')=>
+    state==='UNAVAILABLE'?'Журнал недоступен.':state==='INCOMPLETE'?
+      'История неполна. Уточните фильтр.':'Нет сохранённой записи.';
+  const delta=(value:number,original:number|null)=>{
+    if(original===null)return '—';
+    const pp=Math.round((value-original)*1000)/10;
+    return (pp>0?'+':'')+pp.toLocaleString('ru-RU',{maximumFractionDigits:1})+' п.п.';
+  };
+  return <div className="owner-match-result">
+    <h4>Последняя регулярная проверка</h4>
+    {refresh.state==='RECORDED'?<>
+      <p>{displayTime(refresh.row.checked_at)} · {roundRefreshLabel(refresh.row.status)}.</p>
+      <small>Наблюдение источника: {displayTime(refresh.row.observed_at)}.</small>
+    </>:<p>{missing(refresh.state)}</p>}
+    {form.state!=='NOT_APPLICABLE'&&<>
+      <h4>Последняя сохранённая динамическая версия</h4>
+      {form.state==='RECORDED'?<>
+        <p>Версия {form.row.revision} · {displayTime(form.row.committed_at)}.
+          {' '}Отдельный эксперимент с текущей формой; не заменяет первоначальный прогноз.</p>
+        <div className="owner-probabilities">
+          <div><small>П1</small><strong>{percent(form.row.home_win)}</strong><small>{delta(form.row.home_win,f.home_win)}</small></div>
+          <div><small>Ничья</small><strong>{percent(form.row.draw)}</strong><small>{delta(form.row.draw,f.draw)}</small></div>
+          <div><small>П2</small><strong>{percent(form.row.away_win)}</strong><small>{delta(form.row.away_win,f.away_win)}</small></div>
+        </div>
+        <p>Ожидаемые голы: {decimal(form.row.expected_home,2)} : {decimal(form.row.expected_away,2)}.</p>
+        <small>Изменения относительно первоначальной версии; срез данных {displayTime(form.row.source_cut_at)}.
+          {' '}Это не подтверждение улучшения точности.</small>
+      </>:<p>{missing(form.state)}</p>}
+    </>}
+  </div>;
+}
+
+function MatchCard({f,evidence}:{f:Forecast;evidence?:MatchUpdateEvidence|null}) {
   const window=isWindow(f);
   const planned=window
     ? f.agreed_scheduled_kickoff_at?displayTime(f.agreed_scheduled_kickoff_at):
@@ -64,6 +99,7 @@ function MatchCard({f}:{f:Forecast}) {
     </div>}
     <p className="forecast-provenance">Предматчевая версия {f.revision}; запись: {displayTime(committed)}.
       {' '}Фиксированная модель Пуассона.</p>
+    {window&&f.revision===1&&evidence!==undefined&&<MatchUpdatePanel evidence={evidence} f={f}/>}
   </article>;
 }
 function CatalogForecastCell({status}:{status:CatalogForecastStatus}) {
@@ -339,7 +375,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
       <section><h2>Записи прогнозов для будущих окон · {upcoming.length}</h2>
         {!upcoming.length?<p>В выбранной выборке нет сохранённых записей прогнозов для будущих окон. Сверьте календарь выше.</p>:
           <div className="owner-match-grid">{upcoming.slice(0,1000).map(f=><MatchCard
-            key={'window:'+f.fixture_key+':'+f.revision} f={f}/>)}</div>}
+            key={'window:'+f.fixture_key+':'+f.revision} f={f} evidence={matchUpdateEvidence(s,f)}/>)}</div>}
       </section>
       <ColdStartPanel s={s}/>
       <CurrentFormPanel s={s}/>
@@ -355,7 +391,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
       <section><h2>История прогнозов</h2>
         {!archived.length&&!s.strict_forecasts.length?<p>Нет исторических записей в выбранной выборке.</p>:
           <div className="owner-match-grid">{archived.slice(0,1000).map(f=><MatchCard
-            key={'window:'+f.fixture_key+':'+f.revision} f={f}/>)}
+            key={'window:'+f.fixture_key+':'+f.revision} f={f} evidence={matchUpdateEvidence(s,f)}/>)}
             {s.strict_forecasts.slice(0,1000).map(f=><MatchCard
               key={'strict:'+f.fixture_key+':'+f.revision} f={f}/>)}</div>}
       </section>

@@ -73,3 +73,16 @@ score-only ordering (points, goal difference, goals scored), not official
 settlement or tie-breaking. No private payload for non-owner, no new grants.
 The nearest round follows earliest remaining calendar window, not nominal round
 number alone. All data are from stored observations, not live scores.
+
+## U4d — fixture-level update evidence
+
+Show the latest actual regular check and latest stored dynamic form version
+on the original forecast card, including the Zenit filter. The unchanged
+check is never a new forecast; a changed check is not proof of a new write.
+Keep the original probabilities, markets and scorelines intact and label
+dynamic probabilities, expected goals, source cut and issue time separately.
+Show percentage-point changes against the original, not model improvement.
+Unavailable, not recorded and truncated histories remain distinct; an
+original abstention has no D2 form projection. Strict A5 cards and the
+separate cold-start history are unchanged. Reuse the existing parsed owner
+RPC response only; no new data, privileges, model or public interface.
