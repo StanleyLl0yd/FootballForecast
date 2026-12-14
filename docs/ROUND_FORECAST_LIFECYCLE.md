@@ -52,4 +52,16 @@ timestamp. D5 evaluates the same matched fixtures by actual issue horizon,
 reports coverage, abstentions, missed slots and proper scores with uncertainty,
 and exposes the separate lineage in the authorized owner console.
 
-Current state: D1 implementation under review; D2–D5 not operational.
+Current state: D1 released and activated on 2026-12-13; first actual recovery
+cycle on 2026-12-14 passed. Scheduled delivery remains unobserved. U4 adds a
+narrow owner-only projection of real baseline checks, with actual source and
+check timestamps, distinct unchanged/changed decision labels and bounded
+history. Deploy the backward-compatible parser before atomically applying the
+reviewed owner provisioning extension. No new public routine or direct client
+grant. D2–D5 not operational.
+
+The U4 owner projection also returns the separate actual cold-start forecast
+probabilities, neutral-club indicators, source and issue times, and latest
+preliminary result observation. Original abstentions and base metrics remain
+unchanged. No private model keys or provider IDs, no new public routine, and
+no claim of paired accuracy from an observed result alone.

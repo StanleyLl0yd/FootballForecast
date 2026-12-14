@@ -19,4 +19,10 @@ if(today>='2026-07-01'&&today<'2027-07-01'
   &&(snapshot.current_catalog?.agreed_finished!==1||snapshot.current_catalog?.agreed_scheduled!==1
     ||!Array.isArray(snapshot.current_catalog?.supplements)))
   throw new Error('Latest synthetic current catalog missing');
+if(!Array.isArray(snapshot.round_refreshes))throw new Error('Round refresh projection missing');
+if(snapshot.window_forecasts.some(f=>f.revision===1)&&snapshot.round_refreshes.length!==1)
+  throw new Error('Synthetic baseline recheck missing');
+if(!Array.isArray(snapshot.cold_start_forecasts))throw new Error('Cold-start projection missing');
+if(snapshot.window_forecasts.some(f=>f.entry_kind==='ABSTAIN')&&snapshot.cold_start_forecasts.length!==1)
+  throw new Error('Synthetic separate cold-start forecast missing');
 console.log('PASS: disposable scoped SQL response accepted by owner web contract');
