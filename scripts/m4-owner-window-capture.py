@@ -22,6 +22,8 @@ from football_forecast.evaluation.m4_window_results import (
     CalendarResult, ResultAgreement, calendar_results, compare_result, due_result_keys,
 )
 from football_forecast.research.m4_cold_start_prospective import prospective_pair
+from football_forecast.research.m4_current_form import METHOD, current_form_distribution
+from football_forecast.research.m4_current_form_source import ResultEvidence, admit_current_form
 from football_forecast.research.m4_future_rpl_independent import (
     MATCHTV_SEASON_URL,
     MAX_CALENDAR_BYTES,
@@ -674,6 +676,134 @@ def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids):
     return failed
 
 
+def capture_current_form(conn, model_id, candidate, ids):
+    """Reuse the actual same-run D1 checks and latest immutable current facts."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("set transaction read only")
+        if cur.execute(
+            "select to_regclass('ff_private.ff_m4_current_form_forecasts') is not null"
+        ).fetchone() != (True,):
+            return 0
+        source_cut = cur.execute("select clock_timestamp()").fetchone()[0].astimezone(UTC)
+        catalog = cur.execute(
+            """select id,observed_at,committed_at,agreed_finished,agreed_scheduled,facts
+               from ff_private.ff_current_rpl_catalog_observations
+               where season='2026/27' and not (publication_allowed or holdout_2025_26_read)
+                 and committed_at<=%s
+               order by observed_at desc,committed_at desc,
+                        github_run_id desc,github_run_attempt desc
+               limit 1""", (source_cut,),
+        ).fetchone()
+        if catalog is None:
+            return 0
+        originals = cur.execute(
+            """select r.id,f.id,f.fixture_key,f.home_club_key,f.away_club_key,
+                      f.home_provider_id,f.away_provider_id,r.round_number,r.displayed_day,
+                      f.window_start,r.schedule_id,p.id,p.revision,p.home_win,p.draw,p.away_win,
+                      p.expected_home,p.expected_away
+               from ff_private.ff_m4_round_refresh_checks r
+               join ff_private.ff_m4_window_forecasts f on f.id=r.original_id
+               left join lateral (
+                 select * from ff_private.ff_m4_current_form_forecasts
+                 where original_id=f.id order by revision desc limit 1
+               ) p on true
+               where f.model_id=%s and f.season='2026/27' and f.revision=1
+                 and f.entry_kind='FORECAST' and r.status='UNCHANGED_FORECAST'
+                 and r.github_run_id=%s and r.github_run_attempt=%s and r.code_sha=%s
+                 and r.checked_at<=%s
+                 and not exists(select 1 from ff_private.ff_m4_current_form_forecasts c
+                                where c.refresh_id=r.id)""",
+            (model_id, int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"]),
+             os.environ["GITHUB_SHA"], source_cut),
+        ).fetchall()
+        if not originals:
+            return 0
+        # Both result ledgers are current-window-only; no R15 or holdout query.
+        corrections = tuple(ResultEvidence(
+            h, a, day, state, hg, ag, committed.astimezone(UTC),
+        ) for h, a, day, state, hg, ag, committed in cur.execute(
+            """select h,a,day,state,hg,ag,committed_at from (
+                 select distinct on (s.fixture_key)
+                   f.home_club_key h,f.away_club_key a,s.result_day day,s.state,
+                   s.home_goals hg,s.away_goals ag,s.committed_at
+                 from ff_private.ff_m4_window_result_revisions s
+                 join ff_private.ff_m4_window_forecasts f on f.id=s.window_forecast_id
+                 where f.season='2026/27' and f.revision=1 and s.committed_at<=%s
+                   and not(s.publication_allowed or s.holdout_2025_26_read)
+                 order by s.fixture_key,s.revision desc
+               ) champion
+               union all
+               select h,a,day,state,hg,ag,committed_at from (
+                 select distinct on (s.fixture_key)
+                   f.home_club_key h,f.away_club_key a,s.result_day day,s.state,
+                   s.home_goals hg,s.away_goals ag,s.committed_at
+                 from ff_private.ff_m4_cold_start_result_revisions s
+                 join ff_private.ff_m4_cold_start_forecasts c on c.id=s.cold_start_id
+                 join ff_private.ff_m4_window_forecasts f on f.id=c.original_id
+                 where f.season='2026/27' and f.revision=1 and s.committed_at<=%s
+                   and not(s.publication_allowed or s.holdout_2025_26_read)
+                 order by s.fixture_key,s.revision desc
+               ) cold""", (source_cut, source_cut),
+        ).fetchall())
+    catalog_id, observed, committed, finished, scheduled, facts = catalog
+    failed = 0
+    for original in originals:
+        (refresh_id, original_id, key, home, away, home_id, away_id, number, displayed_day,
+         window_start, schedule_id, previous_id, revision, *previous_values) = original
+        if ids.get(home) != home_id or ids.get(away) != away_id:
+            continue
+        cutoff = day_cutoff(displayed_day if schedule_id is not None else window_start)
+        if source_cut + timedelta(minutes=15) > cutoff:
+            continue
+        try:
+            form = admit_current_form(
+                observed_at=observed.astimezone(UTC), committed_at=committed.astimezone(UTC),
+                as_of=source_cut, facts=facts, agreed_finished=finished,
+                agreed_scheduled=scheduled, ids=ids, home=home, away=away,
+                target_round=number, target_day=displayed_day, corrections=corrections,
+            )
+            result = current_form_distribution(
+                candidate, ids, home, away, form, issued_at=source_cut, cutoff=cutoff,
+            )
+            result.validate()
+            values = (result.home_win, result.draw, result.away_win,
+                      result.expected_home, result.expected_away)
+            if previous_id is not None and all(
+                abs(old-new)<=1e-12 for old, new in zip(previous_values, values, strict=True)
+            ):
+                continue
+            fingerprint = sha256(json.dumps({
+                "method": METHOD, "model": candidate.artifact_sha256,
+                "target": [home, away], "ids": sorted(ids.items()),
+                "scores": [[s.season, s.day.isoformat(), s.home, s.away,
+                            s.home_goals, s.away_goals, s.state] for s in form.scores],
+            }, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+        except (DataError, ValueError):
+            # Missing/contradicted source evidence is a refusal, not zero form.
+            continue
+        try:
+            with conn.transaction(), conn.cursor() as cur:
+                row = cur.execute(
+                    """insert into ff_private.ff_m4_current_form_forecasts (
+                         original_id,refresh_id,catalog_id,fixture_key,revision,previous_id,
+                         model_sha256,source_cut_at,input_sha256,home_win,draw,away_win,
+                         expected_home,expected_away)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       returning original_id,refresh_id,catalog_id,revision,committed_at,
+                         publication_allowed,home_win,draw,away_win,expected_home,expected_away""",
+                    (original_id, refresh_id, catalog_id, key, (revision or 0)+1,
+                     previous_id, candidate.artifact_sha256, source_cut, fingerprint, *values),
+                ).fetchone()
+                expected = (original_id, refresh_id, catalog_id, (revision or 0)+1)
+                if (row is None or row[:4] != expected
+                        or row[4] < source_cut or row[4]+timedelta(minutes=15)>cutoff
+                        or row[5] is not False or row[6:] != values):
+                    raise DataError("M4_CURRENT_FORM_READBACK")
+        except (DataError, psycopg.Error, ValueError):
+            failed += 1
+    return failed
+
+
 def main():
     gate()
     with connect() as conn:
@@ -701,6 +831,7 @@ def main():
         failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
         failed += capture_cold_start(conn, raw, observed_at, model_id, candidate, ids)
         failed += record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids)
+        failed += capture_current_form(conn, model_id, candidate, ids)
         failed += evaluate_window_results(conn, raw, observed_at, model_id)
         if failed:
             # Do not publish match-level statuses, counts, or private details.
