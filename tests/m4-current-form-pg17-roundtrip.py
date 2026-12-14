@@ -1,0 +1,209 @@
+"""Disposable PG17 form capture and matched evaluation. Never real data."""
+import os
+from datetime import UTC, date, datetime, time, timedelta
+from hashlib import sha256
+from math import isclose, log
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+REPORT = Path("research/sql/m4_owner_current_form_evaluation.sql").read_text(encoding="utf-8")
+MSK = ZoneInfo("Europe/Moscow")
+BASE = (.5, .3, .2, 1.2, .8)
+FORM = (.6, .25, .15, 1.4, .7)
+
+
+def totals(cur):
+    return {r["stage"]: r for r in cur.execute(REPORT).fetchall()
+            if r["scope"] == "ALL_CURRENT_FORM"}
+
+
+def refuse(conn, callback, reason):
+    try:
+        with conn.transaction():
+            callback()
+    except psycopg.Error as exc:
+        assert reason in str(exc)
+    else:
+        raise AssertionError("Expected current-form refusal")
+
+
+def capture(cur, anchor, refresh, catalog, digest, *, source_cut=None, revision=1, previous=None):
+    if source_cut is None:
+        source_cut = cur.execute("select clock_timestamp() t").fetchone()["t"]
+    return cur.execute(
+        """insert into ff_private.ff_m4_current_form_forecasts (
+             original_id,refresh_id,catalog_id,fixture_key,revision,previous_id,model_sha256,
+             source_cut_at,input_sha256,home_win,draw,away_win,
+             expected_home,expected_away,committed_at)
+           values (%s,%s,%s,%s,%s,%s,%s,%s,repeat('e',64),%s,%s,%s,%s,%s,'2000-01-01')
+           returning id,committed_at""",
+        (anchor["id"], refresh, catalog, anchor["fixture_key"], revision, previous,
+         digest, source_cut, *FORM),
+    ).fetchone()
+
+
+def main():
+    if (not __debug__ or os.environ.get("M4_DISPOSABLE_CI") != "1"
+            or os.environ.get("GITHUB_ACTIONS") != "true"
+            or os.environ.get("PGPASSWORD") != "ci-only-postgres-password"):
+        raise RuntimeError("disposable GitHub CI service required")
+    with psycopg.connect(
+        host="127.0.0.1", dbname="postgres", user="postgres",
+        password=os.environ["PGPASSWORD"], sslmode="disable", connect_timeout=10,
+        row_factory=dict_row,
+    ) as conn:
+        assert 170000 <= conn.info.server_version < 180000
+        with conn.transaction(force_rollback=True), conn.cursor() as cur:
+            table = "ff_private.ff_m4_current_form_forecasts"
+            assert cur.execute(
+                "select relrowsecurity and relforcerowsecurity as forced "
+                "from pg_class where oid=%s::regclass", (table,),
+            ).fetchone()["forced"]
+            for role in ("anon", "authenticated", "service_role"):
+                for privilege in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE",
+                                  "REFERENCES", "TRIGGER"):
+                    assert not cur.execute(
+                        "select has_table_privilege(%s,%s,%s) allowed",
+                        (role, table, privilege),
+                    ).fetchone()["allowed"]
+            assert all(row["scored"] == 0 for row in totals(cur).values())
+            today = datetime.now(MSK).date()
+            day = max(date(2027, 2, 26), today+timedelta(days=2))
+            if today < date(2026, 7, 2) or day+timedelta(days=3) >= date(2027, 7, 1):
+                print("M4_CURRENT_FORM_STRUCTURE_PASS_OUTSIDE_SEASON")
+                return
+
+            artifact = b"synthetic-form-model"
+            digest = sha256(artifact).hexdigest()
+            model = cur.execute(
+                """insert into ff_private.ff_m4_candidate_models (
+                     model_version,training_scope,training_matches,distinct_clubs,
+                     source_manifest_sha256,eligible_rows_sha256,model_sha256,model_bytes,
+                     code_sha,github_run_id)
+                   values ('m4-team-poisson-shrink12-shadow-v1','2018/19-2024/25-development-only',
+                     1673,26,repeat('a',64),repeat('b',64),%s,%s,repeat('c',40),9928001)
+                   returning id""", (digest, artifact),
+            ).fetchone()["id"]
+            anchor = cur.execute(
+                """insert into ff_private.ff_m4_window_forecasts (
+                     round_number,home_club_key,away_club_key,window_start,window_end,model_id,
+                     revision,source_sha256,observed_at,code_sha,github_run_id,github_run_attempt,
+                     entry_kind,home_provider_id,away_provider_id,
+                     home_win,draw,away_win,expected_home,expected_away)
+                   values (18,'zenit','akron',%s,%s,%s,1,repeat('d',64),clock_timestamp(),
+                     repeat('c',40),9928002,1,'FORECAST','synthetic-home','synthetic-away',
+                     %s,%s,%s,%s,%s) returning id,fixture_key""",
+                (day, day+timedelta(days=3), model, *BASE),
+            ).fetchone()
+            refresh = cur.execute(
+                """insert into ff_private.ff_m4_round_refresh_checks (
+                     original_id,fixture_key,round_number,displayed_day,model_sha256,status,
+                     source_sha256,observed_at,code_sha,github_run_id,github_run_attempt)
+                   values (%s,%s,18,%s,%s,'UNCHANGED_FORECAST',repeat('d',64),
+                     clock_timestamp(),repeat('c',40),9928002,1) returning id""",
+                (anchor["id"], anchor["fixture_key"], day, digest),
+            ).fetchone()["id"]
+            played = {
+                "round_number": 10, "home": "zenit", "away": "rubin",
+                "window_start": (today-timedelta(days=1)).isoformat(),
+                "window_end": (today-timedelta(days=1)).isoformat(),
+                "home_goals": 2, "away_goals": 1,
+            }
+            scheduled = {
+                "round_number": 18, "home": "zenit", "away": "akron",
+                "window_start": day.isoformat(),
+                "window_end": (day+timedelta(days=3)).isoformat(),
+                "home_goals": None, "away_goals": None,
+            }
+            catalog = cur.execute(
+                """insert into ff_private.ff_current_rpl_catalog_observations (
+                     observed_at,rsssf_sha256,matchtv_sha256,code_sha,
+                     github_run_id,github_run_attempt,
+                     rsssf_unique_candidates,matchtv_unique_candidates,
+                     agreed_finished,agreed_scheduled,excluded,facts)
+                   values (clock_timestamp(),repeat('a',64),repeat('b',64),repeat('c',40),
+                     9928003,1,2,2,1,1,238,%s) returning id""",
+                (Jsonb([played, scheduled]),),
+            ).fetchone()["id"]
+            refuse(conn, lambda: capture(
+                cur, anchor, refresh, catalog, digest,
+                source_cut=datetime.now(UTC)+timedelta(hours=1),
+            ), "fresh unchanged original recheck")
+            refuse(conn, lambda: capture(
+                cur, anchor, refresh, "00000000-0000-4000-8000-000000000001", digest,
+            ), "latest primary catalog mismatch")
+            first = capture(cur, anchor, refresh, catalog, digest)
+            assert first["committed_at"] > datetime(2026, 7, 1, tzinfo=UTC)
+            refuse(conn, lambda: capture(
+                cur, anchor, refresh, catalog, digest, revision=2, previous=first["id"],
+            ), "unchanged probabilities")
+            refuse(conn, lambda: cur.execute(
+                "update ff_private.ff_m4_current_form_forecasts set revision=revision where id=%s",
+                (first["id"],),
+            ), "append-only")
+            refuse(conn, lambda: cur.execute(
+                "delete from ff_private.ff_m4_current_form_forecasts where id=%s", (first["id"],),
+            ), "append-only")
+            refuse(conn, lambda: cur.execute(
+                "truncate ff_private.ff_m4_current_form_forecasts",
+            ), "append-only")
+            before = totals(cur)
+            assert set(before) == {"FIRST", "LATEST"}
+            for row in before.values():
+                assert row["captured"] == 1 and row["scored"] == 0
+                assert row["challenger_ll"] is None
+            # Existing clock guard is tested separately. Synthetic future scores
+            # are admitted only in this isolated rollback-only CI database.
+            cur.execute("alter table ff_private.ff_m4_window_result_revisions "
+                        "disable trigger ff_m4_window_result_clock")
+            kickoff = datetime.combine(day, time(18), MSK).astimezone(UTC)
+            observed = kickoff+timedelta(hours=16)
+            outcome = cur.execute(
+                """insert into ff_private.ff_m4_window_result_revisions (
+                     window_forecast_id,fixture_key,revision,result_day,state,reason,
+                     source_match_id,reported_kickoff_at,home_goals,away_goals,matchtv_sha256,
+                     openfoot_sha256,matchtv_observed_at,openfoot_observed_at,
+                     code_sha,github_run_id,github_run_attempt,committed_at)
+                   values (%s,%s,1,%s,'AGREED','PROVIDER_AGREEMENT','synthetic-form-result',
+                     %s,2,1,repeat('d',64),repeat('e',64),%s,%s,repeat('c',40),9928004,1,%s)
+                   returning id""",
+                (anchor["id"], anchor["fixture_key"], day, kickoff, observed, observed, observed),
+            ).fetchone()["id"]
+            for row in totals(cur).values():
+                assert row["scored"] == 1
+                assert isclose(row["paired_ll_gain"], log(.6/.5))
+                assert isclose(row["baseline_brier"], .38)
+                assert isclose(row["challenger_brier"], .245)
+                assert isclose(row["baseline_rps"], .29)
+                assert isclose(row["challenger_rps"], .1825)
+            cur.execute(
+                """insert into ff_private.ff_m4_window_result_revisions (
+                     window_forecast_id,fixture_key,revision,previous_id,result_day,state,reason,
+                     matchtv_sha256,matchtv_observed_at,code_sha,github_run_id,
+                     github_run_attempt,committed_at)
+                   values (%s,%s,2,%s,%s,'UNRESOLVED','CALENDAR_AMBIGUITY',
+                     repeat('f',64),%s,repeat('c',40),9928004,2,%s)""",
+                (anchor["id"], anchor["fixture_key"], outcome, day,
+                 observed+timedelta(hours=1), observed+timedelta(hours=1)),
+            )
+            for row in totals(cur).values():
+                assert row["scored"] == 0 and row["unresolved"] == 1
+                assert row["challenger_ll"] is None
+            cur.execute("alter table ff_private.ff_m4_window_result_revisions "
+                        "enable trigger ff_m4_window_result_clock")
+            assert cur.execute(
+                """select home_win,draw,away_win,expected_home,expected_away
+                   from ff_private.ff_m4_window_forecasts where id=%s""", (anchor["id"],),
+            ).fetchone() == dict(zip(
+                ("home_win", "draw", "away_win", "expected_home", "expected_away"),
+                BASE, strict=True,
+            ))
+    print("M4_CURRENT_FORM_PG17_PASS")
+
+
+if __name__ == "__main__":
+    main()
