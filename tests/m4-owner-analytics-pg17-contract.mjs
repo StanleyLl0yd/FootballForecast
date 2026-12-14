@@ -30,3 +30,6 @@ if(!Array.isArray(snapshot.current_form_forecasts)||!Array.isArray(snapshot.curr
 if(snapshot.window_forecasts.some(f=>f.entry_kind==='FORECAST')&&today>='2026-07-01'
   &&snapshot.current_form_forecasts.length!==1)throw new Error('Synthetic form revision missing');
 console.log('PASS: disposable scoped SQL response accepted by owner web contract');
+
+if(!Array.isArray(snapshot.rpl_rest_coverage)||snapshot.rpl_rest_coverage.length!==3)
+  throw new Error('Calendar context coverage projection missing');

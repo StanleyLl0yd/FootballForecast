@@ -326,3 +326,28 @@ test('form history and matched metrics are distinct from original forecasts',()=
   assert.ok(snapshot([v],[scored,{...scored,stage:'LATEST'}]));
   assert.equal(snapshot([v],[{...scored,paired_ll_gain:.3},{...scored,stage:'LATEST'}]),null);
 });
+
+test('calendar context coverage distinguishes missing observations and unknown teams',()=>{
+  const row={stage:'ALL_RECHECKS',rechecks:4,distinct_fixtures:2,captured:3,not_captured:1,
+    known_home:2,known_away:1,both_known:1,one_known:1,neither_known:1,publication_allowed:false};
+  const first={...row,stage:'FIRST_RECHECK',rechecks:2,captured:1,not_captured:1,
+    known_home:0,known_away:0,both_known:0,one_known:0,neither_known:1};
+  const latest={...row,stage:'LATEST_RECHECK',rechecks:2,captured:2,not_captured:0,
+    known_home:2,known_away:1,both_known:1,one_known:1,neither_known:0};
+  const snapshot=(rpl_rest_coverage)=>parseOwnerSnapshot({...base,rpl_rest_coverage});
+  assert.ok(snapshot([row,first,latest]));
+  const empty=[row,first,latest].map(x=>({...x,rechecks:0,distinct_fixtures:0,captured:0,
+    not_captured:0,known_home:0,known_away:0,both_known:0,one_known:0,neither_known:0}));
+  assert.ok(snapshot(empty));
+  assert.ok(parseOwnerSnapshot(base));
+  for(const bad of [{...row,publication_allowed:true},{...row,input_sha256:'private'},
+    {...row,known_home:3},{...row,both_known:2},{...row,not_captured:0},
+    {...row,distinct_fixtures:0},{...row,stage:'UNKNOWN'},{...row,rechecks:4.5},
+    {...row,neither_known:0}])assert.equal(snapshot([bad,first,latest]),null);
+  for(const bad of [{...first,rechecks:3,not_captured:2},{...first,distinct_fixtures:1}])
+    assert.equal(snapshot([row,bad,latest]),null);
+  assert.equal(snapshot([row,first]),null);
+  assert.equal(snapshot([row,first,first]),null);
+  assert.equal(snapshot([row,{...first,captured:2,not_captured:0,
+    neither_known:2},latest]),null);
+});
