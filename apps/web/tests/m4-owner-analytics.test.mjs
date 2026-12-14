@@ -385,3 +385,23 @@ test('match card evidence keeps actual checks and dynamic versions separate',()=
   const abstain={...f,entry_kind:'ABSTAIN',home_win:null,draw:null,away_win:null};
   assert.equal(matchUpdateEvidence({...s,window_forecasts:[abstain]},abstain).form.state,'NOT_APPLICABLE');
 });
+
+test('form horizon report requires a complete matched comparison or legacy two-stage response',()=>{
+  const m={stage:'FIRST',scope:'ALL_CURRENT_FORM',potential_targets:3,captured:2,scored:1,
+    not_captured:1,pending:1,adverse:0,unresolved:0,corrected:0,baseline_ll:1.1,challenger_ll:1,
+    paired_ll_gain:.1,paired_gain_approx_95pct_halfwidth:null,baseline_brier:.38,challenger_brier:.245,
+    baseline_rps:.29,challenger_rps:.1825,publication_allowed:false,played_final_attested:false};
+  const latest={...m,stage:'LATEST',challenger_ll:.9,paired_ll_gain:.2};
+  const paired={...m,stage:'LATEST_VS_FIRST',captured:1,not_captured:2,pending:0,
+    baseline_ll:1,challenger_ll:.9,paired_ll_gain:.1,baseline_brier:.245,challenger_brier:.2,
+    baseline_rps:.1825,challenger_rps:.15};
+  const parse=rows=>parseOwnerSnapshot({...base,current_form_metrics:rows});
+  assert.ok(parse([m,latest]));
+  assert.ok(parse([m,latest,paired]));
+  assert.equal(parse([m,paired]),null);
+  assert.equal(parse([latest,paired]),null);
+  assert.equal(parse([m,latest,{...paired,potential_targets:4,not_captured:3}]),null);
+  assert.equal(parse([m,latest,{...paired,captured:3,not_captured:0,pending:2}]),null);
+  assert.equal(parse([m,latest,{...paired,scored:2,captured:2,not_captured:1,
+    paired_gain_approx_95pct_halfwidth:.1}]),null);
+});

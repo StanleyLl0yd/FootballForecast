@@ -269,10 +269,43 @@ def main():
             ):
                 refuse(conn, lambda: cur.execute(mutation), "append-only")
             before = totals(cur)
-            assert set(before) == {"FIRST", "LATEST"}
-            for row in before.values():
-                assert row["captured"] == 1 and row["scored"] == 0
-                assert row["challenger_ll"] is None
+            assert set(before) == {"FIRST", "LATEST", "LATEST_VS_FIRST"}
+            for stage, row in before.items():
+                assert row["captured"] == (0 if stage == "LATEST_VS_FIRST" else 1)
+                assert row["scored"] == 0 and row["challenger_ll"] is None
+            # A second prospective day is simulated only in the disposable
+            # rollback fixture; actual production clocks remain immutable.
+            second_at = first["committed_at"] + timedelta(days=1)
+            cur.execute("alter table ff_private.ff_m4_round_refresh_checks "
+                        "disable trigger ff_m4_round_refresh_clock")
+            refresh2 = cur.execute(
+                """insert into ff_private.ff_m4_round_refresh_checks (
+                     original_id,fixture_key,round_number,displayed_day,model_sha256,status,
+                     source_sha256,observed_at,code_sha,github_run_id,github_run_attempt,
+                     checked_at,check_day)
+                   values (%s,%s,18,%s,%s,'UNCHANGED_FORECAST',repeat('d',64),
+                     %s,repeat('c',40),9928006,1,%s,%s) returning id""",
+                (anchor["id"], anchor["fixture_key"], day, digest, second_at,
+                 second_at, second_at.astimezone(MSK).date()),
+            ).fetchone()["id"]
+            cur.execute("alter table ff_private.ff_m4_round_refresh_checks "
+                        "enable trigger ff_m4_round_refresh_clock")
+            cur.execute("alter table ff_private.ff_m4_current_form_forecasts "
+                        "disable trigger ff_m4_current_form_clock")
+            cur.execute(
+                """insert into ff_private.ff_m4_current_form_forecasts (
+                     original_id,refresh_id,catalog_id,fixture_key,revision,previous_id,
+                     model_sha256,source_cut_at,input_sha256,home_win,draw,away_win,
+                     expected_home,expected_away,committed_at)
+                   values (%s,%s,%s,%s,2,%s,%s,%s,repeat('f',64),.7,.2,.1,1.5,.6,%s)""",
+                (anchor["id"], refresh2, catalog, anchor["fixture_key"], first["id"],
+                 digest, second_at, second_at),
+            )
+            cur.execute("alter table ff_private.ff_m4_current_form_forecasts "
+                        "enable trigger ff_m4_current_form_clock")
+            paired = totals(cur)["LATEST_VS_FIRST"]
+            assert paired["captured"] == 1 and paired["pending"] == 1
+            assert paired["scored"] == 0 and paired["challenger_ll"] is None
             # Existing clock guard is tested separately. Synthetic future scores
             # are admitted only in this isolated rollback-only CI database.
             cur.execute("alter table ff_private.ff_m4_window_result_revisions "
@@ -290,13 +323,20 @@ def main():
                    returning id""",
                 (anchor["id"], anchor["fixture_key"], day, kickoff, observed, observed, observed),
             ).fetchone()["id"]
-            for row in totals(cur).values():
+            scored = totals(cur)
+            for stage, before_p, after_p, before_b, after_b, before_r, after_r in (
+                ("FIRST", .5, .6, .38, .245, .29, .1825),
+                ("LATEST", .5, .7, .38, .14, .29, .10),
+                ("LATEST_VS_FIRST", .6, .7, .245, .14, .1825, .10),
+            ):
+                row = scored[stage]
                 assert row["scored"] == 1
-                assert isclose(row["paired_ll_gain"], log(.6/.5))
-                assert isclose(row["baseline_brier"], .38)
-                assert isclose(row["challenger_brier"], .245)
-                assert isclose(row["baseline_rps"], .29)
-                assert isclose(row["challenger_rps"], .1825)
+                assert isclose(row["paired_ll_gain"], log(after_p/before_p))
+                assert isclose(row["baseline_brier"], before_b)
+                assert isclose(row["challenger_brier"], after_b)
+                assert isclose(row["baseline_rps"], before_r)
+                assert isclose(row["challenger_rps"], after_r)
+                assert row["paired_gain_approx_95pct_halfwidth"] is None
             cur.execute(
                 """insert into ff_private.ff_m4_window_result_revisions (
                      window_forecast_id,fixture_key,revision,previous_id,result_day,state,reason,

@@ -79,7 +79,7 @@ export type CurrentFormForecast = {
   expected_home:number; expected_away:number; source_cut_at:string; committed_at:string;
 };
 export type CurrentFormMetric = {
-  stage:'FIRST'|'LATEST'; scope:'ALL_CURRENT_FORM';
+  stage:'FIRST'|'LATEST'|'LATEST_VS_FIRST'; scope:'ALL_CURRENT_FORM';
   potential_targets:number; captured:number; scored:number; not_captured:number;
   pending:number; adverse:number; unresolved:number; corrected:number;
   baseline_ll:number|null; challenger_ll:number|null; paired_ll_gain:number|null;
@@ -363,11 +363,11 @@ function currentFormHistory(value:unknown,readAt:string,forecasts:unknown):boole
   return value.length===1001||[...newest.values()].every(x=>x.revision===1);
 }
 function currentFormMetrics(value:unknown):boolean {
-  if(!Array.isArray(value)||(value.length!==0&&value.length!==2))return false;
-  const seen=new Set<string>();
+  if(!Array.isArray(value)||![0,2,3].includes(value.length))return false;
+  const seen=new Map<string,CurrentFormMetric>();
   for(const x of value){
     if(!obj(x)||!keys(x,'stage scope potential_targets captured scored not_captured pending adverse unresolved corrected baseline_ll challenger_ll paired_ll_gain paired_gain_approx_95pct_halfwidth baseline_brier challenger_brier baseline_rps challenger_rps publication_allowed played_final_attested')
-      ||(x.stage!=='FIRST'&&x.stage!=='LATEST')||seen.has(x.stage)||x.scope!=='ALL_CURRENT_FORM'
+      ||(x.stage!=='FIRST'&&x.stage!=='LATEST'&&x.stage!=='LATEST_VS_FIRST')||seen.has(x.stage)||x.scope!=='ALL_CURRENT_FORM'
       ||x.publication_allowed!==false||x.played_final_attested!==false
       ||!int(x.potential_targets,0,104)||!int(x.captured,0,x.potential_targets)
       ||!int(x.scored,0,x.captured)||x.not_captured!==x.potential_targets-x.captured
@@ -384,9 +384,15 @@ function currentFormMetrics(value:unknown):boolean {
         ||(x.scored===1?x.paired_gain_approx_95pct_halfwidth!==null:
           !num(x.paired_gain_approx_95pct_halfwidth,0,100)))return false;
     }
-    seen.add(x.stage);
+    seen.set(x.stage,x as CurrentFormMetric);
   }
-  return true;
+  if(value.length===0)return true;
+  const first=seen.get('FIRST'),latest=seen.get('LATEST'),paired=seen.get('LATEST_VS_FIRST');
+  if(!first||!latest||first.potential_targets!==latest.potential_targets
+    ||(value.length===3)!==Boolean(paired))return false;
+  return !paired||(paired.potential_targets===first.potential_targets
+    &&paired.captured<=Math.min(first.captured,latest.captured)
+    &&paired.scored<=Math.min(first.scored,latest.scored));
 }
 function calendarContextCoverage(value:unknown):boolean {
   if(!Array.isArray(value)||value.length!==3)return false;

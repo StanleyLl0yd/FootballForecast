@@ -1,6 +1,8 @@
 -- Paired prospective form evaluation, private SELECT-only.
 -- Compare first and latest form versions separately with the original
 -- frozen forecast on exactly the eligible scored fixtures in each group.
+-- LATEST_VS_FIRST compares distinct first/latest form versions on one paired
+-- cohort, with first form as baseline. No single-version fixture qualifies.
 with stages(stage) as (values ('FIRST'),('LATEST')),
 targets as (
   select stages.stage,f.round_number,f.id,f.home_win,f.draw,f.away_win,
@@ -52,6 +54,28 @@ targets as (
     case when outcome is not null then
       power(form_h-(outcome=0)::int,2)+power(form_h+form_d-(outcome<2)::int,2) end form_rps
   from targets
+), paired as (
+  -- Require genuinely distinct immutable revisions. Select versions before
+  -- considering outcomes; a later correction affects both sides together.
+  select 'LATEST_VS_FIRST'::text as stage,a.round_number,a.id,
+    case when b.revision>a.revision and a.form_id is not null
+      and b.form_id is not null then b.form_id end as form_id,
+    b.state,b.result_revision,
+    case when b.revision>a.revision and a.form_id is not null
+      and b.form_id is not null and a.outcome=b.outcome then b.outcome end as outcome,
+    case when b.revision>a.revision and a.outcome=b.outcome then a.form_ll end as base_ll,
+    case when b.revision>a.revision and a.outcome=b.outcome then b.form_ll end as form_ll,
+    case when b.revision>a.revision and a.outcome=b.outcome then a.form_brier end as base_brier,
+    case when b.revision>a.revision and a.outcome=b.outcome then b.form_brier end as form_brier,
+    case when b.revision>a.revision and a.outcome=b.outcome then a.form_rps end as base_rps,
+    case when b.revision>a.revision and a.outcome=b.outcome then b.form_rps end as form_rps
+  from scores a join scores b on a.id=b.id and b.stage='LATEST'
+  where a.stage='FIRST'
+), comparisons as (
+  select stage,round_number,id,form_id,state,result_revision,outcome,
+    base_ll,form_ll,base_brier,form_brier,base_rps,form_rps from scores
+  union all
+  select * from paired
 )
 select stage,case when grouping(round_number)=1 then 'ALL_CURRENT_FORM'
        else concat('RPL_2026_27_R',round_number) end as scope,
@@ -68,6 +92,6 @@ select stage,case when grouping(round_number)=1 then 'ALL_CURRENT_FORM'
        avg(base_brier) as baseline_brier,avg(form_brier) as challenger_brier,
        avg(base_rps) as baseline_rps,avg(form_rps) as challenger_rps,
        false as publication_allowed,false as played_final_attested
-from scores
+from comparisons
 group by grouping sets ((stage,round_number),(stage))
 order by stage,grouping(round_number),round_number;

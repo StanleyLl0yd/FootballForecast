@@ -88,9 +88,10 @@ begin
        or s->'current_form_forecasts'->0->>'home_win'<>'0.6'
        or s->'window_forecasts'->0->>'home_win'<>'0.5'
        or (select count(*) from jsonb_object_keys(s->'current_form_forecasts'->0))<>9
-       or jsonb_array_length(s->'current_form_metrics')<>2
+       or jsonb_array_length(s->'current_form_metrics')<>3
        or exists(select 1 from jsonb_array_elements(s->'current_form_metrics') m
-         where (m->>'captured')::integer<>1 or (m->>'scored')::integer<>0
+         where (m->>'captured')::integer<>case when m->>'stage'='LATEST_VS_FIRST' then 0 else 1 end
+           or (m->>'scored')::integer<>0
            or m->'challenger_ll' is distinct from 'null'::jsonb)
     then raise exception 'Form projection changed baseline or lost evidence'; end if;
   end if;
