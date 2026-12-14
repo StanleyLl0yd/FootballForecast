@@ -11,8 +11,9 @@ Implementation status 2026-12-14: D1/D2 and U1–U4b released, including
 0027/0028 and both guarded owner RPC history extensions. Genuine scheduled
 D2 capture and prospective accuracy, and actual owner OAuth browser
 acceptance, remain open. See [checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
-D3a calendar-separation observation capture is a candidate; no model
-coefficient or production activation until tested.
+D3a calendar-separation observation capture passed exact-head checks and
+merged as #447; see checkpoint for production activation. No model coefficient.
+D4 #448 is a separate admission candidate; no actual scheduler or writer.
 
 - [x] #438 links factual calendar to original forecast/abstention. #439/#440
   released; separate cold-start study 0026 active. Actual scheduled capture,
@@ -29,8 +30,11 @@ coefficient or production activation until tested.
 - [ ] D3: bounded zero-cost current team availability, official lineups, coaches,
   transfers, rest and verified venue/weather observations; prove incremental
   feature value before use. Unknown means unknown, not zero or healthy.
-- [ ] D4: per-match official-lineup refresh around T-60 and final T-1 target,
-  actual fresh status/kickoff corroboration and server-side pre-kickoff gate.
+- [ ] D4: per-match official-lineup refresh around T-60 and final T-1 target.
+  Confirm both official starting XIs at both slots; reconfirm at T-1 including
+  late changes (owner correction 2026-12-14, #304 comment 7692789856).
+  Missing/stale/conflicting lineups prohibit a new forecast. Require actual
+  fresh status/kickoff corroboration and server-side pre-kickoff gate.
   Validate no-cost scheduler and eligible sources; no precision guarantee from
   GitHub cron. Missing/late slot is explicitly missed, not backfilled. Replan on
   schedule changes, never reopen after possible play.
