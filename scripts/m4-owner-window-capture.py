@@ -35,6 +35,7 @@ from football_forecast.research.m4_round_refresh import (
     RefreshAnchor, baseline_refresh_status, nearest_round_displays, refresh_cutoff,
     refresh_day_allowed,
 )
+from football_forecast.research.m4_rpl_rest_context import admit_rpl_rest_context
 from football_forecast.research.m4_window_calendar import (
     WindowFixture,
     discover_window_fixtures,
@@ -676,6 +677,38 @@ def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids):
     return failed
 
 
+def store_rpl_rest_context(conn, *, refresh_id, catalog_id, context, ids, corrections, home, away):
+    """Persist only independently admitted calendar context, never a new forecast."""
+    fingerprint = sha256(json.dumps({
+        "method": "m4-rpl-calendar-separation-v1",
+        "catalog": str(catalog_id), "target": [home, away], "ids": sorted(ids.items()),
+        "corrections": sorted(
+            [[s.home, s.away, s.day.isoformat(), s.state, s.home_goals, s.away_goals,
+              s.committed_at.isoformat()] for s in corrections],
+            key=lambda row: json.dumps(row, separators=(",", ":")),
+        ),
+    }, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+    previous = tuple(g.previous_match_day if g is not None else None
+                     for g in (context.home, context.away))
+    with conn.transaction(), conn.cursor() as cur:
+        row = cur.execute(
+            """insert into ff_private.ff_m4_rpl_rest_context (
+                 refresh_id,catalog_id,source_cut_at,input_sha256,window_start,window_end,
+                 home_previous_day,away_previous_day)
+               values (%s,%s,%s,%s,%s,%s,%s,%s)
+               returning refresh_id,catalog_id,source_cut_at,window_start,window_end,
+                         home_previous_day,away_previous_day,committed_at,publication_allowed""",
+            (refresh_id, catalog_id, context.input_cut_at, fingerprint,
+             context.window_start, context.window_end, *previous),
+        ).fetchone()
+        expected = (refresh_id, catalog_id, context.input_cut_at,
+                    context.window_start, context.window_end, *previous)
+        if (row is None or row[:7] != expected or row[7] < context.input_cut_at
+                or row[7]+timedelta(minutes=15)>day_cutoff(context.window_start)
+                or row[8] is not False):
+            raise DataError("M4_RPL_REST_CONTEXT_READBACK")
+
+
 def capture_current_form(conn, model_id, candidate, ids):
     """Reuse the actual same-run D1 checks and latest immutable current facts."""
     with conn.transaction(), conn.cursor() as cur:
@@ -684,6 +717,9 @@ def capture_current_form(conn, model_id, candidate, ids):
             "select to_regclass('ff_private.ff_m4_current_form_forecasts') is not null"
         ).fetchone() != (True,):
             return 0
+        rest_installed = cur.execute(
+            "select to_regclass('ff_private.ff_m4_rpl_rest_context') is not null"
+        ).fetchone() == (True,)
         source_cut = cur.execute("select clock_timestamp()").fetchone()[0].astimezone(UTC)
         catalog = cur.execute(
             """select id,observed_at,committed_at,agreed_finished,agreed_scheduled,facts
@@ -699,8 +735,10 @@ def capture_current_form(conn, model_id, candidate, ids):
         originals = cur.execute(
             """select r.id,f.id,f.fixture_key,f.home_club_key,f.away_club_key,
                       f.home_provider_id,f.away_provider_id,r.round_number,r.displayed_day,
-                      f.window_start,r.schedule_id,p.id,p.revision,p.home_win,p.draw,p.away_win,
-                      p.expected_home,p.expected_away
+                      f.window_start,r.schedule_id,
+                      exists(select 1 from ff_private.ff_m4_current_form_forecasts c
+                             where c.refresh_id=r.id) as form_captured,
+                      p.id,p.revision,p.home_win,p.draw,p.away_win,p.expected_home,p.expected_away
                from ff_private.ff_m4_round_refresh_checks r
                join ff_private.ff_m4_window_forecasts f on f.id=r.original_id
                left join lateral (
@@ -710,14 +748,18 @@ def capture_current_form(conn, model_id, candidate, ids):
                where f.model_id=%s and f.season='2026/27' and f.revision=1
                  and f.entry_kind='FORECAST' and r.status='UNCHANGED_FORECAST'
                  and r.github_run_id=%s and r.github_run_attempt=%s and r.code_sha=%s
-                 and r.checked_at<=%s
-                 and not exists(select 1 from ff_private.ff_m4_current_form_forecasts c
-                                where c.refresh_id=r.id)""",
+                 and r.checked_at<=%s""",
             (model_id, int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"]),
              os.environ["GITHUB_SHA"], source_cut),
         ).fetchall()
         if not originals:
             return 0
+        rest_captured = set()
+        if rest_installed:
+            rest_captured = {row[0] for row in cur.execute(
+                """select refresh_id from ff_private.ff_m4_rpl_rest_context
+                   where refresh_id=any(%s)""", ([row[0] for row in originals],),
+            ).fetchall()}
         # Both result ledgers are current-window-only; no R15 or holdout query.
         corrections = tuple(ResultEvidence(
             h, a, day, state, hg, ag, committed.astimezone(UTC),
@@ -749,19 +791,39 @@ def capture_current_form(conn, model_id, candidate, ids):
     failed = 0
     for original in originals:
         (refresh_id, original_id, key, home, away, home_id, away_id, number, displayed_day,
-         window_start, schedule_id, previous_id, revision, *previous_values) = original
+         window_start, schedule_id, form_captured, previous_id, revision, *previous_values) = original
+        rest_pending = rest_installed and refresh_id not in rest_captured
+        if form_captured and not rest_pending:
+            continue
         if ids.get(home) != home_id or ids.get(away) != away_id:
             continue
         cutoff = day_cutoff(displayed_day if schedule_id is not None else window_start)
         if source_cut + timedelta(minutes=15) > cutoff:
             continue
+        admission = dict(
+            observed_at=observed.astimezone(UTC), committed_at=committed.astimezone(UTC),
+            as_of=source_cut, facts=facts, agreed_finished=finished,
+            agreed_scheduled=scheduled, ids=ids, home=home, away=away,
+            target_round=number, target_day=displayed_day, corrections=corrections,
+        )
+        if rest_pending:
+            try:
+                context = admit_rpl_rest_context(**admission)
+            except (DataError, ValueError):
+                context = None
+            if (context is not None
+                    and source_cut+timedelta(minutes=15)<=day_cutoff(context.window_start)):
+                try:
+                    store_rpl_rest_context(
+                        conn, refresh_id=refresh_id, catalog_id=catalog_id, context=context,
+                        ids=ids, corrections=corrections, home=home, away=away,
+                    )
+                except (DataError, psycopg.Error, ValueError):
+                    failed += 1
+        if form_captured:
+            continue
         try:
-            form = admit_current_form(
-                observed_at=observed.astimezone(UTC), committed_at=committed.astimezone(UTC),
-                as_of=source_cut, facts=facts, agreed_finished=finished,
-                agreed_scheduled=scheduled, ids=ids, home=home, away=away,
-                target_round=number, target_day=displayed_day, corrections=corrections,
-            )
+            form = admit_current_form(**admission)
             result = current_form_distribution(
                 candidate, ids, home, away, form, issued_at=source_cut, cutoff=cutoff,
             )

@@ -7,6 +7,13 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 
 ## Immediate P0 — round-focused dynamic forecasting (owner direction 2026-12-13)
 
+Implementation status 2026-12-14: D1/D2 and U1–U4b released, including
+0027/0028 and both guarded owner RPC history extensions. Genuine scheduled
+D2 capture and prospective accuracy, and actual owner OAuth browser
+acceptance, remain open. See [checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
+D3a calendar-separation observation capture is a candidate; no model
+coefficient or production activation until tested.
+
 - [x] #438 links factual calendar to original forecast/abstention. #439/#440
   released; separate cold-start study 0026 active. Actual scheduled capture,
   live owner browser retrieval and future result evidence remain pending.

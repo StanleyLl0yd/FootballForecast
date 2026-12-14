@@ -10,7 +10,10 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from football_forecast.research.m4_current_form_source import CLUBS
+
 REPORT = Path("research/sql/m4_owner_current_form_evaluation.sql").read_text(encoding="utf-8")
+REST_REPORT = Path("research/sql/m4_owner_rpl_rest_coverage.sql").read_text(encoding="utf-8")
 MSK = ZoneInfo("Europe/Moscow")
 BASE = (.5, .3, .2, 1.2, .8)
 FORM = (.6, .25, .15, 1.4, .7)
@@ -46,6 +49,19 @@ def capture(cur, anchor, refresh, catalog, digest, *, source_cut=None, revision=
     ).fetchone()
 
 
+def rest_capture(cur, refresh, catalog, start, end, *, home=None, away=None, source_cut=None):
+    if source_cut is None:
+        source_cut = cur.execute("select clock_timestamp() t").fetchone()["t"]
+    return cur.execute(
+        """insert into ff_private.ff_m4_rpl_rest_context (
+             refresh_id,catalog_id,source_cut_at,input_sha256,window_start,window_end,
+             home_previous_day,away_previous_day,committed_at)
+           values (%s,%s,%s,repeat('e',64),%s,%s,%s,%s,'2000-01-01')
+           returning committed_at,home_previous_day,away_previous_day""",
+        (refresh, catalog, source_cut, start, end, home, away),
+    ).fetchone()
+
+
 def main():
     if (not __debug__ or os.environ.get("M4_DISPOSABLE_CI") != "1"
             or os.environ.get("GITHUB_ACTIONS") != "true"
@@ -70,10 +86,21 @@ def main():
                         "select has_table_privilege(%s,%s,%s) allowed",
                         (role, table, privilege),
                     ).fetchone()["allowed"]
+            rest_table = "ff_private.ff_m4_rpl_rest_context"
+            assert cur.execute(
+                "select relrowsecurity and relforcerowsecurity as forced "
+                "from pg_class where oid=%s::regclass", (rest_table,),
+            ).fetchone()["forced"]
+            for role in ("anon", "authenticated", "service_role"):
+                assert not cur.execute(
+                    "select has_table_privilege(%s,%s,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE') "
+                    "or has_any_column_privilege(%s,%s,'SELECT,INSERT,UPDATE') as allowed",
+                    (role, rest_table, role, rest_table),
+                ).fetchone()["allowed"]
             assert all(row["scored"] == 0 for row in totals(cur).values())
             today = datetime.now(MSK).date()
             day = max(date(2027, 2, 26), today+timedelta(days=2))
-            if today < date(2026, 7, 2) or day+timedelta(days=3) >= date(2027, 7, 1):
+            if today < date(2026, 7, 2) or day+timedelta(days=4) >= date(2027, 7, 1):
                 print("M4_CURRENT_FORM_STRUCTURE_PASS_OUTSIDE_SEASON")
                 return
 
@@ -151,6 +178,96 @@ def main():
             refuse(conn, lambda: cur.execute(
                 "truncate ff_private.ff_m4_current_form_forecasts",
             ), "append-only")
+            # D3a shares this same synthetic immutable recheck and primary catalog.
+            for row in cur.execute(REST_REPORT).fetchall():
+                assert row["rechecks"] == 1 and row["not_captured"] == 1
+                assert row["captured"] == row["neither_known"] == 0
+            end = day+timedelta(days=3)
+            last = today-timedelta(days=1)
+            refuse(conn, lambda: rest_capture(
+                cur, refresh, catalog, day, end, home=last,
+            ), "claimed gap lacks complete calendar evidence")
+            refuse(conn, lambda: rest_capture(
+                cur, refresh, catalog, day, end, source_cut=datetime.now(UTC)+timedelta(hours=1),
+            ), "fresh original recheck")
+            with conn.transaction(force_rollback=True):
+                unknown = rest_capture(cur, refresh, catalog, day, end)
+                assert unknown["home_previous_day"] is None and unknown["away_previous_day"] is None
+                for row in cur.execute(REST_REPORT).fetchall():
+                    assert row["captured"] == row["neither_known"] == 1
+                    assert row["not_captured"] == row["both_known"] == row["one_known"] == 0
+            # One complete directed club calendar; the opponent remains incomplete.
+            pairs = [(h, a) for other in sorted(CLUBS-{"zenit"})
+                     for h, a in (("zenit", other), (other, "zenit"))
+                     if (h, a) != ("zenit", "akron")]
+            full_club = [scheduled]
+            for (h, a), n in zip(pairs, (n for n in range(1, 31) if n != 18), strict=True):
+                prior = (h, a) == ("zenit", "rubin")
+                fact_day = last if prior else end+timedelta(days=1)
+                full_club.append({
+                    "round_number": n, "home": h, "away": a,
+                    "window_start": fact_day.isoformat(), "window_end": fact_day.isoformat(),
+                    "home_goals": 2 if prior else None, "away_goals": 1 if prior else None,
+                })
+            newer = cur.execute(
+                """insert into ff_private.ff_current_rpl_catalog_observations (
+                     observed_at,rsssf_sha256,matchtv_sha256,code_sha,
+                     github_run_id,github_run_attempt,
+                     rsssf_unique_candidates,matchtv_unique_candidates,
+                     agreed_finished,agreed_scheduled,excluded,facts)
+                   values (clock_timestamp(),repeat('a',64),repeat('b',64),repeat('c',40),
+                     9929003,1,30,30,1,29,210,%s) returning id""",
+                (Jsonb(full_club),),
+            ).fetchone()["id"]
+            refuse(conn, lambda: rest_capture(
+                cur, refresh, catalog, day, end,
+            ), "latest primary catalog mismatch")
+            # A conflicting prior observation for another pair invalidates a
+            # claimed gap. Synthetic adversarial result is rollback-only.
+            with conn.transaction(force_rollback=True):
+                other = cur.execute(
+                    """insert into ff_private.ff_m4_window_forecasts (
+                         round_number,home_club_key,away_club_key,window_start,window_end,model_id,
+                         revision,source_sha256,observed_at,code_sha,github_run_id,github_run_attempt,
+                         entry_kind,home_provider_id,away_provider_id,
+                         home_win,draw,away_win,expected_home,expected_away)
+                       values (19,'zenit','rubin',%s,%s,%s,1,repeat('d',64),clock_timestamp(),
+                         repeat('c',40),9929004,1,'FORECAST','synthetic-home','synthetic-rubin',
+                         %s,%s,%s,%s,%s) returning id,fixture_key""",
+                    (day, end, model, *BASE),
+                ).fetchone()
+                cur.execute("alter table ff_private.ff_m4_window_result_revisions "
+                            "disable trigger ff_m4_window_result_clock")
+                cur.execute(
+                    """insert into ff_private.ff_m4_window_result_revisions (
+                         window_forecast_id,fixture_key,revision,result_day,state,reason,
+                         matchtv_sha256,matchtv_observed_at,code_sha,github_run_id,github_run_attempt)
+                       values (%s,%s,1,%s,'UNRESOLVED','CALENDAR_AMBIGUITY',
+                         repeat('f',64),clock_timestamp(),repeat('c',40),9929004,1)""",
+                    (other["id"], other["fixture_key"], max(today,date(2027,1,1))),
+                )
+                cur.execute("alter table ff_private.ff_m4_window_result_revisions "
+                            "enable trigger ff_m4_window_result_clock")
+                refuse(conn, lambda: rest_capture(
+                    cur, refresh, newer, day, end, home=last,
+                ), "conflicting result evidence")
+            known = rest_capture(cur, refresh, newer, day, end, home=last)
+            assert known["committed_at"] > datetime(2026, 7, 1, tzinfo=UTC)
+            assert known["home_previous_day"] == last and known["away_previous_day"] is None
+            for row in cur.execute(REST_REPORT).fetchall():
+                assert row["rechecks"] == row["distinct_fixtures"] == row["captured"] == 1
+                assert row["known_home"] == row["one_known"] == 1
+                assert row["known_away"] == row["both_known"] == row["neither_known"] == 0
+                assert row["not_captured"] == 0
+            refuse(conn, lambda: rest_capture(
+                cur, refresh, newer, day, end, home=last,
+            ), "duplicate key")
+            for mutation in (
+                "update ff_private.ff_m4_rpl_rest_context set window_start=window_start",
+                "delete from ff_private.ff_m4_rpl_rest_context",
+                "truncate ff_private.ff_m4_rpl_rest_context",
+            ):
+                refuse(conn, lambda: cur.execute(mutation), "append-only")
             before = totals(cur)
             assert set(before) == {"FIRST", "LATEST"}
             for row in before.values():
@@ -203,6 +320,7 @@ def main():
                 BASE, strict=True,
             ))
     print("M4_CURRENT_FORM_PG17_PASS")
+    print("M4_RPL_REST_CONTEXT_PG17_PASS")
 
 
 if __name__ == "__main__":
