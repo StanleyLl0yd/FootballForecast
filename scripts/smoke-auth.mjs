@@ -140,6 +140,10 @@ async function testServer(name, overrides) {
     const admin = await get('/admin');
     assert.ok([303,307,308].includes(admin.status), `${name}: admin is protected`);
     assert.equal(new URL(admin.headers.get('location'),origin).pathname, '/setup');
+    const championship=await get('/championship');
+    assert.ok([303,307,308].includes(championship.status), `${name}: championship is protected`);
+    assert.equal(new URL(championship.headers.get('location'),origin).pathname,'/setup');
+    assert.doesNotMatch(await championship.text(),/Расчётная турнирная таблица|Календарь и результаты/);
     const research = await get('/admin/research');
     assert.ok([303,307,308].includes(research.status),
       `${name}: owner research console must redirect before rendering`);

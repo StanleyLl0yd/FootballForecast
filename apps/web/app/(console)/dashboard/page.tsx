@@ -3,8 +3,18 @@ import {CalendarDays,ChartNoAxesCombined,Database,FlaskConical} from 'lucide-rea
 import {readPublicOverview} from '@/lib/public-overview';
 import {readLatestCatalogUpdate,readOverdueScheduledCount} from '@/lib/current-freshness';
 import Link from 'next/link';
+import {ownerAccess} from '@/lib/auth';
+import {readOwnerAnalytics} from '@/lib/owner-analytics';
+import {OwnerHome} from '@/components/owner-home';
 export const dynamic='force-dynamic';
+export const revalidate=0;
 export default async function Dashboard(){
+  let isOwner=false;
+  try {isOwner=await ownerAccess();} catch { /* Fail closed. */ }
+  if(isOwner){
+    const owner=await readOwnerAnalytics({round:0,team:''});
+    return <OwnerHome snapshot={owner.state==='ready'?owner.snapshot:null}/>;
+  }
   const [data,latest,overdue]=await Promise.all([
     readPublicOverview(),readLatestCatalogUpdate(),readOverdueScheduledCount()
   ]);
@@ -13,7 +23,7 @@ export default async function Dashboard(){
     :'—';
   const connection=data.state==='ready'?'Публичная база подключена':
     data.state==='not_configured'?'Публичная база ещё не настроена':'Данные временно недоступны';
-  return <><PageHeading eyebrow="ОБЗОР / РОССИЙСКАЯ ПРЕМЬЕР-ЛИГА" title="Футбольная аналитика" subtitle="Прогнозы и статистика с проверяемым происхождением данных. Время: Москва (МСК)."/><div className="stat-grid"><div className="stat"><span>Матчей в базе</span><strong>{data.matches ?? "—"}</strong><small>{connection}</small></div><div className="stat"><span>Опубликованных прогнозов</span><strong>{data.forecasts ?? "—"}</strong><small>{data.state==="ready"?"Публичный архив":"Нет подтверждённых данных"}</small></div><div className="stat"><span>Log Loss</span><strong>—</strong><small>Частные исследовательские метрики не являются публичными прогнозами</small></div><div className="stat"><span>Последнее изменение записи</span><strong>{lastChange}</strong><small>Публичные матчи 2026/27 и далее; не время синхронизации</small></div></div><section className="panel informative"><h2>Актуальность каталога</h2>{overdue.state==='ready'?overdue.count>0?<p>Каталог отстаёт: у {overdue.count} матчей время начала прошло более двух часов назад, но статус остаётся «запланирован». Это не означает, что встречи не состоялись. <Link href="/matches">Матчи с неподтверждённым результатом</Link>.</p>:<p>Просроченных статусов не обнаружено; это не подтверждает полноту календаря.</p>:<p>Актуальность статусов проверить не удалось.</p>}<p>Публичный каталог не является обновляемой в реальном времени лентой результатов. Отсутствие ближайших матчей в базе не означает отсутствие матчей РПЛ.</p></section><div className="panel-grid"><section className="panel"><div className="panel-heading"><CalendarDays size={18}/><h2>Ближайшие матчи</h2></div>{data.fixtures.length ? <ul className="fixture-list">{data.fixtures.map(f=>
+  return <><PageHeading eyebrow="ОБЗОР / РОССИЙСКАЯ ПРЕМЬЕР-ЛИГА" title="Футбольная аналитика" subtitle="Прогнозы и статистика с проверяемым происхождением данных. Время: Москва (МСК)."/><section className="panel informative"><h2>Личный кабинет</h2><p>Актуальный календарь, прогнозы и аналитика доступны владельцу после входа. <Link href="/login">Войти через GitHub</Link>.</p></section><div className="stat-grid"><div className="stat"><span>Матчей в базе</span><strong>{data.matches ?? "—"}</strong><small>{connection}</small></div><div className="stat"><span>Опубликованных прогнозов</span><strong>{data.forecasts ?? "—"}</strong><small>{data.state==="ready"?"Публичный архив":"Нет подтверждённых данных"}</small></div><div className="stat"><span>Log Loss</span><strong>—</strong><small>Частные исследовательские метрики не являются публичными прогнозами</small></div><div className="stat"><span>Последнее изменение записи</span><strong>{lastChange}</strong><small>Публичные матчи 2026/27 и далее; не время синхронизации</small></div></div><section className="panel informative"><h2>Актуальность каталога</h2>{overdue.state==='ready'?overdue.count>0?<p>Каталог отстаёт: у {overdue.count} матчей время начала прошло более двух часов назад, но статус остаётся «запланирован». Это не означает, что встречи не состоялись. <Link href="/matches">Матчи с неподтверждённым результатом</Link>.</p>:<p>Просроченных статусов не обнаружено; это не подтверждает полноту календаря.</p>:<p>Актуальность статусов проверить не удалось.</p>}<p>Публичный каталог не является обновляемой в реальном времени лентой результатов. Отсутствие ближайших матчей в базе не означает отсутствие матчей РПЛ.</p></section><div className="panel-grid"><section className="panel"><div className="panel-heading"><CalendarDays size={18}/><h2>Ближайшие матчи</h2></div>{data.fixtures.length ? <ul className="fixture-list">{data.fixtures.map(f=>
   <li key={f.id}><strong>{f.home} - {f.away}</strong>
   <span>{new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Moscow'}).format(new Date(f.kickoffAt))} МСК</span></li>
 )}</ul> : <EmptyState

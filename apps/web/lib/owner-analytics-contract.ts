@@ -416,3 +416,63 @@ export function summarizeTeamForecasts(rows:readonly WindowForecast[],scope:Scop
       actualAgainst:evaluated.length?actualAgainst:null},
   };
 }
+
+export function nearestCatalogRound(c:CurrentCatalog,readAt:string):number|null {
+  if(!instant(readAt))return null;
+  const today=moscowDay(readAt);
+  const upcoming=catalogEntries(c).map(({fact})=>fact)
+    .filter(f=>f.home_goals===null&&f.away_goals===null&&f.window_end>=today)
+    .sort((a,b)=>a.window_start.localeCompare(b.window_start)||a.round_number-b.round_number);
+  return upcoming[0]?.round_number??null;
+}
+
+export type Standing={team:string;played:number;wins:number;draws:number;losses:number;
+  goalsFor:number;goalsAgainst:number;points:number};
+
+/** Provisional score-only table, never an official league ranking. */
+export function provisionalStandings(s:Snapshot):Standing[]|null {
+  const c=s.current_catalog;
+  if(!c||!instant(s.read_at)||!catalog(c,s.read_at)||s.window_forecasts.length>1000)return null;
+  const today=moscowDay(s.read_at);
+  const facts=catalogEntries(c).map(({fact})=>fact);
+  if(facts.length!==240||facts.some(f=>f.home_goals===null&&f.window_end<today))return null;
+  // The validated full directed fixture set contains every pair and all 30 rounds.
+  const table=new Map<string,Standing>(Object.keys(CLUBS).map(team=>[team,{
+    team,played:0,wins:0,draws:0,losses:0,goalsFor:0,goalsAgainst:0,points:0,
+  }]));
+  const byPair=new Map(facts.map(f=>[f.home+':'+f.away,f]));
+  const originals=new Set<string>();
+  for(const f of s.window_forecasts){
+    if(f.revision!==1)continue;
+    const key=f.home_club_key+':'+f.away_club_key;
+    if(originals.has(key))return null;
+    originals.add(key);
+    if(f.latest_result_state===null)continue;
+    const fact=byPair.get(key);
+    if(!fact)return null;
+    if(f.latest_result_state==='AGREED'){
+      if(fact.home_goals!==f.agreed_home_goals||fact.away_goals!==f.agreed_away_goals
+        ||fact.window_end!==f.latest_reported_result_day)return null;
+    }else if(fact.home_goals!==null)return null;
+  }
+  const playedDays=new Set<string>();
+  for(const f of facts){
+    if(f.home_goals===null||f.away_goals===null)continue;
+    for(const team of [f.home,f.away]){
+      const key=f.window_end+':'+team;
+      if(playedDays.has(key))return null;
+      playedDays.add(key);
+    }
+    const h=table.get(f.home),a=table.get(f.away);
+    if(!h||!a)return null;
+    h.played++;a.played++;h.goalsFor+=f.home_goals;h.goalsAgainst+=f.away_goals;
+    a.goalsFor+=f.away_goals;a.goalsAgainst+=f.home_goals;
+    if(f.home_goals>f.away_goals){h.wins++;a.losses++;h.points+=3;}
+    else if(f.home_goals<f.away_goals){a.wins++;h.losses++;a.points+=3;}
+    else{h.draws++;a.draws++;h.points++;a.points++;}
+  }
+  if(![...table.values()].some(t=>t.played>0))return null;
+  return [...table.values()].sort((a,b)=>b.points-a.points
+    ||(b.goalsFor-b.goalsAgainst)-(a.goalsFor-a.goalsAgainst)
+    ||b.goalsFor-a.goalsFor||clubName(a.team).localeCompare(clubName(b.team),'ru'));
+}
