@@ -255,3 +255,23 @@ test('catalog coverage matches only the immutable original directed fixture in s
   assert.equal(catalogForecastStatus({...fact,round_number:19},[f],all).state,'ROUND_MISMATCH');
   assert.equal(catalogForecastStatus({...fact,home_goals:2,away_goals:0},[f],all).state,'FORECAST');
 });
+
+
+test('round refresh projection is optional, bounded, and never a new forecast',()=>{
+  const readAt='2026-12-14T08:00:00Z';
+  const check={fixture_key:f.fixture_key,round_number:18,check_day:'2026-12-14',
+    checked_at:'2026-12-14T07:00:00Z',observed_at:'2026-12-14T06:59:00Z',
+    status:'UNCHANGED_FORECAST',corroborated_schedule:false};
+  const snapshot=(round_refreshes)=>parseOwnerSnapshot({...base,read_at:readAt,window_forecasts:[f],round_refreshes});
+  assert.ok(snapshot([]));
+  assert.ok(snapshot([check]));
+  for(const bad of [
+    {...check,source_sha256:'private'}, {...check,fixture_key:'rpl-2026-27-other'},
+    {...check,status:'UNCHANGED_ABSTENTION'}, {...check,check_day:'2026-12-15'},
+    {...check,observed_at:'2026-12-14T07:01:00Z'}, {...check,checked_at:'2026-12-14T09:00:00Z'},
+    {...check,observed_at:'2026-12-14T04:59:00Z'}, {...check,corroborated_schedule:1},
+  ])assert.equal(snapshot([bad]),null);
+  assert.equal(snapshot([check,check]),null);
+  assert.equal(snapshot(Array(1002).fill(check)),null);
+  assert.ok(parseOwnerSnapshot({...base,read_at:readAt,window_forecasts:[f]}));
+});

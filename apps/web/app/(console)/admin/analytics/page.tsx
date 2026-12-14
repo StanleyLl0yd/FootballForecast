@@ -2,7 +2,7 @@ import 'server-only';
 import {PageHeading} from '@/components/empty-state';
 import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {
-  CLUBS,catalogEntries,catalogFactLabel,catalogForecastStatus,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseCatalogRound,parseOwnerScope,percent,reasonLabel,
+  CLUBS,catalogEntries,catalogFactLabel,catalogForecastStatus,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,parseCatalogRound,parseOwnerScope,percent,reasonLabel,roundRefreshLabel,
   summarizeCatalogTeam,summarizeTeamForecasts,type CatalogForecastStatus,type CurrentCatalog,type Scope,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
 } from '@/lib/owner-analytics-contract';
 
@@ -206,6 +206,18 @@ function RevisionHistory({s}:{s:Snapshot}) {
   const labels=new Map(s.window_forecasts.map(f=>[f.fixture_key,fixtureLabel(f)]));
   return <section className="panel informative">
     <h2>История наблюдений</h2>
+    <h3>Регулярные проверки прогнозов</h3>
+    {s.round_refreshes===undefined?<p>Журнал пока недоступен в этом интерфейсе.</p>:
+      !s.round_refreshes.length?<p>В выбранной группе ещё нет сохранённых проверок.</p>:
+        <><p>Проверка не является новой версией прогноза. Первоначальные вероятности сохраняются.</p>
+          {s.round_refreshes.length>1000&&<p role="status">Показаны 1000 последних проверок. Уточните тур или команду.</p>}
+          <div className="owner-table-scroll"><table className="owner-table"><thead>
+            <tr><th scope="col">Матч</th><th scope="col">Проверка</th><th scope="col">Решение</th></tr></thead>
+            <tbody>{s.round_refreshes.slice(0,1000).map(v=><tr key={v.fixture_key+':'+v.check_day}>
+              <td><a href={'#window-'+v.fixture_key}>{labels.get(v.fixture_key)??v.fixture_key}</a></td>
+              <td>{displayTime(v.checked_at)}<small>Источник: {displayTime(v.observed_at)}</small></td>
+              <td>{roundRefreshLabel(v.status)}<small>{v.corroborated_schedule?'Расписание согласовано':'Календарное окно'}</small></td>
+            </tr>)}</tbody></table></div></>}
     <h3>Расписание</h3>
     {!s.schedules.length?<p>Согласованных изменений расписания ещё нет.</p>:
       <div className="owner-table-scroll"><table className="owner-table"><thead>

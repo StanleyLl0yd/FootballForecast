@@ -63,10 +63,16 @@ export type CurrentCatalog = {
   agreed_finished:number; agreed_scheduled:number; excluded:number; facts:CatalogFact[];
   supplements?:CatalogSupplement[];
 };
+export type RoundRefresh = {
+  fixture_key:string; round_number:number; check_day:string; checked_at:string; observed_at:string;
+  status:'UNCHANGED_FORECAST'|'UNCHANGED_ABSTENTION'|'INPUT_OR_OUTPUT_CHANGED';
+  corroborated_schedule:boolean;
+};
 export type Snapshot = {
   version:1; read_at:string; window_forecasts:WindowForecast[]; strict_forecasts:StrictForecast[];
   window_metrics:WindowMetrics[]; strict_metrics:StrictMetrics[]; schedules:Schedule[]; results:Result[];
   current_catalog?:CurrentCatalog|null;
+  round_refreshes?:RoundRefresh[];
 };
 
 type Row=Record<string,unknown>;
@@ -235,13 +241,45 @@ function catalog(value:unknown,readAt:string):boolean {
   }
   return true;
 }
+function refreshHistory(value:unknown,readAt:string,forecasts:unknown):boolean {
+  if(!Array.isArray(value)||value.length>1001||!Array.isArray(forecasts))return false;
+  const originals=new Map<string,WindowForecast>();
+  for(const f of forecasts as WindowForecast[]){
+    if(f.revision!==1)continue;
+    if(originals.has(f.fixture_key))return false;
+    originals.set(f.fixture_key,f);
+  }
+  const seen=new Set<string>();
+  for(const x of value){
+    if(!obj(x)||!keys(x,'fixture_key round_number check_day checked_at observed_at status corroborated_schedule')
+      ||!fixture(x.fixture_key)||!int(x.round_number,18,30)||!day(x.check_day)
+      ||!instant(x.checked_at)||!instant(x.observed_at)||moscowDay(x.checked_at)!==x.check_day
+      ||moscowDay(x.observed_at)!==x.check_day||Date.parse(x.observed_at)>Date.parse(x.checked_at)
+      ||Date.parse(x.checked_at)-Date.parse(x.observed_at)>7200000
+      ||Date.parse(x.checked_at)>Date.parse(readAt)||typeof x.corroborated_schedule!=='boolean'
+      ||!['UNCHANGED_FORECAST','UNCHANGED_ABSTENTION','INPUT_OR_OUTPUT_CHANGED'].includes(String(x.status))
+      ||typeof x.fixture_key!=='string')return false;
+    const f=originals.get(x.fixture_key),key=x.fixture_key+':'+x.check_day;
+    if(!f||seen.has(key)||Date.parse(x.checked_at)<Date.parse(f.committed_at)
+      ||(x.status==='UNCHANGED_FORECAST'&&f.entry_kind!=='FORECAST')
+      ||(x.status==='UNCHANGED_ABSTENTION'&&f.entry_kind!=='ABSTAIN'))return false;
+    seen.add(key);
+  }
+  return true;
+}
+export function roundRefreshLabel(status:RoundRefresh['status']):string {
+  return status==='UNCHANGED_FORECAST'?'Вероятности не изменились':
+    status==='UNCHANGED_ABSTENTION'?'Причина воздержания не изменилась':
+    'Входные данные или решение изменились; новый прогноз не сохранён';
+}
 export function parseOwnerSnapshot(value:unknown):Snapshot|null {
-  if(!obj(value)||!keys(value,'version read_at window_forecasts strict_forecasts window_metrics strict_metrics schedules results'+(Object.hasOwn(value,'current_catalog')?' current_catalog':''))
+  if(!obj(value)||!keys(value,'version read_at window_forecasts strict_forecasts window_metrics strict_metrics schedules results'+(Object.hasOwn(value,'current_catalog')?' current_catalog':'')+(Object.hasOwn(value,'round_refreshes')?' round_refreshes':''))
     ||value.version!==1||!instant(value.read_at)
     ||!rows(value.window_forecasts,windowRow)||!rows(value.strict_forecasts,strictRow)
     ||!rows(value.window_metrics,windowMetric,32)||!rows(value.strict_metrics,strictMetric,32)
     ||!rows(value.schedules,schedule)||!rows(value.results,result)
-    ||(Object.hasOwn(value,'current_catalog')&&!catalog(value.current_catalog,value.read_at))) return null;
+    ||(Object.hasOwn(value,'current_catalog')&&!catalog(value.current_catalog,value.read_at))
+    ||(Object.hasOwn(value,'round_refreshes')&&!refreshHistory(value.round_refreshes,value.read_at,value.window_forecasts))) return null;
   return value as unknown as Snapshot;
 }
 
