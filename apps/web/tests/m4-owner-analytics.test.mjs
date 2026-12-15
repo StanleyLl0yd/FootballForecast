@@ -405,3 +405,28 @@ test('form horizon report requires a complete matched comparison or legacy two-s
   assert.equal(parse([m,latest,{...paired,scored:2,captured:2,not_captured:1,
     paired_gain_approx_95pct_halfwidth:.1}]),null);
 });
+
+test('cold-start evaluation distinguishes absence and same-cohort preliminary scores',()=>{
+  const empty={scope:'ALL_COLD_START',classification:'PRIVATE_PROSPECTIVE_COLD_START',
+    potential_targets:0,captured:0,not_captured:0,scored:0,not_scored:0,pending:0,adverse:0,
+    unresolved:0,corrected:0,capture_fraction:null,cold_ll:null,league_ll:null,uniform_ll:null,
+    cold_brier:null,league_brier:null,uniform_brier:null,cold_rps:null,league_rps:null,uniform_rps:null,
+    league_ll_gain:null,league_gain_approx_halfwidth:null,uniform_ll_gain:null,uniform_gain_approx_halfwidth:null,
+    publication_allowed:false,actual_kickoff_attested:false,played_final_attested:false};
+  const parse=cold_start_metrics=>parseOwnerSnapshot({...base,cold_start_metrics});
+  assert.ok(parseOwnerSnapshot(base));
+  assert.ok(parse(empty));
+  const pending={...empty,potential_targets:2,captured:1,not_captured:1,not_scored:1,pending:1,capture_fraction:.5};
+  assert.ok(parse(pending));
+  assert.equal(parse({...pending,cold_ll:0}),null);
+  assert.equal(parse({...pending,capture_fraction:1}),null);
+  const scored={...pending,pending:0,scored:1,not_scored:0,cold_ll:Math.log(2),
+    league_ll:-Math.log(.4),uniform_ll:Math.log(3),cold_brier:.38,league_brier:.54,
+    uniform_brier:2/3,cold_rps:.29,league_rps:.45,uniform_rps:5/9,
+    league_ll_gain:Math.log(1.25),uniform_ll_gain:Math.log(1.5)};
+  assert.ok(parse(scored));
+  for(const bad of [{...scored,league_ll_gain:0},{...scored,uniform_ll:0},{...scored,uniform_rps:1},
+    {...scored,uniform_gain_approx_halfwidth:.1},{...scored,scored:2},
+    {...scored,publication_allowed:true},{...scored,source_match_id:'private'}])
+    assert.equal(parse(bad),null);
+});

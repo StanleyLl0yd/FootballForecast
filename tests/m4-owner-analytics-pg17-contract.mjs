@@ -34,3 +34,8 @@ console.log('PASS: disposable scoped SQL response accepted by owner web contract
 
 if(!Array.isArray(snapshot.rpl_rest_coverage)||snapshot.rpl_rest_coverage.length!==3)
   throw new Error('Calendar context coverage projection missing');
+
+if(!snapshot.cold_start_metrics||snapshot.cold_start_metrics.scored!==0
+  ||snapshot.cold_start_metrics.cold_ll!==null
+  ||snapshot.cold_start_metrics.captured!==snapshot.cold_start_forecasts.length)
+  throw new Error('Pending scoped cold-start evaluation missing or fabricated');

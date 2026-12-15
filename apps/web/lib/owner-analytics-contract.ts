@@ -78,6 +78,17 @@ export type CurrentFormForecast = {
   fixture_key:string; revision:number; home_win:number; draw:number; away_win:number;
   expected_home:number; expected_away:number; source_cut_at:string; committed_at:string;
 };
+export type ColdStartMetrics = {
+  scope:'ALL_COLD_START'; classification:'PRIVATE_PROSPECTIVE_COLD_START';
+  potential_targets:number; captured:number; not_captured:number; scored:number; not_scored:number;
+  pending:number; adverse:number; unresolved:number; corrected:number; capture_fraction:number|null;
+  cold_ll:number|null; league_ll:number|null; uniform_ll:number|null;
+  cold_brier:number|null; league_brier:number|null; uniform_brier:number|null;
+  cold_rps:number|null; league_rps:number|null; uniform_rps:number|null;
+  league_ll_gain:number|null; league_gain_approx_halfwidth:number|null;
+  uniform_ll_gain:number|null; uniform_gain_approx_halfwidth:number|null;
+  publication_allowed:false; actual_kickoff_attested:false; played_final_attested:false;
+};
 export type CurrentFormMetric = {
   stage:'FIRST'|'LATEST'|'LATEST_VS_FIRST'; scope:'ALL_CURRENT_FORM';
   potential_targets:number; captured:number; scored:number; not_captured:number;
@@ -99,6 +110,7 @@ export type Snapshot = {
   current_catalog?:CurrentCatalog|null;
   round_refreshes?:RoundRefresh[];
   cold_start_forecasts?:ColdStartForecast[];
+  cold_start_metrics?:ColdStartMetrics;
   current_form_forecasts?:CurrentFormForecast[];
   current_form_metrics?:CurrentFormMetric[];
   rpl_rest_coverage?:CalendarContextCoverage[];
@@ -362,6 +374,31 @@ function currentFormHistory(value:unknown,readAt:string,forecasts:unknown):boole
   }
   return value.length===1001||[...newest.values()].every(x=>x.revision===1);
 }
+function coldStartMetrics(x:unknown):boolean {
+  if(!obj(x)||!keys(x,'scope classification potential_targets captured not_captured scored not_scored pending adverse unresolved corrected capture_fraction cold_ll league_ll uniform_ll cold_brier league_brier uniform_brier cold_rps league_rps uniform_rps league_ll_gain league_gain_approx_halfwidth uniform_ll_gain uniform_gain_approx_halfwidth publication_allowed actual_kickoff_attested played_final_attested')
+    ||x.scope!=='ALL_COLD_START'||x.classification!=='PRIVATE_PROSPECTIVE_COLD_START'
+    ||x.publication_allowed!==false||x.actual_kickoff_attested!==false||x.played_final_attested!==false
+    ||!int(x.potential_targets,0,104)||!int(x.captured,0,x.potential_targets)
+    ||x.not_captured!==x.potential_targets-x.captured||!int(x.scored,0,x.captured)
+    ||x.not_scored!==x.captured-x.scored||!int(x.pending,0,x.captured)
+    ||!int(x.adverse,0,x.captured)||!int(x.unresolved,0,x.captured)
+    ||x.pending+x.adverse+x.unresolved+x.scored!==x.captured||!int(x.corrected,0,x.captured)
+    ||(x.potential_targets===0?x.capture_fraction!==null:
+      !num(x.capture_fraction,0,1)||!near(x.capture_fraction,x.captured/x.potential_targets)))return false;
+  const measures=[x.cold_ll,x.league_ll,x.uniform_ll,x.cold_brier,x.league_brier,x.uniform_brier,
+    x.cold_rps,x.league_rps,x.uniform_rps,x.league_ll_gain,x.uniform_ll_gain,
+    x.league_gain_approx_halfwidth,x.uniform_gain_approx_halfwidth];
+  if(x.scored===0)return measures.every(v=>v===null);
+  return num(x.cold_ll,0,35)&&num(x.league_ll,0,35)&&num(x.uniform_ll,0,35)
+    &&near(x.uniform_ll,Math.log(3))&&num(x.cold_brier,0,2)&&num(x.league_brier,0,2)
+    &&num(x.uniform_brier,0,2)&&near(x.uniform_brier,2/3)
+    &&num(x.cold_rps,0,2)&&num(x.league_rps,0,2)&&num(x.uniform_rps,0,2)
+    &&x.uniform_rps>=2/9-1e-8&&x.uniform_rps<=5/9+1e-8
+    &&num(x.league_ll_gain,-35,35)&&near(x.league_ll_gain,x.league_ll-x.cold_ll)
+    &&num(x.uniform_ll_gain,-35,35)&&near(x.uniform_ll_gain,x.uniform_ll-x.cold_ll)
+    &&(x.scored===1?x.league_gain_approx_halfwidth===null&&x.uniform_gain_approx_halfwidth===null:
+      num(x.league_gain_approx_halfwidth,0,100)&&num(x.uniform_gain_approx_halfwidth,0,100));
+}
 function currentFormMetrics(value:unknown):boolean {
   if(!Array.isArray(value)||![0,2,3].includes(value.length))return false;
   const seen=new Map<string,CurrentFormMetric>();
@@ -423,7 +460,7 @@ function calendarContextCoverage(value:unknown):boolean {
   });
 }
 export function parseOwnerSnapshot(value:unknown):Snapshot|null {
-  if(!obj(value)||!keys(value,'version read_at window_forecasts strict_forecasts window_metrics strict_metrics schedules results'+(Object.hasOwn(value,'current_catalog')?' current_catalog':'')+(Object.hasOwn(value,'round_refreshes')?' round_refreshes':'')+(Object.hasOwn(value,'cold_start_forecasts')?' cold_start_forecasts':'')+(Object.hasOwn(value,'current_form_forecasts')?' current_form_forecasts':'')+(Object.hasOwn(value,'current_form_metrics')?' current_form_metrics':'')+(Object.hasOwn(value,'rpl_rest_coverage')?' rpl_rest_coverage':''))
+  if(!obj(value)||!keys(value,'version read_at window_forecasts strict_forecasts window_metrics strict_metrics schedules results'+(Object.hasOwn(value,'current_catalog')?' current_catalog':'')+(Object.hasOwn(value,'round_refreshes')?' round_refreshes':'')+(Object.hasOwn(value,'cold_start_forecasts')?' cold_start_forecasts':'')+(Object.hasOwn(value,'cold_start_metrics')?' cold_start_metrics':'')+(Object.hasOwn(value,'current_form_forecasts')?' current_form_forecasts':'')+(Object.hasOwn(value,'current_form_metrics')?' current_form_metrics':'')+(Object.hasOwn(value,'rpl_rest_coverage')?' rpl_rest_coverage':''))
     ||value.version!==1||!instant(value.read_at)
     ||!rows(value.window_forecasts,windowRow)||!rows(value.strict_forecasts,strictRow)
     ||!rows(value.window_metrics,windowMetric,32)||!rows(value.strict_metrics,strictMetric,32)
@@ -431,6 +468,7 @@ export function parseOwnerSnapshot(value:unknown):Snapshot|null {
     ||(Object.hasOwn(value,'current_catalog')&&!catalog(value.current_catalog,value.read_at))
     ||(Object.hasOwn(value,'round_refreshes')&&!refreshHistory(value.round_refreshes,value.read_at,value.window_forecasts))
     ||(Object.hasOwn(value,'cold_start_forecasts')&&!coldStartHistory(value.cold_start_forecasts,value.read_at,value.window_forecasts))
+    ||(Object.hasOwn(value,'cold_start_metrics')&&!coldStartMetrics(value.cold_start_metrics))
     ||(Object.hasOwn(value,'current_form_forecasts')&&!currentFormHistory(value.current_form_forecasts,value.read_at,value.window_forecasts))
     ||(Object.hasOwn(value,'current_form_metrics')&&!currentFormMetrics(value.current_form_metrics))
     ||(Object.hasOwn(value,'rpl_rest_coverage')&&!calendarContextCoverage(value.rpl_rest_coverage))) return null;

@@ -2,6 +2,7 @@ import 'server-only';
 import {PageHeading} from '@/components/empty-state';
 import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {CurrentFormAccuracy} from '@/components/current-form-accuracy';
+import {ColdStartAccuracy} from '@/components/cold-start-accuracy';
 import {CalendarContextCoveragePanel} from '@/components/calendar-context-coverage';
 import {
   CLUBS,catalogEntries,catalogFactLabel,catalogForecastStatus,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,matchUpdateEvidence,parseCatalogRound,parseOwnerScope,percent,reasonLabel,roundRefreshLabel,
@@ -379,6 +380,7 @@ export default async function Page({searchParams}:{searchParams:Promise<Record<s
       </section>
       <ColdStartPanel s={s}/>
       <CurrentFormPanel s={s}/>
+      <ColdStartAccuracy metrics={s.cold_start_metrics}/>
       <CurrentFormAccuracy rows={s.current_form_metrics}/>
       <CalendarContextCoveragePanel rows={s.rpl_rest_coverage}/>
       <MetricTable rows={s.window_metrics} title="Оценка прогнозов по календарным окнам"/>

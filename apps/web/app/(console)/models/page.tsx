@@ -6,6 +6,7 @@ import {readOwnerAnalytics} from '@/lib/owner-analytics';
 import {decimal,displayTime,percent,type Metrics} from '@/lib/owner-analytics-contract';
 import {selectModelAccuracy} from '@/lib/model-accuracy';
 import {CurrentFormAccuracy} from '@/components/current-form-accuracy';
+import {ColdStartAccuracy} from '@/components/cold-start-accuracy';
 import {CalendarContextCoveragePanel} from '@/components/calendar-context-coverage';
 
 export const dynamic='force-dynamic';
@@ -108,6 +109,7 @@ export default async function Page(){
       <AccuracyPanel title="Отдельная контрольная выборка R15" metrics={accuracy.strict}/>
     </div>}
     {snapshot&&<>
+      <ColdStartAccuracy metrics={snapshot.cold_start_metrics}/>
       <CurrentFormAccuracy rows={snapshot.current_form_metrics}/>
       <CalendarContextCoveragePanel rows={snapshot.rpl_rest_coverage}/>
     </>}
