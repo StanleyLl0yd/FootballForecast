@@ -25,7 +25,9 @@ def test_weekly_winter_and_daily_active_season():
     assert refresh_period_start(NOW + timedelta(days=7)) == date(2026, 12, 21)
     assert refresh_period_start(datetime(2027, 2, 23, tzinfo=UTC)) == date(2027, 2, 22)
     assert refresh_period_start(START) == DAY
-    assert refresh_period_start(START - timedelta(days=1), spring_result_seen=True) == DAY-timedelta(days=1)
+    assert refresh_period_start(
+        START - timedelta(days=1), spring_result_seen=True,
+    ) == DAY - timedelta(days=1)
 
 
 def test_period_boundary_uses_moscow_day_and_not_scheduled_time():
