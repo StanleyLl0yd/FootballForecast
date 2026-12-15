@@ -38,16 +38,20 @@ def nearest_round_displays(
                         key=lambda row: row.key))
 
 
-def refresh_day_allowed(observed_at: datetime, *, spring_result_seen: bool = False) -> bool:
-    """Weekly before the reviewed spring restart, daily thereafter.
+def refresh_period_start(observed_at: datetime, *, spring_result_seen: bool = False) -> date:
+    """Start of the actual Moscow cadence period, never a backdated check.
 
-    An earlier genuine spring result permits daily checks. Calendar acquisition
-    can run more frequently to detect changes; this controls baseline checks.
+    Before the reviewed spring restart, use Monday of the observed week.
+    A delayed scheduled run can fill that week's missing original checks.
+    The serialized runner excludes checks already recorded in the period;
+    the database still assigns and validates the real server date.
     """
     if not isinstance(observed_at, datetime) or observed_at.tzinfo != UTC:
         raise DataError("M4_ROUND_REFRESH_CLOCK")
     today = observed_at.astimezone(MSK).date()
-    return spring_result_seen or today >= date(2027, 2, 26) or today.weekday() == 0
+    if spring_result_seen or today >= date(2027, 2, 26):
+        return today
+    return today - timedelta(days=today.weekday())
 
 
 def refresh_cutoff(

@@ -33,7 +33,7 @@ otherwise; original earliest planned day when no schedule is confirmed.
 Do not cross possible play based on a later uncorroborated date. A matched
 day-only observation does not authorize minute-level targets. Unchanged
 checks reference original probabilities; mismatches are explicit and cannot
-overwrite them. No additional source request or credential. D1 permits one actual recheck per original per Moscow day; on a winter non-Monday it skips refresh before the reviewed 26 February restart (an observed earlier spring result permits daily checks). February's existing calendar acquisition can still run daily to discover changes. The new private SQL report distinguishes unchanged forecasts, unchanged abstentions and input/output changes; it is not a forecast-version or quality claim.
+overwrite them. No additional source request or credential. D1 permits one actual recheck per original per Moscow calendar week during winter, and per Moscow day from the reviewed 26 February restart (an observed earlier spring result permits daily checks). The serialized protected runner excludes existing checks since the start of the actual period, so a delayed Monday run can fill missing checks on Tuesday or later without backdating or duplicating completed checks. The database retains its actual-day uniqueness, server clock, schedule and prospective cutoff guards. Calendar acquisition frequency and source budget are unchanged. The new private SQL report distinguishes unchanged forecasts, unchanged abstentions and input/output changes; it is not a forecast-version or quality claim.
 
 D2 adds a separate empirically validated dynamic prediction lineage, using
 form and team strength first. D3 adds verified availability, starting
