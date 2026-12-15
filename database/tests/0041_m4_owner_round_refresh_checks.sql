@@ -111,7 +111,7 @@ begin
   if has_column_privilege('ff_owner_analytics_definer','ff_private.ff_m4_cold_start_forecasts',
         'home_model_key','SELECT')
      or has_column_privilege('ff_owner_analytics_definer','ff_private.ff_m4_cold_start_result_revisions',
-        'source_match_id','SELECT')
+        'matchtv_sha256','SELECT')
      or not has_function_privilege('ff_owner_analytics',
        'ff_private.ff_owner_cold_start_forecasts(integer,text)','EXECUTE')
      or not exists(select 1 from pg_proc where
