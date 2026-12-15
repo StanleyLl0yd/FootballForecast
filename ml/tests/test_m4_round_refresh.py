@@ -6,7 +6,7 @@ from football_forecast.research.m4_round_refresh import (
     baseline_refresh_status,
     nearest_round_displays,
     refresh_cutoff,
-    refresh_day_allowed,
+    refresh_period_start,
 )
 from football_forecast.research.m4_window_calendar import ScheduledDisplay
 
@@ -20,11 +20,23 @@ def display(round_number=18, day=DAY, clock="18:00"):
 
 
 def test_weekly_winter_and_daily_active_season():
-    assert refresh_day_allowed(NOW)
-    assert not refresh_day_allowed(NOW + timedelta(days=1))
-    assert not refresh_day_allowed(datetime(2027, 2, 23, tzinfo=UTC))
-    assert refresh_day_allowed(START)
-    assert refresh_day_allowed(START - timedelta(days=1), spring_result_seen=True)
+    for delay in range(7):
+        assert refresh_period_start(NOW + timedelta(days=delay)) == date(2026, 12, 14)
+    assert refresh_period_start(NOW + timedelta(days=7)) == date(2026, 12, 21)
+    assert refresh_period_start(datetime(2027, 2, 23, tzinfo=UTC)) == date(2027, 2, 22)
+    assert refresh_period_start(START) == DAY
+    assert refresh_period_start(
+        START - timedelta(days=1), spring_result_seen=True,
+    ) == DAY - timedelta(days=1)
+
+
+def test_period_boundary_uses_moscow_day_and_not_scheduled_time():
+    before = datetime(2026, 12, 20, 20, 59, 59, tzinfo=UTC)
+    after = before + timedelta(seconds=1)
+    assert refresh_period_start(before) == date(2026, 12, 14)
+    assert refresh_period_start(after) == date(2026, 12, 21)
+    assert refresh_period_start(datetime(2027, 1, 1, tzinfo=UTC)) == date(2026, 12, 28)
+    assert refresh_period_start(datetime(2027, 2, 25, 21, tzinfo=UTC)) == DAY
 
 
 def test_nearest_round_respects_calendar_and_does_not_skip_current_day():
