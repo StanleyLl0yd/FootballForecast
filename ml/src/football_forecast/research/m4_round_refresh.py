@@ -38,18 +38,21 @@ def nearest_round_displays(
                         key=lambda row: row.key))
 
 
-def refresh_period_start(observed_at: datetime, *, spring_result_seen: bool = False) -> date:
+def refresh_period_start(
+    observed_at: datetime, *, spring_result_seen: bool = False, extra_check: bool = False,
+) -> date:
     """Start of the actual Moscow cadence period, never a backdated check.
 
     Before the reviewed spring restart, use Monday of the observed week.
     A delayed scheduled run can fill that week's missing original checks.
     The serialized runner excludes checks already recorded in the period;
     the database still assigns and validates the real server date.
+    An explicitly owner-requested extra check uses the actual day only.
     """
     if not isinstance(observed_at, datetime) or observed_at.tzinfo != UTC:
         raise DataError("M4_ROUND_REFRESH_CLOCK")
     today = observed_at.astimezone(MSK).date()
-    if spring_result_seen or today >= date(2027, 2, 26):
+    if extra_check or spring_result_seen or today >= date(2027, 2, 26):
         return today
     return today - timedelta(days=today.weekday())
 

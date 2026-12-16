@@ -26,7 +26,8 @@ jobs:
          github.event.comment.user.id == 131160519 &&
          github.event.comment.user.login == 'StanleyLl0yd' &&
          github.event.comment.author_association == 'OWNER' &&
-         github.event.comment.body == '/m4-window-capture'))
+         (github.event.comment.body == '/m4-window-capture' ||
+          github.event.comment.body == '/m4-window-capture-extra')))
     environment: m1-source-import
     runs-on: ubuntu-latest
     timeout-minutes: 8
@@ -41,6 +42,7 @@ jobs:
         shell: bash
         env:
           M4_WINDOW_AUTHORIZED: 'true'
+          M4_EXTRA_REFRESH: ${{ github.event_name == 'issue_comment' && github.event.comment.body == '/m4-window-capture-extra' }}
           OPENFOOT_API_KEY: ${{ secrets.OPENFOOT_API_KEY }}
           PGHOST: ${{ secrets.M1_PGHOST }}
           PGUSER: ${{ secrets.M1_PGUSER }}
