@@ -766,9 +766,9 @@ def capture_current_form(conn, model_id, candidate, ids):
         corrections = tuple(ResultEvidence(
             h, a, day, state, hg, ag, committed.astimezone(UTC),
         ) for h, a, day, state, hg, ag, committed in cur.execute(
-            """select h,a,day,state,hg,ag,committed_at from (
+            """select h,a,result_day,state,hg,ag,committed_at from (
                  select distinct on (s.fixture_key)
-                   f.home_club_key h,f.away_club_key a,s.result_day day,s.state,
+                   f.home_club_key h,f.away_club_key a,s.result_day as result_day,s.state,
                    s.home_goals hg,s.away_goals ag,s.committed_at
                  from ff_private.ff_m4_window_result_revisions s
                  join ff_private.ff_m4_window_forecasts f on f.id=s.window_forecast_id
@@ -777,9 +777,9 @@ def capture_current_form(conn, model_id, candidate, ids):
                  order by s.fixture_key,s.revision desc
                ) champion
                union all
-               select h,a,day,state,hg,ag,committed_at from (
+               select h,a,result_day,state,hg,ag,committed_at from (
                  select distinct on (s.fixture_key)
-                   f.home_club_key h,f.away_club_key a,s.result_day day,s.state,
+                   f.home_club_key h,f.away_club_key a,s.result_day as result_day,s.state,
                    s.home_goals hg,s.away_goals ag,s.committed_at
                  from ff_private.ff_m4_cold_start_result_revisions s
                  join ff_private.ff_m4_cold_start_forecasts c on c.id=s.cold_start_id
