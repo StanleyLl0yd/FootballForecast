@@ -33,7 +33,7 @@ from football_forecast.research.m4_future_shadow import FROZEN_MODEL_SHA256, sea
 from football_forecast.research.m4_private_candidate import private_candidate_distribution
 from football_forecast.research.m4_round_refresh import (
     RefreshAnchor, baseline_refresh_status, nearest_round_displays, refresh_cutoff,
-    refresh_day_allowed,
+    refresh_period_start,
 )
 from football_forecast.research.m4_rpl_rest_context import admit_rpl_rest_context
 from football_forecast.research.m4_window_calendar import (
@@ -68,6 +68,9 @@ def gate():
         or os.getenv("GITHUB_TRIGGERING_ACTOR") != "StanleyLl0yd"
         or os.getenv("GITHUB_EVENT_NAME") not in {"issue_comment", "schedule", "workflow_dispatch"}
         or os.getenv("M4_WINDOW_AUTHORIZED") != "true"
+        or os.getenv("M4_EXTRA_REFRESH", "false") not in {"true", "false"}
+        or (os.getenv("M4_EXTRA_REFRESH") == "true"
+            and os.getenv("GITHUB_EVENT_NAME") != "issue_comment")
         or not re.fullmatch(r"[a-f0-9]{40}", os.getenv("GITHUB_SHA", ""))
         or not all(re.fullmatch(r"[1-9]\d*", os.getenv(key, ""))
                    for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
@@ -600,12 +603,12 @@ def evaluate_window_results(conn, raw, observed_at, model_id):
     return failed
 
 
-def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids):
+def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids, *, extra_check=False):
     """Recheck the nearest round using the existing source and frozen candidate."""
-    if not refresh_day_allowed(
+    period_start = refresh_period_start(
         observed_at, spring_result_seen=bool(calendar_results(raw, observed_at)),
-    ):
-        return 0
+        extra_check=extra_check,
+    )
     displays = nearest_round_displays(scheduled_displays(raw, observed_at), observed_at)
     if not displays:
         return 0
@@ -631,8 +634,7 @@ def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids):
                    ) s on true
                    where f.model_id=%s and f.revision=1
                      and not exists(select 1 from ff_private.ff_m4_round_refresh_checks c
-                         where c.original_id=f.id and c.check_day=
-                           (statement_timestamp() at time zone 'Europe/Moscow')::date)
+                         where c.original_id=f.id and c.check_day >= %s)
                      and not exists(select 1 from ff_private.ff_m4_window_forecasts p
                          where p.fixture_key=f.fixture_key and p.model_id=f.model_id
                            and p.revision<>1)
@@ -640,7 +642,7 @@ def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids):
                          where o.fixture_key=f.fixture_key)
                      and not exists(select 1 from ff_private.ff_m4_cold_start_result_revisions o
                          where o.fixture_key=f.fixture_key)""",
-                (model_id,),
+                (model_id, period_start),
             ).fetchall()
         }
     failed = 0
@@ -892,7 +894,10 @@ def main():
         failed += refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids)
         failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
         failed += capture_cold_start(conn, raw, observed_at, model_id, candidate, ids)
-        failed += record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids)
+        failed += record_round_refreshes(
+            conn, raw, observed_at, model_id, candidate, ids,
+            extra_check=os.getenv("M4_EXTRA_REFRESH") == "true",
+        )
         failed += capture_current_form(conn, model_id, candidate, ids)
         failed += evaluate_window_results(conn, raw, observed_at, model_id)
         if failed:
