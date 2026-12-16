@@ -78,3 +78,157 @@ begin
 end;
 $scope$;
 reset role;
+
+-- Disposable fixture only: evaluate the real owner RPC, then restore the pending
+-- fixture for the existing web-contract test. No production clock is modified.
+\if :{?m4_disposable_ci}
+\if :m4_disposable_ci
+savepoint cold_metrics_scoring;
+do $fixture$
+declare c record; kickoff timestamptz; observed timestamptz;
+begin
+  select id,fixture_key,window_start,committed_at into c
+  from ff_private.ff_m4_cold_start_forecasts where github_run_id=9927042;
+  if not found then return; end if;
+  if (select count(*) from ff_private.ff_m4_cold_start_forecasts)<>1
+     or exists(select 1 from ff_private.ff_m4_cold_start_result_revisions)
+     or not exists(select 1 from ff_private.ff_m4_window_forecasts
+       where github_run_id=9927041 and home_club_key='rodina' and away_club_key='rubin')
+  then raise exception 'Expected isolated synthetic cold-start fixture'; end if;
+  kickoff:=(c.window_start::timestamp+interval '18 hours') at time zone 'Europe/Moscow';
+  observed:=kickoff+interval '3 hours';
+  -- A future committed result must not become visible to the owner RPC.
+  -- Clock guard is independently tested in m4-cold-start-pg17-roundtrip.py.
+  alter table ff_private.ff_m4_cold_start_result_revisions
+    disable trigger ff_m4_cold_start_result_clock;
+  insert into ff_private.ff_m4_cold_start_result_revisions (
+    cold_start_id,fixture_key,revision,result_day,state,reason,source_match_id,
+    reported_kickoff_at,home_goals,away_goals,matchtv_sha256,openfoot_sha256,
+    matchtv_observed_at,openfoot_observed_at,code_sha,github_run_id,github_run_attempt,committed_at)
+  values(c.id,c.fixture_key,1,c.window_start,'AGREED','PROVIDER_AGREEMENT',
+    'synthetic-owner-cold-result',kickoff,2,1,repeat('a',64),repeat('b',64),
+    observed,observed,repeat('c',40),9927044,1,observed);
+  alter table ff_private.ff_m4_cold_start_result_revisions
+    enable trigger ff_m4_cold_start_result_clock;
+end;
+$fixture$;
+set local role authenticated;
+set local request.jwt.claims = '{"role":"authenticated","sub":"00000000-0000-4000-8000-000000000101","session_id":"00000000-0000-4000-8000-000000000201"}';
+do $future$
+declare m jsonb;
+begin
+  m:=public.ff_owner_analytics_rpc(18,'rodina')->'cold_start_metrics';
+  if (m->>'scored')::int<>0 or m->'cold_ll' is distinct from 'null'::jsonb
+     or (m->>'pending')::int<>(m->>'captured')::int
+  then raise exception 'Future cold-start result visible'; end if;
+end;
+$future$;
+reset role;
+rollback to savepoint cold_metrics_scoring;
+
+-- Arithmetic-only logical result fixture: the hypothetical spring observation
+-- is projected into the current disposable transaction's visibility horizon.
+-- This deliberately simulates a scored ledger row, not real clock admission.
+-- Never use this fixture for chronological or production acceptance.
+do $scored_seed$
+declare c record; kickoff timestamptz; observed timestamptz;
+begin
+  select id,fixture_key,window_start into c
+  from ff_private.ff_m4_cold_start_forecasts where github_run_id=9927042;
+  if not found then return; end if;
+  if (select count(*) from ff_private.ff_m4_cold_start_forecasts)<>1
+     or exists(select 1 from ff_private.ff_m4_cold_start_result_revisions)
+     or not exists(select 1 from ff_private.ff_m4_window_forecasts
+       where github_run_id=9927041 and home_club_key='rodina' and away_club_key='rubin')
+  then raise exception 'Expected isolated synthetic cold-start fixture'; end if;
+  kickoff:=(c.window_start::timestamp+interval '18 hours') at time zone 'Europe/Moscow';
+  observed:=kickoff+interval '3 hours';
+  alter table ff_private.ff_m4_cold_start_result_revisions
+    disable trigger ff_m4_cold_start_result_clock;
+  insert into ff_private.ff_m4_cold_start_result_revisions (
+    cold_start_id,fixture_key,revision,result_day,state,reason,source_match_id,
+    reported_kickoff_at,home_goals,away_goals,matchtv_sha256,openfoot_sha256,
+    matchtv_observed_at,openfoot_observed_at,code_sha,github_run_id,github_run_attempt,committed_at)
+  values(c.id,c.fixture_key,1,c.window_start,'AGREED','PROVIDER_AGREEMENT',
+    'synthetic-owner-cold-result',kickoff,2,1,repeat('a',64),repeat('b',64),
+    observed,observed,repeat('c',40),9927044,1,clock_timestamp());
+  alter table ff_private.ff_m4_cold_start_result_revisions
+    enable trigger ff_m4_cold_start_result_clock;
+end;
+$scored_seed$;
+set local role authenticated;
+set local request.jwt.claims = '{"role":"authenticated","sub":"00000000-0000-4000-8000-000000000101","session_id":"00000000-0000-4000-8000-000000000201"}';
+do $scored$
+declare s jsonb; m jsonb;
+begin
+  s:=public.ff_owner_analytics_rpc(18,'rodina');
+  m:=s->'cold_start_metrics';
+  if (m->>'captured')::int=0 then return; end if;
+  if (m->>'potential_targets')::int<>1 or (m->>'captured')::int<>1
+     or (m->>'scored')::int<>1 or (m->>'pending')::int<>0
+     or (m->>'not_scored')::int<>0 or (m->>'corrected')::int<>0
+     or s->'window_forecasts'->0->>'entry_kind'<>'ABSTAIN'
+     or not coalesce(abs((m->>'cold_ll')::float8-ln(2.0::float8))<1e-12,false)
+     or not coalesce(abs((m->>'league_ll')::float8+ln(.4::float8))<1e-12,false)
+     or not coalesce(abs((m->>'uniform_ll')::float8-ln(3.0::float8))<1e-12,false)
+     or not coalesce(abs((m->>'cold_brier')::float8-.38)<1e-12,false)
+     or not coalesce(abs((m->>'league_brier')::float8-.54)<1e-12,false)
+     or not coalesce(abs((m->>'uniform_brier')::float8-2.0/3)<1e-12,false)
+     or not coalesce(abs((m->>'cold_rps')::float8-.29)<1e-12,false)
+     or not coalesce(abs((m->>'league_rps')::float8-.45)<1e-12,false)
+     or not coalesce(abs((m->>'uniform_rps')::float8-5.0/9)<1e-12,false)
+     or not coalesce(abs((m->>'league_ll_gain')::float8-ln(1.25::float8))<1e-12,false)
+     or m->'league_gain_approx_halfwidth' is distinct from 'null'::jsonb
+     or m->'uniform_gain_approx_halfwidth' is distinct from 'null'::jsonb
+     or m->'publication_allowed' is distinct from 'false'::jsonb
+     or m->'actual_kickoff_attested' is distinct from 'false'::jsonb
+     or m->'played_final_attested' is distinct from 'false'::jsonb
+  then raise exception 'Cold-start scored owner RPC contract mismatch'; end if;
+  if (public.ff_owner_analytics_rpc(18,'zenit')->'cold_start_metrics'->>'scored')::int<>0
+     or (public.ff_owner_analytics_rpc(19,'')->'cold_start_metrics'->>'scored')::int<>0
+  then raise exception 'Cold-start score leaked across scope'; end if;
+end;
+$scored$;
+reset role;
+do $correction$
+declare s record;
+begin
+  select * into s from ff_private.ff_m4_cold_start_result_revisions
+    where github_run_id=9927044 and revision=1;
+  if not found then return; end if;
+  alter table ff_private.ff_m4_cold_start_result_revisions
+    disable trigger ff_m4_cold_start_result_clock;
+  insert into ff_private.ff_m4_cold_start_result_revisions (
+    cold_start_id,fixture_key,revision,previous_id,result_day,state,reason,
+    matchtv_sha256,openfoot_sha256,matchtv_observed_at,openfoot_observed_at,
+    code_sha,github_run_id,github_run_attempt,committed_at)
+  values(s.cold_start_id,s.fixture_key,2,s.id,s.result_day,'ADVERSE','EXPLICIT_ADVERSE',
+    repeat('d',64),repeat('e',64),s.matchtv_observed_at+interval '1 hour',
+    s.openfoot_observed_at+interval '1 hour',repeat('c',40),9927044,1,clock_timestamp());
+  alter table ff_private.ff_m4_cold_start_result_revisions
+    enable trigger ff_m4_cold_start_result_clock;
+end;
+$correction$;
+set local role authenticated;
+set local request.jwt.claims = '{"role":"authenticated","sub":"00000000-0000-4000-8000-000000000101","session_id":"00000000-0000-4000-8000-000000000201"}';
+do $corrected$
+declare m jsonb;
+begin
+  m:=public.ff_owner_analytics_rpc(18,'rodina')->'cold_start_metrics';
+  if (m->>'captured')::int=0 then return; end if;
+  if (m->>'scored')::int<>0 or (m->>'not_scored')::int<>1
+     or (m->>'corrected')::int<>1 or (m->>'adverse')::int<>1
+     or (m->>'pending')::int<>0 or m->'cold_ll' is distinct from 'null'::jsonb
+     or m->'league_ll_gain' is distinct from 'null'::jsonb
+  then raise exception 'Adverse cold-start correction not excluded'; end if;
+end;
+$corrected$;
+reset role;
+rollback to savepoint cold_metrics_scoring;
+release savepoint cold_metrics_scoring;
+\else
+do $$begin raise exception 'Disposable CI marker required'; end$$;
+\endif
+\else
+do $$begin raise exception 'Disposable CI marker required'; end$$;
+\endif
