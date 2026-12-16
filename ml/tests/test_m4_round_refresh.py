@@ -30,6 +30,16 @@ def test_weekly_winter_and_daily_active_season():
     ) == DAY - timedelta(days=1)
 
 
+def test_owner_extra_check_uses_actual_day_without_changing_default_cadence():
+    tuesday = NOW + timedelta(days=1)
+    assert refresh_period_start(tuesday, extra_check=True) == date(2026, 12, 15)
+    assert refresh_period_start(tuesday) == date(2026, 12, 14)
+    after_midnight = datetime(2026, 12, 15, 21, tzinfo=UTC)
+    assert refresh_period_start(after_midnight, extra_check=True) == date(2026, 12, 16)
+    assert refresh_period_start(after_midnight) == date(2026, 12, 14)
+    assert refresh_period_start(START, extra_check=True) == DAY
+
+
 def test_period_boundary_uses_moscow_day_and_not_scheduled_time():
     before = datetime(2026, 12, 20, 20, 59, 59, tzinfo=UTC)
     after = before + timedelta(seconds=1)

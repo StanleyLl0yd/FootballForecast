@@ -68,6 +68,9 @@ def gate():
         or os.getenv("GITHUB_TRIGGERING_ACTOR") != "StanleyLl0yd"
         or os.getenv("GITHUB_EVENT_NAME") not in {"issue_comment", "schedule", "workflow_dispatch"}
         or os.getenv("M4_WINDOW_AUTHORIZED") != "true"
+        or os.getenv("M4_EXTRA_REFRESH", "false") not in {"true", "false"}
+        or (os.getenv("M4_EXTRA_REFRESH") == "true"
+            and os.getenv("GITHUB_EVENT_NAME") != "issue_comment")
         or not re.fullmatch(r"[a-f0-9]{40}", os.getenv("GITHUB_SHA", ""))
         or not all(re.fullmatch(r"[1-9]\d*", os.getenv(key, ""))
                    for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"))
@@ -600,10 +603,11 @@ def evaluate_window_results(conn, raw, observed_at, model_id):
     return failed
 
 
-def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids):
+def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids, *, extra_check=False):
     """Recheck the nearest round using the existing source and frozen candidate."""
     period_start = refresh_period_start(
         observed_at, spring_result_seen=bool(calendar_results(raw, observed_at)),
+        extra_check=extra_check,
     )
     displays = nearest_round_displays(scheduled_displays(raw, observed_at), observed_at)
     if not displays:
@@ -890,7 +894,10 @@ def main():
         failed += refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids)
         failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
         failed += capture_cold_start(conn, raw, observed_at, model_id, candidate, ids)
-        failed += record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids)
+        failed += record_round_refreshes(
+            conn, raw, observed_at, model_id, candidate, ids,
+            extra_check=os.getenv("M4_EXTRA_REFRESH") == "true",
+        )
         failed += capture_current_form(conn, model_id, candidate, ids)
         failed += evaluate_window_results(conn, raw, observed_at, model_id)
         if failed:
