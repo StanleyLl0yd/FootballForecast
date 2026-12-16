@@ -724,7 +724,13 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md), [ROADMAP.md]
 - Pending, queued, or running GitHub Actions workflows are temporary execution states, not terminal development blockers.
 - Never terminate an otherwise productive development session solely because CI is running.
 - Continue independent high-value implementation, testing, review, or remediation while awaiting CI results.
-- Enable protected auto-merge for eligible, reviewed, and authorized pull requests.
+- Prefer protected auto-merge for eligible, reviewed, and authorized PRs while at least one GitHub-enforced gate is still pending. Do not wait for all CI before checking eligibility.
+- Before arming, inspect the actual PR head/base, draft/merge state, active protection/rulesets, required contexts, reviews/threads, commit signature requirements and release sequencing. Complete all applicable acceptance gates not enforced by GitHub first; a pending supplemental gate must never be bypassed by auto-merge.
+- If the PR is already `clean` and all acceptance gates pass, use the ordinary protected squash merge with the exact expected head SHA. GitHub exposes auto-merge only when immediate merge is unavailable. Never trigger artificial CI or modify protection just to enable auto-merge.
+- If a reviewed PR is waiting on an enforced check, enable auto-merge once, verify the stored request, and continue independent work. For an actual merge queue, use its supported enqueue mechanism and allowed method.
+- If rejected, inspect the actual current merge state, required checks, reviews, conflicts, base freshness, signatures and permissions; capture the exact error when available. Do not repeatedly retry an unchanged state. Distinguish a clean-state no-op from a true blocker; report uncertainty if the connector hides the reason.
+- Where verified signatures are required, prefer GitHub's signed GraphQL `createCommitOnBranch` when supported, with expected head validation, or another authorized verified signing path. Check verification on the actual commit; do not claim raw Git-object commits are signed. Verify the resulting protected merge commit and preserve repository-specific signing and identity requirements.
+- Reconcile head/base and all applicable gates after any change. Never push directly to protected main, use admin bypass, fake reviews/checks, or add broad permissions for auto-merge. Check exact protected-main CI, deployment and release acceptance separately after integration.
 - Use event-driven workflows for deterministic downstream integration and release steps where appropriate.
 - When no independent work remains, use bounded, resource-efficient waiting where supported by the execution environment.
 - Resume from existing workflow results without restarting completed work.
