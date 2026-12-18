@@ -791,6 +791,7 @@ def capture_current_form(conn, model_id, candidate, ids):
         ).fetchall())
     catalog_id, observed, committed, finished, scheduled, facts = catalog
     failed = 0
+    failure_stages = set()
     for original in originals:
         (refresh_id, original_id, key, home, away, home_id, away_id, number, displayed_day,
          window_start, schedule_id, form_captured, previous_id, revision, *previous_values) = original
@@ -822,10 +823,15 @@ def capture_current_form(conn, model_id, candidate, ids):
                     )
                 except (DataError, psycopg.Error, ValueError):
                     failed += 1
+                    failure_stages.add("M4_D3A_WRITE_FAILURE")
         if form_captured:
             continue
         try:
             form = admit_current_form(**admission)
+        except (DataError, ValueError):
+            # Missing/contradicted source evidence is a refusal, not zero form.
+            continue
+        try:
             result = current_form_distribution(
                 candidate, ids, home, away, form, issued_at=source_cut, cutoff=cutoff,
             )
@@ -843,7 +849,8 @@ def capture_current_form(conn, model_id, candidate, ids):
                             s.home_goals, s.away_goals, s.state] for s in form.scores],
             }, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
         except (DataError, ValueError):
-            # Missing/contradicted source evidence is a refusal, not zero form.
+            failed += 1
+            failure_stages.add("M4_D2_COMPUTATION_FAILURE")
             continue
         try:
             with conn.transaction(), conn.cursor() as cur:
@@ -865,6 +872,10 @@ def capture_current_form(conn, model_id, candidate, ids):
                     raise DataError("M4_CURRENT_FORM_READBACK")
         except (DataError, psycopg.Error, ValueError):
             failed += 1
+            failure_stages.add("M4_D2_WRITE_FAILURE")
+    # Static stage markers only; no fixture statuses, counts or exception text.
+    for stage in sorted(failure_stages):
+        print(stage)
     return failed
 
 
