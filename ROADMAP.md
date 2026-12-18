@@ -7,15 +7,16 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 
 ## Immediate P0 — round-focused dynamic forecasting (owner direction 2026-12-13)
 
-Implementation status 2026-12-15: D1/D2, D3a, U1–U4e and D5 released,
+Implementation status 2026-12-18: D1/D2, D3a, U1–U4e and D5 released,
 including 0027/0028/0029 and guarded owner RPC extensions. D3b #452 fixed
 exploratory study complete without coefficient adoption. D4 #448 is pure
-admission only; no actual scheduler or writer. The first genuine scheduled
-catalog and window cycles succeeded; a delayed winter run missed the
-Monday-only D1 gate. The cadence correction admits missing checks in the
-actual Moscow week, not a fictional Monday timestamp. Genuine scheduled
-D1/D2/D3 capture and prospective accuracy, and actual owner OAuth browser
-acceptance, remain open. See [checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
+admission only; no actual scheduler or writer. #455/#456 recovered actual
+D1 checks without changing cadence; #457 corrected result-query SQL.
+The single authorized extra cycle [50248967659](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/50248967659)
+on protected production main ended in M4_WINDOW_PARTIAL_FAILURE. D2/D3a
+combined operational recovery is not accepted; no repeat of the command or
+backfill. Prospective accuracy and real owner OAuth browser acceptance
+remain open. See [checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issues/304).
 
 - [x] #438 links factual calendar to original forecast/abstention. #439/#440
   released; separate cold-start study 0026 active. Actual scheduled capture,
