@@ -1,16 +1,24 @@
 """Disposable PG17 form capture and matched evaluation. Never real data."""
+import importlib.util
+import json
 import os
+from contextlib import contextmanager, redirect_stdout
 from datetime import UTC, date, datetime, time, timedelta
 from hashlib import sha256
+from io import StringIO
 from math import isclose, log
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
 import psycopg
-from psycopg.rows import dict_row
+from psycopg.rows import dict_row, tuple_row
 from psycopg.types.json import Jsonb
 
+from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_current_form_source import CLUBS
+from football_forecast.research.m4_private_candidate import PrivateCandidate
 
 REPORT = Path("research/sql/m4_owner_current_form_evaluation.sql").read_text(encoding="utf-8")
 REST_REPORT = Path("research/sql/m4_owner_rpl_rest_coverage.sql").read_text(encoding="utf-8")
@@ -62,6 +70,78 @@ def rest_capture(cur, refresh, catalog, start, end, *, home=None, away=None, sou
     ).fetchone()
 
 
+def synthetic_candidate():
+    ids = ["synthetic-home", "synthetic-away", "synthetic-rubin"]
+    teams = ids + [f"synthetic-other-{i}" for i in range(23)]
+    artifact = json.dumps({
+        "schema": 1, "version": "m4-team-poisson-shrink12-shadow-v1",
+        "trainingMatches": 1673, "distinctClubs": 26, "leagueHome": 1.4, "leagueAway": 1.1,
+        "publicForecastsAuthorized": False, "productionApproved": False,
+        "holdout2025_26Read": False,
+        "teams": [[team, 50, 50, 70, 55, 55, 70] for team in teams],
+    }, sort_keys=True).encode()
+    return PrivateCandidate(artifact, sha256(artifact).hexdigest(),
+                            "a" * 64, "b" * 64, 1673, 26)
+
+
+def check_real_runner(conn, cur, model, candidate, refresh):
+    """Exercise real D2/D3a SQL and computation with rollback-only CI fixtures."""
+    path = Path("scripts/m4-owner-window-capture.py")
+    spec = importlib.util.spec_from_file_location("window_capture_ci", path)
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+
+    @contextmanager
+    def fixture_cursor():
+        # The fixture is already in an outer rollback-only write transaction.
+        # Only the initial read-only mode switch cannot run in its savepoint.
+        with conn.cursor(row_factory=tuple_row) as actual:
+            proxy = Mock(wraps=actual)
+            def execute(sql, params=None):
+                if sql == "set transaction read only":
+                    return actual
+                if method == "d2_insert" and sql.lstrip().startswith(
+                    "insert into ff_private.ff_m4_current_form_forecasts"
+                ):
+                    raise DataError(sentinel)
+                return actual.execute(sql, params)
+
+            proxy.execute.side_effect = execute
+            yield proxy
+
+    fixture_conn = SimpleNamespace(transaction=conn.transaction, cursor=fixture_cursor)
+    ids = {"zenit": "synthetic-home", "akron": "synthetic-away", "rubin": "synthetic-rubin"}
+    sentinel = "private-message-must-not-appear"
+    cases = (
+        (None, "", True, True),
+        ("current_form_distribution", "M4_D2_COMPUTATION_FAILURE", False, True),
+        ("d2_insert", "M4_D2_WRITE_FAILURE", False, True),
+        ("store_rpl_rest_context", "M4_D3A_WRITE_FAILURE", True, False),
+    )
+    with patch.dict(os.environ, {
+        "GITHUB_RUN_ID": "9928002", "GITHUB_RUN_ATTEMPT": "1", "GITHUB_SHA": "c" * 40,
+    }):
+        for method, marker, form_expected, rest_expected in cases:
+            output = StringIO()
+            with conn.transaction(force_rollback=True), redirect_stdout(output):
+                if method in (None, "d2_insert"):
+                    failed = runner.capture_current_form(fixture_conn, model, candidate, ids)
+                else:
+                    with patch.object(runner, method, side_effect=DataError(sentinel)):
+                        failed = runner.capture_current_form(fixture_conn, model, candidate, ids)
+                assert failed == int(bool(marker))
+                assert output.getvalue().strip() == marker
+                assert cur.execute(
+                    "select exists(select 1 from ff_private.ff_m4_current_form_forecasts "
+                    "where refresh_id=%s) as present", (refresh,),
+                ).fetchone()["present"] is form_expected
+                assert cur.execute(
+                    "select exists(select 1 from ff_private.ff_m4_rpl_rest_context "
+                    "where refresh_id=%s) as present", (refresh,),
+                ).fetchone()["present"] is rest_expected
+    print("M4_ACTUAL_RUNNER_DISPOSABLE_PASS")
+
+
 def main():
     if (not __debug__ or os.environ.get("M4_DISPOSABLE_CI") != "1"
             or os.environ.get("GITHUB_ACTIONS") != "true"
@@ -104,8 +184,9 @@ def main():
                 print("M4_CURRENT_FORM_STRUCTURE_PASS_OUTSIDE_SEASON")
                 return
 
-            artifact = b"synthetic-form-model"
-            digest = sha256(artifact).hexdigest()
+            candidate = synthetic_candidate()
+            artifact = candidate.artifact_bytes
+            digest = candidate.artifact_sha256
             model = cur.execute(
                 """insert into ff_private.ff_m4_candidate_models (
                      model_version,training_scope,training_matches,distinct_clubs,
@@ -156,6 +237,7 @@ def main():
                      9928003,1,2,2,1,1,238,%s) returning id""",
                 (Jsonb([played, scheduled]),),
             ).fetchone()["id"]
+            check_real_runner(conn, cur, model, candidate, refresh)
             refuse(conn, lambda: capture(
                 cur, anchor, refresh, catalog, digest,
                 source_cut=datetime.now(UTC)+timedelta(hours=1),
