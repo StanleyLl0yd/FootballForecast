@@ -42,8 +42,9 @@ test('only the protected server reader invokes the authenticated RPC without log
   const reader=readFileSync(new URL('../lib/owner-analytics.ts',import.meta.url),'utf8');
   const route=readFileSync(new URL('../app/(console)/admin/analytics/page.tsx',import.meta.url),'utf8');
   assert.match(reader,/import 'server-only'/);
-  assert.ok(reader.indexOf('await requireOwner()')<reader.indexOf('await serverClient()'));
-  assert.ok(reader.indexOf('await requireOwner()')<reader.indexOf("supabase.rpc("));
+  const ownerGate=reader.indexOf("await requireOwner(scope.team==='zenit'?'zenit':'forecasts')");
+  assert.ok(ownerGate>=0 && ownerGate<reader.indexOf('await serverClient()'));
+  assert.ok(ownerGate<reader.indexOf("supabase.rpc("));
   assert.match(reader,/rpc\('ff_owner_analytics_rpc',\{\s*p_round:scope\.round,p_team:scope\.team,/);
   assert.match(reader,/abortSignal\(AbortSignal\.timeout\(8000\)\)/);
   assert.match(reader,/parseOwnerSnapshot\(data\)/);

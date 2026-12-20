@@ -3,6 +3,7 @@ import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { hasOwnerGitHubIdentity } from './owner-identity';
+import {ownerLoginPath,type OwnerReturnIntent} from './owner-return-intent';
 
 export function configured(): boolean {
   let trustedUrl = false;
@@ -35,7 +36,7 @@ export async function ownerAccess(): Promise<boolean> {
   return hasOwnerGitHubIdentity(data.user.identities, process.env.APP_OWNER_GITHUB_ID);
 }
 
-export async function requireOwner() {
+export async function requireOwner(intent:OwnerReturnIntent='dashboard') {
   if (!configured()) redirect('/setup');
-  if (!(await ownerAccess())) redirect('/login');
+  if (!(await ownerAccess())) redirect(ownerLoginPath(intent));
 }
