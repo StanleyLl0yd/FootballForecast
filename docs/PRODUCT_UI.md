@@ -86,3 +86,12 @@ Unavailable, not recorded and truncated histories remain distinct; an
 original abstention has no D2 form projection. Strict A5 cards and the
 separate cold-start history are unchanged. Reuse the existing parsed owner
 RPC response only; no new data, privileges, model or public interface.
+
+## U5 follow-up — calendar versus forecast schedule
+
+Keep catalog dates and date windows unchanged; an independently corroborated
+upcoming plan is labeled separately in the forecast column and card. Never
+infer an actual start from a planned timestamp, and omit the extra calendar
+label for completed, conflicting, expired, missing or ambiguous observations.
+Default team views collapse the full calendar; an explicit catalog round
+opens it, keeping the nearest forecast easier to reach. No new data or grants.

@@ -5,7 +5,7 @@ import {CurrentFormAccuracy} from '@/components/current-form-accuracy';
 import {ColdStartAccuracy} from '@/components/cold-start-accuracy';
 import {CalendarContextCoveragePanel} from '@/components/calendar-context-coverage';
 import {
-  CLUBS,catalogEntries,catalogFactLabel,catalogForecastStatus,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,matchUpdateEvidence,parseCatalogRound,parseOwnerScope,percent,reasonLabel,roundRefreshLabel,
+  CLUBS,catalogEntries,catalogFactLabel,catalogForecastStatus,catalogScheduleLabel,clubName,decimal,displayDay,displayTime,isUpcomingWindow,lifecycleLabel,matchUpdateEvidence,parseCatalogRound,parseOwnerScope,percent,reasonLabel,roundRefreshLabel,
   summarizeCatalogTeam,summarizeTeamForecasts,type CatalogForecastStatus,type CurrentCatalog,type MatchUpdateEvidence,type Scope,type TeamForecastSummary,type Metrics,type StrictForecast,type WindowForecast,type Snapshot,
 } from '@/lib/owner-analytics-contract';
 
@@ -55,8 +55,8 @@ function MatchUpdatePanel({evidence,f}:{evidence:MatchUpdateEvidence|null;f:Wind
 function MatchCard({f,evidence}:{f:Forecast;evidence?:MatchUpdateEvidence|null}) {
   const window=isWindow(f);
   const planned=window
-    ? f.agreed_scheduled_kickoff_at?displayTime(f.agreed_scheduled_kickoff_at):
-      f.agreed_scheduled_local_day?displayDay(f.agreed_scheduled_local_day)+' · время неизвестно':
+    ? f.agreed_scheduled_kickoff_at?'Согласованное плановое время: '+displayTime(f.agreed_scheduled_kickoff_at):
+      f.agreed_scheduled_local_day?'Согласованная дата: '+displayDay(f.agreed_scheduled_local_day)+' · время неизвестно':
       displayDay(f.window_start)+' – '+displayDay(f.window_end)+' · время неизвестно'
     :displayTime(f.kickoff_at);
   const committed=window?f.committed_at:f.forecast_committed_at;
@@ -103,7 +103,7 @@ function MatchCard({f,evidence}:{f:Forecast;evidence?:MatchUpdateEvidence|null})
     {window&&f.revision===1&&evidence!==undefined&&<MatchUpdatePanel evidence={evidence} f={f}/>}
   </article>;
 }
-function CatalogForecastCell({status}:{status:CatalogForecastStatus}) {
+function CatalogForecastCell({status,schedule}:{status:CatalogForecastStatus;schedule:string|null}) {
   if(status.state==='OUTSIDE_SCOPE')return <>Вне выборки прогнозов</>;
   if(status.state==='NOT_CAPTURED')return <>Нет записи в выборке</>;
   if(status.state==='UNAVAILABLE')return <>Недостаточно однозначной истории</>;
@@ -112,7 +112,8 @@ function CatalogForecastCell({status}:{status:CatalogForecastStatus}) {
   const f=status.original;
   return <><a href={`#window-${f.fixture_key}`}>{f.entry_kind==='FORECAST'?'Первоначальный прогноз':'Воздержание'}</a>
     {f.entry_kind==='FORECAST'?<small>П1 {percent(f.home_win)} · Н {percent(f.draw)} · П2 {percent(f.away_win)}</small>:
-      <small>{reasonLabel(f.abstention_reason)}</small>}</>;
+      <small>{reasonLabel(f.abstention_reason)}</small>}
+    {schedule&&<small>{schedule}</small>}</>;
 }
 function CurrentCatalogPanel({catalog,readAt,scope,catalogRound,forecasts}:{
   catalog:CurrentCatalog|null|undefined;readAt:string;scope:Scope;catalogRound:number;
@@ -159,27 +160,30 @@ function CurrentCatalogPanel({catalog,readAt,scope,catalogRound,forecasts}:{
         <td>{f.home?'Дома':'В гостях'}</td><td>{f.scored}:{f.conceded}</td>
         <td>{outcomes[f.outcome]}</td><td>{f.evidence?'Доп. подтверждение':'RSSSF / MatchTV'}</td></tr>)}</tbody>
     </table></div></>:<p>Нет подтверждённых результатов команды.</p>}
-    <details open={Boolean(scope.team||catalogRound)}>
+    <details open={catalogRound!==0}>
       <summary>Календарь и результаты в выбранном фильтре · {selected.length}</summary>
       {!selected.length?<p>Нет подтверждённых записей.</p>:<div className="owner-table-scroll">
-        <table className="owner-table"><thead><tr><th>Тур</th><th>Дата / окно</th><th>Матч</th>
+        <table className="owner-table"><thead><tr><th>Тур</th><th>Дата / окно каталога</th><th>Матч</th>
           <th>Счёт</th><th>Статус факта</th><th>Прогноз по окну</th></tr></thead>
-          <tbody>{selected.map(({fact:f,evidence})=><tr key={f.home+':'+f.away}>
+          <tbody>{selected.map(({fact:f,evidence})=>{
+            const status=catalogForecastStatus(f,forecasts,scope);
+            return <tr key={f.home+':'+f.away}>
             <td>{f.round_number}</td><td>{displayDay(f.window_start)}
               {f.window_start!==f.window_end?' — '+displayDay(f.window_end):''}</td>
             <td>{clubName(f.home)} — {clubName(f.away)}</td>
             <td>{f.home_goals===null?'—':f.home_goals+':'+f.away_goals}</td>
-            <td>{evidence?<>{f.home_goals===null?'Доп. календарное окно · время неизвестно':'Доп. подтверждённый результат'}
+            <td>{evidence?<>{f.home_goals===null?'Доп. календарное окно · время в каталоге не указано':'Доп. подтверждённый результат'}
               {' · '}{displayDay(evidence.reviewed_on)}{' · '}
               <a href={evidence.source_a}>Источник 1</a>{' / '}<a href={evidence.source_b}>Источник 2</a>
               </>:catalogFactLabel(f,readAt)}</td>
-            <td><CatalogForecastCell status={catalogForecastStatus(f,forecasts,scope)}/></td>
-          </tr>)}</tbody></table>
+            <td><CatalogForecastCell status={status} schedule={catalogScheduleLabel(f,status,readAt)}/></td>
+          </tr>})}</tbody></table>
       </div>}
     </details>
     <p className="source-lab-note">Форма рассчитана по доступным подтверждённым счетам всего сезона,
       не по официальной турнирной таблице. Пропущенные матчи не считаются поражениями или нулями.
-      Будущие даты — календарные окна, не точное время начала. Каталог не используется
+      Будущие даты — окна каталога. Отдельно согласованное плановое расписание
+      показано в колонке прогноза, если доступно; оно не доказывает фактическое начало. Каталог не используется
       для оценки старых прогнозов и не подтверждает окончательное официальное решение.
       Колонка прогноза относится только к первоначальным записям по календарным окнам
       в выбранной выборке прогнозов (туры 18–30), не к архиву A5. Отсутствие записи
