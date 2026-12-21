@@ -15,6 +15,8 @@ before switching. Existing protected GitHub capture remains unchanged in
 cadence during migration; prior operational acceptance gates remain open.
 Do not treat the migration as a successful forecast cycle.
 
+Operational evidence 2026-12-21: scheduled run [50834170399](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/50834170399) on 95fe070f completed D1 but failed the D2 write stage; D3a remains incomplete. The live PostgreSQL `extra_float_digits=0` setting demonstrably loses precision in text readback. Preserve exact D2 probability equality using binary readback and qualify on disposable PG17 with that setting. Actual recovery remains unaccepted. The separate scheduled catalog refresh [50835891025](https://github.com/StanleyLl0yd/FootballForecast/actions/runs/50835891025) refused; investigate without replaying either run.
+
 Implementation status 2026-12-18: D1/D2, D3a, U1–U4e and D5 released,
 including 0027/0028/0029 and guarded owner RPC extensions. D3b #452 fixed
 exploratory study complete without coefficient adoption. D4 #448 is pure

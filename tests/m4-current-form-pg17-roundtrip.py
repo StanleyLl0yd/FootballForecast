@@ -92,10 +92,10 @@ def check_real_runner(conn, cur, model, candidate, refresh):
     spec.loader.exec_module(runner)
 
     @contextmanager
-    def fixture_cursor():
+    def fixture_cursor(*, binary=False):
         # The fixture is already in an outer rollback-only write transaction.
         # Only the initial read-only mode switch cannot run in its savepoint.
-        with conn.cursor(row_factory=tuple_row) as actual:
+        with conn.cursor(row_factory=tuple_row, binary=binary) as actual:
             proxy = Mock(wraps=actual)
             def execute(sql, params=None):
                 if sql == "set transaction read only":
@@ -124,6 +124,18 @@ def check_real_runner(conn, cur, model, candidate, refresh):
         for method, marker, form_expected, rest_expected in cases:
             output = StringIO()
             with conn.transaction(force_rollback=True), redirect_stdout(output):
+                # Match the actual production setting, not PostgreSQL's
+                # shortest-precise text default. Prove the fixture exercises
+                # a lossy text transport independently of the model.
+                cur.execute("set local extra_float_digits=0")
+                with conn.cursor(row_factory=tuple_row) as text_cur:
+                    assert text_cur.execute(
+                        "select %s::double precision", (0.12345678901234567,)
+                    ).fetchone() != (0.12345678901234567,)
+                with conn.cursor(row_factory=tuple_row, binary=True) as binary_cur:
+                    assert binary_cur.execute(
+                        "select %s::double precision", (0.12345678901234567,)
+                    ).fetchone() == (0.12345678901234567,)
                 if method in (None, "d2_insert"):
                     failed = runner.capture_current_form(fixture_conn, model, candidate, ids)
                 else:
@@ -491,3 +503,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

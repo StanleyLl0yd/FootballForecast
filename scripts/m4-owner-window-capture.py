@@ -853,7 +853,10 @@ def capture_current_form(conn, model_id, candidate, ids):
             failure_stages.add("M4_D2_COMPUTATION_FAILURE")
             continue
         try:
-            with conn.transaction(), conn.cursor() as cur:
+            # Supabase can set extra_float_digits=0, which rounds text float8
+            # output. Preserve exact stored probabilities in the readback
+            # without changing DB settings or relaxing the equality check.
+            with conn.transaction(), conn.cursor(binary=True) as cur:
                 row = cur.execute(
                     """insert into ff_private.ff_m4_current_form_forecasts (
                          original_id,refresh_id,catalog_id,fixture_key,revision,previous_id,
@@ -959,3 +962,4 @@ if __name__ == "__main__":
         # Never serialize provider/DB errors or model values in public Actions.
         print("M4_WINDOW_CYCLE_REFUSED", file=sys.stderr)
         sys.exit(1)
+
