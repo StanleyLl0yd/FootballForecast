@@ -24,7 +24,9 @@ def payload(**overrides):
 
 
 def sign(body, key=OWNER):
-    return hmac.digest(key, DOMAIN + body, "sha256").hex()
+    message = json.loads(body)
+    fields = f"{message['origin']}\n{message['request_id']}\n{message['issued_at']}".encode()
+    return hmac.digest(key, DOMAIN + fields, "sha256").hex()
 
 
 def verify(body, signature=None, **kwargs):
@@ -79,9 +81,9 @@ class TestWindowDispatch(unittest.TestCase):
         ):
             with self.subTest(body=body):
                 with self.assertRaisesRegex(DispatchRefused, "^M4_DISPATCH_REFUSED$"):
-                    verify(body)
+                    verify(body, "a" * 64)
 
-    def test_exact_body_signature_and_domain_separation(self):
+    def test_canonical_signature_and_domain_separation(self):
         body = payload()
         for candidate in (
             sign(body)[:-1], "g" * 64, hmac.digest(OWNER, body, "sha256").hex(),
@@ -89,8 +91,10 @@ class TestWindowDispatch(unittest.TestCase):
             with self.subTest(candidate=candidate):
                 with self.assertRaises(DispatchRefused):
                     verify(body, candidate)
+        normalized = json.dumps(json.loads(body), sort_keys=True, separators=(",", ":")).encode()
+        self.assertEqual(verify(normalized, sign(body)), verify(body))
         with self.assertRaises(DispatchRefused):
-            verify(body + b" ", sign(body))
+            verify(payload(issued_at=int(NOW.timestamp()) - 1), sign(body))
 
     def test_bad_trusted_configuration_fails_closed(self):
         for kwargs in (

@@ -45,7 +45,7 @@ def _unique_object(pairs):
 def verify_dispatch(
     body: bytes, signature: str, *, owner_key: bytes, scheduler_key: bytes, now: datetime,
 ) -> VerifiedDispatch:
-    """Verify a bounded exact-body HMAC with separately scoped signing keys.
+    """Verify a bounded fixed-field HMAC with separately scoped signing keys.
 
     `now` must come from the trusted request handler, never the request body.
     Only the owner web server may sign OWNER after validating the live owner
@@ -80,7 +80,11 @@ def verify_dispatch(
         if request_id.version != 4 or str(request_id) != payload["request_id"]:
             raise DispatchRefused("M4_DISPATCH_REFUSED")
         key = owner_key if payload["origin"] == "OWNER" else scheduler_key
-        expected = hmac.digest(key, DOMAIN + body, "sha256").hex()
+        # JSONB and JavaScript serializers can differ in key ordering and
+        # whitespace. The signed fields are unambiguous ASCII after validation;
+        # no unrecognized or duplicate JSON keys are admitted.
+        message = f"{payload['origin']}\n{request_id}\n{payload['issued_at']}".encode("ascii")
+        expected = hmac.digest(key, DOMAIN + message, "sha256").hex()
         if not hmac.compare_digest(expected, signature):
             raise DispatchRefused("M4_DISPATCH_REFUSED")
         return VerifiedDispatch(
