@@ -7,7 +7,7 @@ from uuid import UUID
 
 from football_forecast.research.m4_window_dispatch import VerifiedDispatch
 from football_forecast.research.m4_window_execution import (
-    ClaimedExecution, DeploymentIdentity, ExecutionRefused, claim_once,
+    ClaimedExecution, DeploymentIdentity, ExecutionRefused, claim_once, execution_insert_sql,
 )
 
 REQUEST = UUID("cced178a-a915-42b2-8979-97ad35f03824")
@@ -84,3 +84,17 @@ class TestClaimOnce(unittest.TestCase):
         with self.assertRaises(ExecutionRefused):
             claim_once(conn, DISPATCH, IDENTITY)
         self.assertEqual(events, ["begin"])
+
+    def test_fixed_lineage_sql_for_legacy_and_claimed_writes(self):
+        template = "insert into private_table (a,@lineage_columns@,b) values (%s,@lineage_values@,%s)"
+        self.assertEqual(
+            execution_insert_sql(template, claimed=False),
+            "insert into private_table (a,code_sha,github_run_id,github_run_attempt,b) "
+            "values (%s,%s,%s,%s,%s)",
+        )
+        self.assertEqual(
+            execution_insert_sql(template, claimed=True),
+            "insert into private_table (a,code_sha,vercel_execution_id,b) values (%s,%s,%s,%s)",
+        )
+        with self.assertRaises(ExecutionRefused):
+            execution_insert_sql(template + "@lineage_values@", claimed=True)

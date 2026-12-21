@@ -10,6 +10,7 @@ from math import isclose, log
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -19,6 +20,8 @@ from psycopg.types.json import Jsonb
 from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_current_form_source import CLUBS
 from football_forecast.research.m4_private_candidate import PrivateCandidate
+from football_forecast.research.m4_window_dispatch import VerifiedDispatch
+from football_forecast.research.m4_window_execution import ClaimedExecution, DeploymentIdentity
 
 REPORT = Path("research/sql/m4_owner_current_form_evaluation.sql").read_text(encoding="utf-8")
 REST_REPORT = Path("research/sql/m4_owner_rpl_rest_coverage.sql").read_text(encoding="utf-8")
@@ -92,10 +95,10 @@ def check_real_runner(conn, cur, model, candidate, refresh):
     spec.loader.exec_module(runner)
 
     @contextmanager
-    def fixture_cursor():
+    def fixture_cursor(*, binary=False):
         # The fixture is already in an outer rollback-only write transaction.
         # Only the initial read-only mode switch cannot run in its savepoint.
-        with conn.cursor(row_factory=tuple_row) as actual:
+        with conn.cursor(row_factory=tuple_row, binary=binary) as actual:
             proxy = Mock(wraps=actual)
             def execute(sql, params=None):
                 if sql == "set transaction read only":
@@ -124,6 +127,18 @@ def check_real_runner(conn, cur, model, candidate, refresh):
         for method, marker, form_expected, rest_expected in cases:
             output = StringIO()
             with conn.transaction(force_rollback=True), redirect_stdout(output):
+                # Match the actual production setting, not PostgreSQL's
+                # shortest-precise text default. Prove the fixture exercises
+                # a lossy text transport independently of the model.
+                cur.execute("set local extra_float_digits=0")
+                with conn.cursor(row_factory=tuple_row) as text_cur:
+                    assert text_cur.execute(
+                        "select %s::double precision", (0.12345678901234567,)
+                    ).fetchone() != (0.12345678901234567,)
+                with conn.cursor(row_factory=tuple_row, binary=True) as binary_cur:
+                    assert binary_cur.execute(
+                        "select %s::double precision", (0.12345678901234567,)
+                    ).fetchone() == (0.12345678901234567,)
                 if method in (None, "d2_insert"):
                     failed = runner.capture_current_form(fixture_conn, model, candidate, ids)
                 else:
@@ -182,7 +197,34 @@ def check_executor_lock():
             assert runner.execute_serialized_cycle(first, extra_check=False) == (
                 "M4_WINDOW_CYCLE_COMPLETED_PRIVATE"
             )
+        # Exercise the actual durable claim on an isolated CI database.
+        request = VerifiedDispatch(uuid4(), "OWNER", first.execute(
+            "select clock_timestamp()"
+        ).fetchone()[0].astimezone(UTC))
+        identity = DeploymentIdentity("c" * 40, "prj_Synthetic123", "dpl_Synthetic123")
+        def claimed_cycle(conn, *, extra_check, execution):
+            assert conn is first and extra_check
+            assert execution == ClaimedExecution(request.request_id, identity.code_sha)
+            # Other sessions see the committed claim before the cycle starts,
+            # but cannot enter the same lock while this cycle owns it.
+            assert second.execute(
+                "select count(*) from ff_private.ff_m4_window_execution_claims where request_id=%s",
+                (request.request_id,),
+            ).fetchone() == (1,)
+            assert runner.execute_serialized_cycle(
+                second, dispatch=request, identity=identity,
+            ) == "M4_WINDOW_BUSY"
+            return "M4_WINDOW_CYCLE_COMPLETED_PRIVATE"
+        with patch.object(runner, "run_cycle", side_effect=claimed_cycle) as cycle:
+            assert runner.execute_serialized_cycle(
+                first, dispatch=request, identity=identity,
+            ) == "M4_WINDOW_CYCLE_COMPLETED_PRIVATE"
+            assert runner.execute_serialized_cycle(
+                second, dispatch=request, identity=identity,
+            ) == "M4_WINDOW_REPLAY_REFUSED"
+            cycle.assert_called_once()
     print("M4_WINDOW_EXECUTOR_LOCK_PG17_PASS")
+    print("M4_WINDOW_EXECUTION_CLAIM_PG17_PASS")
 
 
 def main():
@@ -491,3 +533,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
