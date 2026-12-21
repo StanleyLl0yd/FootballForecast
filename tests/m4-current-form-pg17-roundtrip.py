@@ -142,11 +142,55 @@ def check_real_runner(conn, cur, model, candidate, refresh):
     print("M4_ACTUAL_RUNNER_DISPOSABLE_PASS")
 
 
+def check_executor_lock():
+    """Actual session lock spans commits; never fetch from a competing executor."""
+    spec = importlib.util.spec_from_file_location(
+        "window_executor_ci", Path("scripts/m4-owner-window-capture.py"),
+    )
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    kwargs = dict(
+        host="127.0.0.1", dbname="postgres", user="postgres",
+        password=os.environ["PGPASSWORD"], sslmode="disable", connect_timeout=10,
+        autocommit=True,
+    )
+    with psycopg.connect(**kwargs) as first, psycopg.connect(**kwargs) as second:
+        assert 170000 <= first.info.server_version < 180000
+        assert 170000 <= second.info.server_version < 180000
+
+        def admitted(conn, *, extra_check):
+            assert conn is first and extra_check is False
+            with conn.transaction():
+                assert conn.execute("select 1").fetchone() == (1,)
+            # The first session has committed but continues to hold the cycle lock.
+            assert runner.execute_serialized_cycle(second, extra_check=True) == "M4_WINDOW_BUSY"
+            return "M4_WINDOW_PARTIAL_FAILURE"
+
+        with patch.object(runner, "run_cycle", side_effect=admitted) as cycle:
+            assert runner.execute_serialized_cycle(first, extra_check=False) == (
+                "M4_WINDOW_PARTIAL_FAILURE"
+            )
+            cycle.assert_called_once_with(first, extra_check=False)
+        with patch.object(runner, "run_cycle", side_effect=DataError("synthetic failure")):
+            try:
+                runner.execute_serialized_cycle(second, extra_check=True)
+            except DataError:
+                pass
+            else:
+                raise AssertionError("Expected synthetic failure")
+        with patch.object(runner, "run_cycle", return_value="M4_WINDOW_CYCLE_COMPLETED_PRIVATE"):
+            assert runner.execute_serialized_cycle(first, extra_check=False) == (
+                "M4_WINDOW_CYCLE_COMPLETED_PRIVATE"
+            )
+    print("M4_WINDOW_EXECUTOR_LOCK_PG17_PASS")
+
+
 def main():
     if (not __debug__ or os.environ.get("M4_DISPOSABLE_CI") != "1"
             or os.environ.get("GITHUB_ACTIONS") != "true"
             or os.environ.get("PGPASSWORD") != "ci-only-postgres-password"):
         raise RuntimeError("disposable GitHub CI service required")
+    check_executor_lock()
     with psycopg.connect(
         host="127.0.0.1", dbname="postgres", user="postgres",
         password=os.environ["PGPASSWORD"], sslmode="disable", connect_timeout=10,

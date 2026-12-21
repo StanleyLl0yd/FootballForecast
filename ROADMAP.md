@@ -7,6 +7,14 @@ and [live checkpoint #304](https://github.com/StanleyLl0yd/FootballForecast/issu
 
 ## Immediate P0 — round-focused dynamic forecasting (owner direction 2026-12-13)
 
+Owner direction 2026-12-21: remove operational dependence on GitHub schedule.
+Implement a shared serialized executor, non-GitHub execution provenance,
+a protected Vercel Python path, Supabase scheduling and owner-only on-demand
+refresh. Confirm actual reliability, source/runtime budgets and zero cost
+before switching. Existing protected GitHub capture remains unchanged in
+cadence during migration; prior operational acceptance gates remain open.
+Do not treat the migration as a successful forecast cycle.
+
 Implementation status 2026-12-18: D1/D2, D3a, U1–U4e and D5 released,
 including 0027/0028/0029 and guarded owner RPC extensions. D3b #452 fixed
 exploratory study complete without coefficient adoption. D4 #448 is pure
