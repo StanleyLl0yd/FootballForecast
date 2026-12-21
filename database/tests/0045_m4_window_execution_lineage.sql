@@ -63,6 +63,11 @@ begin
     raise exception 'replayed claim accepted';
   exception when unique_violation then null;
   end;
+  insert into ff_private.ff_m4_window_execution_claims
+    (request_id,origin,code_sha,project_id,deployment_id,issued_at)
+  values (claim,'OWNER',repeat('c',40),'prj_Synthetic123','dpl_Synthetic123',clock_timestamp())
+  on conflict (request_id) do nothing;
+  if found then raise exception 'idempotent claim retry admitted'; end if;
   begin
     update ff_private.ff_m4_window_execution_claims set origin='SCHEDULE' where request_id=claim;
     raise exception 'execution claim changed';
