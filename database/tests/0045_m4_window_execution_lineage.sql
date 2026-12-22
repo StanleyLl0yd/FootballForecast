@@ -17,10 +17,16 @@ begin
       where oid='ff_private.ff_m4_window_execution_claims'::regclass
         and relrowsecurity and relforcerowsecurity)
   then raise exception 'execution claim RLS missing'; end if;
+  if not exists (select 1 from pg_class
+      where oid='ff_private.ff_m4_window_runtime_authorizations'::regclass
+        and relrowsecurity and relforcerowsecurity)
+  then raise exception 'runtime authorization RLS missing'; end if;
   foreach role_name in array array['anon','authenticated','service_role'] loop
     foreach privilege_name in array array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER'] loop
       if has_table_privilege(role_name,'ff_private.ff_m4_window_execution_claims',privilege_name)
       then raise exception 'execution claim client privilege'; end if;
+      if has_table_privilege(role_name,'ff_private.ff_m4_window_runtime_authorizations',privilege_name)
+      then raise exception 'runtime authorization client privilege'; end if;
     end loop;
     if has_function_privilege(role_name,'ff_private.ff_m4_window_executor_lock_held()','EXECUTE')
     then raise exception 'execution lock client privilege'; end if;
@@ -43,6 +49,26 @@ begin
   end;
   perform pg_advisory_lock(lock_key);
   if not ff_private.ff_m4_window_executor_lock_held() then raise exception 'cycle lock not visible'; end if;
+  begin
+    insert into ff_private.ff_m4_window_execution_claims
+      (request_id,origin,code_sha,project_id,deployment_id,issued_at)
+    values (claim,'OWNER',repeat('c',40),'prj_Synthetic123','dpl_Synthetic123',clock_timestamp());
+    raise exception 'unauthorized deployment admitted';
+  exception when raise_exception then
+    if sqlerrm<>'M4 runtime deployment not authorized' then raise; end if;
+  end;
+  insert into ff_private.ff_m4_window_runtime_authorizations
+    (enabled,code_sha,project_id,deployment_id)
+  values (true,repeat('c',40),'prj_Synthetic123','dpl_Synthetic123');
+  begin
+    insert into ff_private.ff_m4_window_execution_claims
+      (request_id,origin,code_sha,project_id,deployment_id,issued_at)
+    values (claim,'OWNER',repeat('c',40),'prj_Synthetic123','dpl_Synthetic456',clock_timestamp());
+    raise exception 'wrong deployment admitted';
+  exception when raise_exception then
+    if sqlerrm<>'M4 runtime deployment not authorized' then raise; end if;
+  end;
+
   begin
     insert into ff_private.ff_m4_window_execution_claims
       (request_id,origin,code_sha,project_id,deployment_id,issued_at)
@@ -112,6 +138,16 @@ begin
     values (18,'akron','zenit',day,day+3,model,1,repeat('d',64),clock_timestamp(),
       repeat('c',40),9930003,1,'ABSTAIN','UNKNOWN_MODEL_CLUB_ID');
   end if;
+  insert into ff_private.ff_m4_window_runtime_authorizations(enabled) values (false);
+  begin
+    insert into ff_private.ff_m4_window_execution_claims
+      (request_id,origin,code_sha,project_id,deployment_id,issued_at)
+    values ('1ced178a-a915-42b2-8979-97ad35f03824','OWNER',repeat('c',40),
+      'prj_Synthetic123','dpl_Synthetic123',clock_timestamp());
+    raise exception 'revoked deployment admitted';
+  exception when raise_exception then
+    if sqlerrm<>'M4 runtime deployment not authorized' then raise; end if;
+  end;
   if not pg_advisory_unlock(lock_key) then raise exception 'cycle unlock failed'; end if;
   if ff_private.ff_m4_window_executor_lock_held() then raise exception 'cycle lock not released'; end if;
   if day+3<date '2027-07-01' then
