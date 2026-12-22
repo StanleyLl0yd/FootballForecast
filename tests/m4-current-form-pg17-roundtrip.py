@@ -10,6 +10,7 @@ from math import isclose, log
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import psycopg
@@ -19,6 +20,8 @@ from psycopg.types.json import Jsonb
 from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_current_form_source import CLUBS
 from football_forecast.research.m4_private_candidate import PrivateCandidate
+from football_forecast.research.m4_window_dispatch import VerifiedDispatch
+from football_forecast.research.m4_window_execution import ClaimedExecution, DeploymentIdentity
 
 REPORT = Path("research/sql/m4_owner_current_form_evaluation.sql").read_text(encoding="utf-8")
 REST_REPORT = Path("research/sql/m4_owner_rpl_rest_coverage.sql").read_text(encoding="utf-8")
@@ -194,7 +197,45 @@ def check_executor_lock():
             assert runner.execute_serialized_cycle(first, extra_check=False) == (
                 "M4_WINDOW_CYCLE_COMPLETED_PRIVATE"
             )
+        # Exercise the actual durable claim on an isolated CI database.
+        request = VerifiedDispatch(uuid4(), "OWNER", first.execute(
+            "select clock_timestamp()"
+        ).fetchone()[0].astimezone(UTC))
+        identity = DeploymentIdentity("c" * 40, "prj_Synthetic123", "dpl_Synthetic123")
+        lock_key = "ff:m4:window-cycle:executor:v1"
+        first.execute("select pg_advisory_lock(hashtextextended(%s,0))", (lock_key,))
+        try:
+            first.execute(
+                "insert into ff_private.ff_m4_window_runtime_authorizations "
+                "(enabled,code_sha,project_id,deployment_id) values (true,%s,%s,%s)",
+                (identity.code_sha,identity.project_id,identity.deployment_id),
+            )
+        finally:
+            first.execute("select pg_advisory_unlock(hashtextextended(%s,0))", (lock_key,))
+
+        def claimed_cycle(conn, *, extra_check, execution):
+            assert conn is first and extra_check
+            assert execution == ClaimedExecution(request.request_id, identity.code_sha)
+            # Other sessions see the committed claim before the cycle starts,
+            # but cannot enter the same lock while this cycle owns it.
+            assert second.execute(
+                "select count(*) from ff_private.ff_m4_window_execution_claims where request_id=%s",
+                (request.request_id,),
+            ).fetchone() == (1,)
+            assert runner.execute_serialized_cycle(
+                second, dispatch=request, identity=identity,
+            ) == "M4_WINDOW_BUSY"
+            return "M4_WINDOW_CYCLE_COMPLETED_PRIVATE"
+        with patch.object(runner, "run_cycle", side_effect=claimed_cycle) as cycle:
+            assert runner.execute_serialized_cycle(
+                first, dispatch=request, identity=identity,
+            ) == "M4_WINDOW_CYCLE_COMPLETED_PRIVATE"
+            assert runner.execute_serialized_cycle(
+                second, dispatch=request, identity=identity,
+            ) == "M4_WINDOW_REPLAY_REFUSED"
+            cycle.assert_called_once()
     print("M4_WINDOW_EXECUTOR_LOCK_PG17_PASS")
+    print("M4_WINDOW_EXECUTION_CLAIM_PG17_PASS")
 
 
 def main():
