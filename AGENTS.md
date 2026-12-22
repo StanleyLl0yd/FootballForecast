@@ -16,6 +16,20 @@ A6 preliminary metrics and strict final acceptance are separate tiers.
 
 ## Product priorities and autonomy
 
+**Owner direction, 2026-12-21 — forecast execution on demand.** Remove
+dependence on GitHub's scheduled event for operational RPL data. Prefer the
+existing free Supabase and Vercel services: Supabase Cron for bounded scheduled
+requests and Vercel Python for the existing forecast code, plus an owner-only
+manual refresh action. GitHub remains the protected development/release path
+and may temporarily remain a fallback during verified migration. Do not
+invent GitHub run IDs for other executors, widen OAuth/RLS or grant browser
+database access. Preserve actual-time cutoffs, immutable history, source
+budgets and winter/active cadence. Measure actual runtime, request latency
+and free-tier usage before activation; no promise of T-1 precision and no
+new paid infrastructure. A missed slot remains missed. Do not activate or
+disable existing schedules before protected authorization, migration and
+real acceptance. See checkpoint #304.
+
 **Owner direction, 2026-12-13 — product-first user experience.** Develop
 [the product UI](docs/PRODUCT_UI.md) in parallel with D1–D5 forecasting.
 The six main sections are Home, Championship, Forecasts, Zenit, Models and

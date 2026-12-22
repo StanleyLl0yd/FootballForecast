@@ -45,6 +45,18 @@ weather or speculative long-range conditions. No arbitrary probability
 adjustment; evaluate each factor against fixed baselines on chronological
 eligible data. The consumed 2025/26 and fixed evaluation cohorts remain closed.
 
+Owner direction 2026-12-21: move operational scheduling to the existing
+Supabase/Vercel free-tier path with owner-requested refresh independent of
+GitHub cron. Every execution transport must share one database-session
+mutex across the entire window cycle, including per-fixture commits, before
+any source request. Use a dedicated session, not transaction-mode pooling;
+busy executions must not fetch or write. Keep existing truthful GitHub
+provenance for GitHub runs; a separate reviewed execution identity and
+immutable provenance contract is required for non-GitHub writes. The probe,
+authentication, durable request admission, runtime limits, budgets and
+measured real operation must pass before switching; no scheduler precision
+guarantee, duplicate or backdated write.
+
 D4 implements and verifies a bounded event-aware scheduler and fresh status
 agreement before near-kickoff writes. Existing GitHub Actions daily/weekly
 cron is not precise enough to guarantee T-60/T-1. No weakening the existing

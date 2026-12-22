@@ -853,7 +853,10 @@ def capture_current_form(conn, model_id, candidate, ids):
             failure_stages.add("M4_D2_COMPUTATION_FAILURE")
             continue
         try:
-            with conn.transaction(), conn.cursor() as cur:
+            # Supabase can set extra_float_digits=0, which rounds text float8
+            # output. Preserve exact stored probabilities in the readback
+            # without changing DB settings or relaxing the equality check.
+            with conn.transaction(), conn.cursor(binary=True) as cur:
                 row = cur.execute(
                     """insert into ff_private.ff_m4_current_form_forecasts (
                          original_id,refresh_id,catalog_id,fixture_key,revision,previous_id,
@@ -879,43 +882,77 @@ def capture_current_form(conn, model_id, candidate, ids):
     return failed
 
 
+def run_cycle(conn, *, extra_check):
+    """Run one admitted cycle on the caller's dedicated database session.
+
+    No request authentication here: the entrypoint must authorize the caller.
+    The existing writes still require real GitHub run provenance.
+    """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("set transaction read only")
+        if cur.execute(
+            "select to_regclass('ff_private.ff_m4_window_forecasts') is not null"
+        ).fetchone() != (True,):
+            return "M4_WINDOW_NOT_INSTALLED"
+        model_id, candidate, ids = private_model_and_ids(cur)
+    raw, observed_at = fetch_calendar()
+    fixtures = discover_window_fixtures(raw, observed_at)
+    digest = sha256(raw).hexdigest()
+    failed = 0
+    # A match-level failure rolls back only that match, not its peers.
+    for fixture in fixtures:
+        try:
+            prediction = decision(candidate, ids, fixture)
+            with conn.transaction(), conn.cursor() as cur:
+                store(cur, fixture, model_id, prediction, digest, observed_at)
+        except (DataError, psycopg.Error, ValueError):
+            failed += 1
+    failed += refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids)
+    failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
+    failed += capture_cold_start(conn, raw, observed_at, model_id, candidate, ids)
+    failed += record_round_refreshes(
+        conn, raw, observed_at, model_id, candidate, ids,
+        extra_check=extra_check,
+    )
+    failed += capture_current_form(conn, model_id, candidate, ids)
+    failed += evaluate_window_results(conn, raw, observed_at, model_id)
+    if failed:
+        return "M4_WINDOW_PARTIAL_FAILURE"
+    return "M4_WINDOW_CYCLE_COMPLETED_PRIVATE"
+
+
+def execute_serialized_cycle(conn, *, extra_check):
+    """Serialize all execution transports before any source fetch or write.
+
+    Requires a dedicated PostgreSQL session (not transaction-mode pooling).
+    Session locks span per-fixture commits and are released on disconnect.
+    """
+    key = "ff:m4:window-cycle:executor:v1"
+    acquired = conn.execute(
+        "select pg_try_advisory_lock(hashtextextended(%s,0))", (key,),
+    ).fetchone()
+    if acquired != (True,):
+        return "M4_WINDOW_BUSY"
+    try:
+        return run_cycle(conn, extra_check=extra_check)
+    finally:
+        released = conn.execute(
+            "select pg_advisory_unlock(hashtextextended(%s,0))", (key,),
+        ).fetchone()
+        if released != (True,):
+            raise DataError("M4_WINDOW_LOCK_RELEASE")
+
+
 def main():
     gate()
     with connect() as conn:
-        with conn.transaction(), conn.cursor() as cur:
-            cur.execute("set transaction read only")
-            if cur.execute(
-                "select to_regclass('ff_private.ff_m4_window_forecasts') is not null"
-            ).fetchone() != (True,):
-                print("M4_WINDOW_NOT_INSTALLED")
-                return
-            model_id, candidate, ids = private_model_and_ids(cur)
-        raw, observed_at = fetch_calendar()
-        fixtures = discover_window_fixtures(raw, observed_at)
-        digest = sha256(raw).hexdigest()
-        failed = 0
-        # A match-level failure rolls back only that match, not its peers.
-        for fixture in fixtures:
-            try:
-                prediction = decision(candidate, ids, fixture)
-                with conn.transaction(), conn.cursor() as cur:
-                    store(cur, fixture, model_id, prediction, digest, observed_at)
-            except (DataError, psycopg.Error, ValueError):
-                failed += 1
-        failed += refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids)
-        failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
-        failed += capture_cold_start(conn, raw, observed_at, model_id, candidate, ids)
-        failed += record_round_refreshes(
-            conn, raw, observed_at, model_id, candidate, ids,
-            extra_check=os.getenv("M4_EXTRA_REFRESH") == "true",
+        result = execute_serialized_cycle(
+            conn, extra_check=os.getenv("M4_EXTRA_REFRESH") == "true",
         )
-        failed += capture_current_form(conn, model_id, candidate, ids)
-        failed += evaluate_window_results(conn, raw, observed_at, model_id)
-        if failed:
-            # Do not publish match-level statuses, counts, or private details.
-            print("M4_WINDOW_PARTIAL_FAILURE")
-            sys.exit(1)
-        print("M4_WINDOW_CYCLE_COMPLETED_PRIVATE")
+    # Do not publish match-level statuses, counts, or private details.
+    print(result)
+    if result not in {"M4_WINDOW_CYCLE_COMPLETED_PRIVATE", "M4_WINDOW_NOT_INSTALLED"}:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
@@ -925,3 +962,4 @@ if __name__ == "__main__":
         # Never serialize provider/DB errors or model values in public Actions.
         print("M4_WINDOW_CYCLE_REFUSED", file=sys.stderr)
         sys.exit(1)
+
