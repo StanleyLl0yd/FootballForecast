@@ -26,7 +26,7 @@ class TestCatalogRunnerDiagnostics(unittest.TestCase):
                 with self.assertRaisesRegex(
                     runner.CatalogRefused, f"^CURRENT_RPL_CATALOG_RSSSF_{reason}$"
                 ):
-                    runner.execute_stage("RSSSF", lambda: self.raise_error(exc))
+                    runner.execute_stage("RSSSF", self.raise_error, exc)
 
     @staticmethod
     def raise_error(exc):
