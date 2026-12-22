@@ -28,6 +28,9 @@ begin
       if has_table_privilege(role_name,'ff_private.ff_m4_window_runtime_authorizations',privilege_name)
       then raise exception 'runtime authorization client privilege'; end if;
     end loop;
+    if has_sequence_privilege(role_name,
+      'ff_private.ff_m4_window_runtime_authorizations_activation_id_seq','USAGE,SELECT,UPDATE')
+    then raise exception 'runtime authorization sequence client privilege'; end if;
     if has_function_privilege(role_name,'ff_private.ff_m4_window_executor_lock_held()','EXECUTE')
     then raise exception 'execution lock client privilege'; end if;
   end loop;
@@ -46,6 +49,12 @@ begin
     raise exception 'claim without lock accepted';
   exception when raise_exception then
     if sqlerrm<>'M4 execution requires cycle lock' then raise; end if;
+  end;
+  begin
+    insert into ff_private.ff_m4_window_runtime_authorizations(enabled) values (false);
+    raise exception 'unlocked authorization accepted';
+  exception when raise_exception then
+    if sqlerrm<>'M4 authorization requires cycle lock' then raise; end if;
   end;
   perform pg_advisory_lock(lock_key);
   if not ff_private.ff_m4_window_executor_lock_held() then raise exception 'cycle lock not visible'; end if;
@@ -138,6 +147,13 @@ begin
     values (18,'akron','zenit',day,day+3,model,1,repeat('d',64),clock_timestamp(),
       repeat('c',40),9930003,1,'ABSTAIN','UNKNOWN_MODEL_CLUB_ID');
   end if;
+  begin
+    update ff_private.ff_m4_window_runtime_authorizations set enabled=false
+      where enabled;
+    raise exception 'authorization changed';
+  exception when raise_exception then
+    if sqlerrm='authorization changed' then raise; end if;
+  end;
   insert into ff_private.ff_m4_window_runtime_authorizations(enabled) values (false);
   begin
     insert into ff_private.ff_m4_window_execution_claims
