@@ -30,11 +30,60 @@ $lock$;
 revoke all on function ff_private.ff_m4_window_executor_lock_held()
   from public,anon,authenticated,service_role;
 
+-- Only the currently authorized deployment can claim. Empty history means
+-- disabled; an owner-controlled event revokes previous deployments, including
+-- direct URLs that retain old environment variables. No runtime write grant.
+create table ff_private.ff_m4_window_runtime_authorizations (
+  activation_id bigint generated always as identity primary key,
+  enabled boolean not null,
+  code_sha text check (code_sha ~ '^[a-f0-9]{40}$'),
+  project_id text check (project_id ~ '^prj_[A-Za-z0-9]{10,128}$'),
+  deployment_id text check (deployment_id ~ '^dpl_[A-Za-z0-9]{10,128}$'),
+  authorized_at timestamptz not null default clock_timestamp(),
+  check ((enabled and code_sha is not null and project_id is not null
+          and deployment_id is not null) or
+         (not enabled and code_sha is null and project_id is null and deployment_id is null))
+);
+alter table ff_private.ff_m4_window_runtime_authorizations enable row level security;
+alter table ff_private.ff_m4_window_runtime_authorizations force row level security;
+revoke all on ff_private.ff_m4_window_runtime_authorizations
+  from public,anon,authenticated,service_role;
+
+create function ff_private.ff_m4_window_runtime_authorization_guard()
+returns trigger language plpgsql set search_path='' as $guard$
+begin
+  if not ff_private.ff_m4_window_executor_lock_held() then
+    raise exception 'M4 authorization requires cycle lock';
+  end if;
+  new.authorized_at := clock_timestamp();
+  return new;
+end;
+$guard$;
+revoke all on function ff_private.ff_m4_window_runtime_authorization_guard()
+  from public,anon,authenticated,service_role;
+create trigger ff_m4_runtime_authorization_clock before insert
+  on ff_private.ff_m4_window_runtime_authorizations for each row
+  execute function ff_private.ff_m4_window_runtime_authorization_guard();
+create trigger ff_m4_runtime_authorization_immutable before update or delete
+  on ff_private.ff_m4_window_runtime_authorizations for each row
+  execute function ff_private.ff_reject_ingest_mutation();
+create trigger ff_m4_runtime_authorization_no_truncate before truncate
+  on ff_private.ff_m4_window_runtime_authorizations for each statement
+  execute function ff_private.ff_reject_ingest_mutation();
+
 create function ff_private.ff_m4_window_execution_claim_guard()
 returns trigger language plpgsql set search_path='' as $guard$
 begin
   if not ff_private.ff_m4_window_executor_lock_held() then
     raise exception 'M4 execution requires cycle lock';
+  end if;
+  if not coalesce((
+    select a.enabled and a.code_sha=new.code_sha and a.project_id=new.project_id
+           and a.deployment_id=new.deployment_id
+    from ff_private.ff_m4_window_runtime_authorizations a
+    order by a.activation_id desc limit 1
+  ),false) then
+    raise exception 'M4 runtime deployment not authorized';
   end if;
   new.claimed_at := clock_timestamp();
   new.backend_pid := pg_backend_pid();
