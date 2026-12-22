@@ -6,6 +6,7 @@ import sys
 from datetime import UTC, datetime
 from hashlib import sha256
 from zoneinfo import ZoneInfo
+from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from football_forecast.research.m4_current_catalog import corroborate_current_catalog
@@ -60,15 +61,35 @@ def persist(report, rsssf, matchtv, observed):
                 raise ValueError("duplicate observation attempt")
 
 
+class CatalogRefused(ValueError):
+    """Fixed stage/reason marker, never an upstream URL, body or DB error."""
+
+
+def execute_stage(stage, operation, *args):
+    try:
+        return operation(*args)
+    except HTTPError:
+        reason = "HTTP"
+    except URLError as exc:
+        reason = "TIMEOUT" if isinstance(exc.reason, TimeoutError) else "NETWORK"
+    except TimeoutError:
+        reason = "TIMEOUT"
+    except ValueError:
+        reason = "VALIDATION"
+    except Exception:
+        reason = "FAILURE"
+    raise CatalogRefused(f"CURRENT_RPL_CATALOG_{stage}_{reason}") from None
+
+
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in ("observe", "persist"):
         raise ValueError("mode")
-    rsssf = fetch(SOURCE_URL, 3_000_000)
-    matchtv = fetch(MATCHTV_SEASON_URL, MAX_CALENDAR_BYTES)
+    rsssf = execute_stage("RSSSF", fetch, SOURCE_URL, 3_000_000)
+    matchtv = execute_stage("MATCHTV", fetch, MATCHTV_SEASON_URL, MAX_CALENDAR_BYTES)
     observed = datetime.now(UTC)
-    report = corroborate_current_catalog(rsssf, matchtv, observed)
+    report = execute_stage("CORROBORATE", corroborate_current_catalog, rsssf, matchtv, observed)
     if sys.argv[1] == "persist":
-        persist(report, rsssf, matchtv, observed)
+        execute_stage("PERSIST", persist, report, rsssf, matchtv, observed)
     counts = {key: value for key, value in report.items() if key != "facts"}
     print(json.dumps({
         "kind": "CURRENT_RPL_CATALOG_OBSERVATION",
@@ -86,6 +107,11 @@ def main():
 if __name__ == "__main__":
     try:
         main()
+    except CatalogRefused as exc:
+        print(str(exc))
+        print("CURRENT_RPL_CATALOG_REFUSED")
+        raise SystemExit(1) from None
     except Exception:
         print("CURRENT_RPL_CATALOG_REFUSED")
         raise SystemExit(1) from None
+
