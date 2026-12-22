@@ -202,6 +202,17 @@ def check_executor_lock():
             "select clock_timestamp()"
         ).fetchone()[0].astimezone(UTC))
         identity = DeploymentIdentity("c" * 40, "prj_Synthetic123", "dpl_Synthetic123")
+        lock_key = "ff:m4:window-cycle:executor:v1"
+        first.execute("select pg_advisory_lock(hashtextextended(%s,0))", (lock_key,))
+        try:
+            first.execute(
+                "insert into ff_private.ff_m4_window_runtime_authorizations "
+                "(enabled,code_sha,project_id,deployment_id) values (true,%s,%s,%s)",
+                (identity.code_sha,identity.project_id,identity.deployment_id),
+            )
+        finally:
+            first.execute("select pg_advisory_unlock(hashtextextended(%s,0))", (lock_key,))
+
         def claimed_cycle(conn, *, extra_check, execution):
             assert conn is first and extra_check
             assert execution == ClaimedExecution(request.request_id, identity.code_sha)
