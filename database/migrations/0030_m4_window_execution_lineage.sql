@@ -48,6 +48,8 @@ alter table ff_private.ff_m4_window_runtime_authorizations enable row level secu
 alter table ff_private.ff_m4_window_runtime_authorizations force row level security;
 revoke all on ff_private.ff_m4_window_runtime_authorizations
   from public,anon,authenticated,service_role;
+revoke all on sequence ff_private.ff_m4_window_runtime_authorizations_activation_id_seq
+  from public,anon,authenticated,service_role;
 
 create function ff_private.ff_m4_window_runtime_authorization_guard()
 returns trigger language plpgsql set search_path='' as $guard$
