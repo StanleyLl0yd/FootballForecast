@@ -72,6 +72,8 @@ def execution_insert_sql(template: str, *, claimed: bool) -> str:
     """Choose one of two fixed private lineage tuples; no caller SQL fields."""
     if template.count("@lineage_columns@") != 1 or template.count("@lineage_values@") != 1:
         raise ExecutionRefused("M4_EXECUTION_SQL_TEMPLATE_REFUSED")
-    columns = "code_sha,vercel_execution_id" if claimed else "code_sha,github_run_id,github_run_attempt"
+    columns = (
+        "code_sha,vercel_execution_id" if claimed else "code_sha,github_run_id,github_run_attempt"
+    )
     values = "%s,%s" if claimed else "%s,%s,%s"
     return template.replace("@lineage_columns@", columns).replace("@lineage_values@", values)

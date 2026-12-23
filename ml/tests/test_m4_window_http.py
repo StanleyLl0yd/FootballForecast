@@ -89,7 +89,9 @@ class TestWindowHTTP(unittest.TestCase):
             ("M4_WINDOW_BUSY", 409), ("M4_WINDOW_REPLAY_REFUSED", 409),
             ("M4_WINDOW_PARTIAL_FAILURE", 503), ("M4_WINDOW_NOT_INSTALLED", 503),
         ):
-            self.assertEqual(self.request(execute=lambda *_: marker), (status, marker))
+            self.assertEqual(
+                self.request(execute=lambda *_, marker=marker: marker), (status, marker)
+            )
 
         def fail(*_):
             raise RuntimeError("private db password")
