@@ -10,8 +10,9 @@ source Python files remain canonical in ml/src and scripts. The only public
 static asset is robots.txt. This configuration must pass a disabled Git-linked
 preview build and route smoke test before it is considered deployable. Verify
 the staging step, dependency install, route mapping, bundle contents and
-trusted Vercel metadata availability; a local staging test is not a Vercel
-build. Do not expose source files or a catch-all static repository route.
+trusted Vercel metadata availability by comparing the staged source manifest
+hash to the private preview runtime log and the identity hash to the actual
+Git-linked deployment. A local staging test is not a Vercel build. Do not expose source files or a catch-all static repository route.
 
 No secrets or production authorization are required for the disabled preview.
 An unsigned request, a GET and a preview request must not connect to the

@@ -4,6 +4,8 @@
 Always run on the Git checkout, never against a database or data archive.
 No secrets, fixture data, model artifacts or evaluation samples are staged.
 """
+import hashlib
+import json
 from pathlib import Path
 from shutil import copyfile
 
@@ -34,7 +36,15 @@ def stage(root: Path, worker: Path) -> None:
     for source, target in targets:
         target.parent.mkdir(parents=True, exist_ok=True)
         copyfile(source, target)
-    (worker / "scripts/__init__.py").write_bytes(b"")
+    init = worker / "scripts/__init__.py"
+    init.write_bytes(b"")
+    manifest = {
+        path.relative_to(worker).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        for path in [target for _, target in targets] + [init]
+    }
+    encoded = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode("ascii")
+    (worker / "scripts/m4-worker-manifest.json").write_bytes(encoded)
+    print(f"M4_WORKER_STAGED_SHA256 {hashlib.sha256(encoded).hexdigest()}")
 
 
 if __name__ == "__main__":

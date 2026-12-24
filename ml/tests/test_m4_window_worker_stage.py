@@ -40,6 +40,7 @@ class TestWorkerStage(unittest.TestCase):
             {
                 "football_forecast/__init__.py", "football_forecast/model.py",
                 "scripts/__init__.py", "scripts/m4-owner-window-capture.py",
+                "scripts/m4-worker-manifest.json",
                 "scripts/m4_vercel_window.py",
             },
         )
@@ -71,6 +72,43 @@ class TestWorkerStage(unittest.TestCase):
             stage.stage(self.root, self.worker)
         self.assertFalse(self.worker.exists())
 
+
+    def test_preview_qualifies_bundle_and_metadata_without_database(self):
+        repo = SCRIPT.parents[1]
+        stage.stage(repo, self.worker)
+        api = self.worker / "api/m4-window.py"
+        api.parent.mkdir()
+        copyfile(repo / "runtime/window-worker/api/m4-window.py", api)
+        code = """
+import os
+import runpy
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+os.environ.clear()
+os.environ.update({
+    "VERCEL": "1", "VERCEL_ENV": "preview", "VERCEL_GIT_PROVIDER": "github",
+    "VERCEL_GIT_REPO_ID": "1422508335", "VERCEL_GIT_COMMIT_REF": "test",
+    "VERCEL_GIT_COMMIT_SHA": "a" * 40, "VERCEL_PROJECT_ID": "prj_test",
+    "VERCEL_DEPLOYMENT_ID": "dpl_test",
+})
+runpy.run_path(str(Path(sys.argv[1]) / "api/m4-window.py"))
+assert "psycopg" not in sys.modules
+"""
+        cmd = [sys.executable, "-I", "-c", code, str(self.worker)]
+        result = subprocess.run(cmd, check=True, capture_output=True, text=True, timeout=10)
+        self.assertIn("M4_WORKER_BUNDLE_VERIFIED", result.stdout)
+        self.assertIn("M4_WORKER_METADATA_SHA256", result.stdout)
+        missing_cmd = [sys.executable, "-I", "-c", code.replace(
+            '"VERCEL_PROJECT_ID": "prj_test"', '"VERCEL_PROJECT_ID": ""'
+        ), str(self.worker)]
+        missing = subprocess.run(missing_cmd, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("M4_WORKER_METADATA_MISSING VERCEL_PROJECT_ID", missing.stdout)
+        (self.worker / "scripts/m4-owner-window-capture.py").unlink()
+        failed = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("M4_WORKER_BUNDLE_REFUSED", failed.stderr)
 
     def test_exact_staged_entrypoint_imports_and_refuses_without_credentials(self):
         repo = SCRIPT.parents[1]
