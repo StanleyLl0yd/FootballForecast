@@ -1,11 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "python3 ../../scripts/m4-stage-window-worker.py",
-  "buildCommand": "",
+  "buildCommand": "python3 ../../scripts/m4-stage-window-worker.py",
   "outputDirectory": "public",
   "fluid": true,
-  "regions": ["fra1"],
+  "regions": [
+    "fra1"
+  ],
   "functions": {
     "api/m4-window.py": {
       "maxDuration": 300,

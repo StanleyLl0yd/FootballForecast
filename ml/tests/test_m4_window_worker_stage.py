@@ -1,5 +1,7 @@
 """Validate the narrow build input boundary without any host credentials."""
 import importlib.util
+import json
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -43,6 +45,19 @@ class TestWorkerStage(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "M4_WORKER_STAGE_NOT_CLEAN"):
             stage.stage(self.root, self.worker)
+
+    def test_configured_build_command_stages_source(self):
+        config = json.loads(
+            (SCRIPT.parents[1] / "runtime/window-worker/vercel.json").read_text()
+        )
+        self.worker.mkdir(parents=True)
+        copyfile(SCRIPT, self.root / "scripts" / SCRIPT.name)
+        result = subprocess.run(
+            shlex.split(config["buildCommand"]), cwd=self.worker,
+            check=True, capture_output=True, text=True, timeout=10,
+        )
+        self.assertIn("M4_WORKER_SOURCE_STAGED", result.stdout)
+        self.assertTrue((self.worker / "scripts/m4_vercel_window.py").is_file())
 
     def test_refuse_symlink_before_staging(self):
         (self.package / "link.py").symlink_to(self.package / "private.csv")

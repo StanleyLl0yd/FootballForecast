@@ -5,7 +5,7 @@ existing Next.js project's root. Use Hobby, Frankfurt, Fluid Compute and
 include source files outside the root directory for the build. Do not enable
 a paid plan, paid add-on, scheduler, public forecast or extra data source.
 
-The install step stages only Python source from the exact checkout; all
+The build command stages only Python source from the exact checkout; all
 source Python files remain canonical in ml/src and scripts. The only public
 static asset is robots.txt. This configuration must pass a disabled Git-linked
 preview build and route smoke test before it is considered deployable. Verify
