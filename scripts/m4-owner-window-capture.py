@@ -44,6 +44,9 @@ from football_forecast.research.m4_window_calendar import (
     scheduled_displays,
     unambiguous_provider_ids,
 )
+from football_forecast.research.m4_window_execution import (
+    ClaimedExecution, claim_once, execution_insert_sql,
+)
 from football_forecast.research.m4_window_kickoff import (
     CalendarAnchor,
     corroborate_calendar_day,
@@ -153,7 +156,20 @@ def decision(candidate, ids, fixture):
             result.away_win, result.expected_home, result.expected_away)
 
 
-def store(cur, fixture, model_id, prediction, digest, observed_at):
+def lineage_values(execution):
+    if execution is None:
+        return (os.environ["GITHUB_SHA"], int(os.environ["GITHUB_RUN_ID"]),
+                int(os.environ["GITHUB_RUN_ATTEMPT"]))
+    if not isinstance(execution, ClaimedExecution):
+        raise DataError("M4_WINDOW_EXECUTION_REFUSED")
+    return (execution.code_sha, execution.request_id)
+
+
+def insert_with_lineage(cur, statement, params, execution):
+    return cur.execute(execution_insert_sql(statement, claimed=execution is not None), params)
+
+
+def store(cur, fixture, model_id, prediction, digest, observed_at, *, execution=None):
     cur.execute("select pg_advisory_xact_lock(hashtextextended(%s,0))",
                 ("window:" + fixture.key,))
     previous = cur.execute(
@@ -166,18 +182,16 @@ def store(cur, fixture, model_id, prediction, digest, observed_at):
         return "UNCHANGED"
     revision = 1
     predecessor = None
-    row = cur.execute(
-        """insert into ff_private.ff_m4_window_forecasts
+    row = insert_with_lineage(
+        cur, """insert into ff_private.ff_m4_window_forecasts
            (round_number,home_club_key,away_club_key,window_start,window_end,
-            model_id,revision,previous_entry_id,source_sha256,observed_at,code_sha,
-            github_run_id,github_run_attempt,entry_kind,abstention_reason,
+            model_id,revision,previous_entry_id,source_sha256,observed_at,@lineage_columns@,entry_kind,abstention_reason,
             home_provider_id,away_provider_id,home_win,draw,away_win,expected_home,expected_away)
-           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,@lineage_values@,%s,%s,%s,%s,%s,%s,%s,%s,%s)
            returning fixture_key,revision,entry_kind,kickoff_at,publication_allowed,
                      committed_at,window_start""",
         (fixture.round_number, fixture.home, fixture.away, fixture.window_start, fixture.window_end,
-         model_id, revision, predecessor, digest, observed_at, os.environ["GITHUB_SHA"],
-         int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"]), *prediction),
+         model_id, revision, predecessor, digest, observed_at, *lineage_values(execution), *prediction), execution,
     ).fetchone()
     if (row is None or row[:5] != (fixture.key, revision, prediction[0], None, False)
             or row[5] > fixture.earliest_utc or row[6] != fixture.window_start):
@@ -209,7 +223,7 @@ def fetch_openfoot_day(day):
     return raw, datetime.now(UTC)
 
 
-def refine_known_fixtures(conn, raw, observed_at, model_id, ids):
+def refine_known_fixtures(conn, raw, observed_at, model_id, ids, *, execution=None):
     """Append changed, corroborated schedule metadata; no new model output."""
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("set transaction read only")
@@ -255,17 +269,16 @@ def refine_known_fixtures(conn, raw, observed_at, model_id, ids):
                 continue
             try:
                 with conn.transaction(), conn.cursor() as cur:
-                    row = cur.execute(
-                        """insert into ff_private.ff_m4_window_schedule_revisions
+                    row = insert_with_lineage(
+                        cur, """insert into ff_private.ff_m4_window_schedule_revisions
                            (window_forecast_id,fixture_key,revision,previous_id,round_number,
                             scheduled_kickoff_at,source_match_id,matchtv_sha256,openfoot_sha256,
-                            matchtv_observed_at,openfoot_observed_at,code_sha,github_run_id,github_run_attempt)
-                           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                            matchtv_observed_at,openfoot_observed_at,@lineage_columns@)
+                           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,@lineage_values@)
                            returning window_forecast_id,scheduled_kickoff_at,actual_kickoff_attested""",
                         (anchor, display.key, (revision or 0)+1, previous, display.round_number,
                          display.candidate_kickoff, match_id, sha256(raw).hexdigest(),
-                         sha256(body).hexdigest(), observed_at, provider_at, os.environ["GITHUB_SHA"],
-                         int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])),
+                         sha256(body).hexdigest(), observed_at, provider_at, *lineage_values(execution)), execution,
                     ).fetchone()
                     if row != (anchor, display.candidate_kickoff, False):
                         raise DataError("M4_WINDOW_EXACT_READBACK")
@@ -296,7 +309,7 @@ def fetch_openfoot_team(home_id):
 
 
 
-def refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids):
+def refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids, *, execution=None):
     """Corroborate only material changed dates or otherwise uncovered next-round matches."""
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("set transaction read only")
@@ -362,27 +375,26 @@ def refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids):
                                             agreement.scheduled_day, agreement.scheduled_day)
                     prediction = decision(candidate, ids, fixture)
                     if store(cur, fixture, model_id, prediction, sha256(raw).hexdigest(),
-                             observed_at) != "STORED":
+                             observed_at, execution=execution) != "STORED":
                         continue
                     anchor, = cur.execute(
                         """select id from ff_private.ff_m4_window_forecasts
                            where fixture_key=%s and model_id=%s and revision=1""",
                         (display.key, model_id),
                     ).fetchone()
-                row = cur.execute(
-                    """insert into ff_private.ff_m4_window_schedule_revisions
+                row = insert_with_lineage(
+                    cur, """insert into ff_private.ff_m4_window_schedule_revisions
                        (window_forecast_id,fixture_key,revision,previous_id,round_number,
                         agreed_local_day,scheduled_kickoff_at,source_match_id,
                         matchtv_sha256,openfoot_sha256,matchtv_observed_at,openfoot_observed_at,
-                        code_sha,github_run_id,github_run_attempt)
-                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        @lineage_columns@)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,@lineage_values@)
                        returning window_forecast_id,agreed_local_day,
                                  scheduled_kickoff_at,actual_kickoff_attested""",
                     (anchor, display.key, (revision or 0)+1, previous, display.round_number,
                      agreement.scheduled_day, agreement.scheduled_kickoff, agreement.match_id,
                      sha256(raw).hexdigest(), sha256(body).hexdigest(), observed_at, provider_at,
-                     os.environ["GITHUB_SHA"], int(os.environ["GITHUB_RUN_ID"]),
-                     int(os.environ["GITHUB_RUN_ATTEMPT"])),
+                     *lineage_values(execution)), execution,
                 ).fetchone()
                 if row != (anchor, agreement.scheduled_day, agreement.scheduled_kickoff, False):
                     raise DataError("M4_WINDOW_DATE_READBACK")
@@ -391,7 +403,7 @@ def refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids):
     return failed
 
 
-def capture_cold_start(conn, raw, observed_at, model_id, candidate, ids):
+def capture_cold_start(conn, raw, observed_at, model_id, candidate, ids, *, execution=None):
     """Separate prospective research only; reuse the current source fetch."""
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("set transaction read only")
@@ -445,20 +457,19 @@ def capture_cold_start(conn, raw, observed_at, model_id, candidate, ids):
             h, a = pair.model_keys
             c, l = pair.challenger, pair.league
             with conn.transaction(), conn.cursor() as cur:
-                row = cur.execute(
-                    """insert into ff_private.ff_m4_cold_start_forecasts (
+                row = insert_with_lineage(
+                    cur, """insert into ff_private.ff_m4_cold_start_forecasts (
                          original_id,fixture_key,round_number,window_start,window_end,displayed_day,
                          model_sha256,home_model_key,away_model_key,home_unseen,away_unseen,
                          home_win,draw,away_win,league_home_win,league_draw,league_away_win,
-                         source_sha256,observed_at,code_sha,github_run_id,github_run_attempt)
+                         source_sha256,observed_at,@lineage_columns@)
                        values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,
-                               %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                               %s,%s,%s,%s,%s,%s,%s,%s,@lineage_values@)
                        returning original_id,fixture_key,committed_at,publication_allowed""",
                     (anchor, fixture.key, number, start, end, display.local_day,
                      candidate.artifact_sha256, h, a, h in pair.unseen_ids, a in pair.unseen_ids,
                      c.home_win, c.draw, c.away_win, l.home_win, l.draw, l.away_win,
-                     digest, observed_at, os.environ["GITHUB_SHA"],
-                     int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])),
+                     digest, observed_at, *lineage_values(execution)), execution,
                 ).fetchone()
                 if (row is None or row[:2] != (anchor, fixture.key) or row[3] is not False
                         or row[2] + timedelta(minutes=15) > fixture.earliest_utc):
@@ -468,7 +479,7 @@ def capture_cold_start(conn, raw, observed_at, model_id, candidate, ids):
     return failed
 
 
-def evaluate_window_results(conn, raw, observed_at, model_id):
+def evaluate_window_results(conn, raw, observed_at, model_id, *, execution=None):
     """Evaluate independently, retaining result corrections as immutable revisions."""
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("set transaction read only")
@@ -578,23 +589,20 @@ def evaluate_window_results(conn, raw, observed_at, model_id):
                     """insert into ff_private.ff_m4_cold_start_result_revisions
                        (cold_start_id,fixture_key,revision,previous_id,result_day,state,reason,
                         source_match_id,reported_kickoff_at,home_goals,away_goals,matchtv_sha256,
-                        openfoot_sha256,matchtv_observed_at,openfoot_observed_at,code_sha,
-                        github_run_id,github_run_attempt)
-                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        openfoot_sha256,matchtv_observed_at,openfoot_observed_at,@lineage_columns@)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,@lineage_values@)
                        returning cold_start_id,state,actual_kickoff_attested,played_final_attested""" if key in cold_keys else
                     """insert into ff_private.ff_m4_window_result_revisions
                        (window_forecast_id,fixture_key,revision,previous_id,result_day,state,reason,
                         source_match_id,reported_kickoff_at,home_goals,away_goals,matchtv_sha256,
-                        openfoot_sha256,matchtv_observed_at,openfoot_observed_at,code_sha,
-                        github_run_id,github_run_attempt)
-                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                        openfoot_sha256,matchtv_observed_at,openfoot_observed_at,@lineage_columns@)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,@lineage_values@)
                        returning window_forecast_id,state,actual_kickoff_attested,played_final_attested"""
                 )
-                row = cur.execute(
-                    statement,
+                row = insert_with_lineage(
+                    cur, statement,
                     (anchor, key, (revision or 0)+1, previous, *state, sha256(raw).hexdigest(),
-                     provider_digest, observed_at, provider_at, os.environ["GITHUB_SHA"],
-                     int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])),
+                     provider_digest, observed_at, provider_at, *lineage_values(execution)), execution,
                 ).fetchone()
                 if row != (anchor, result.state, False, False):
                     raise DataError("M4_WINDOW_RESULT_READBACK")
@@ -603,7 +611,7 @@ def evaluate_window_results(conn, raw, observed_at, model_id):
     return failed
 
 
-def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids, *, extra_check=False):
+def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids, *, extra_check=False, execution=None):
     """Recheck the nearest round using the existing source and frozen candidate."""
     period_start = refresh_period_start(
         observed_at, spring_result_seen=bool(calendar_results(raw, observed_at)),
@@ -658,18 +666,17 @@ def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids, *, 
         try:
             status = baseline_refresh_status(tuple(original[8:]), decision(candidate, ids, display))
             with conn.transaction(), conn.cursor() as cur:
-                row = cur.execute(
-                    """insert into ff_private.ff_m4_round_refresh_checks (
+                row = insert_with_lineage(
+                    cur, """insert into ff_private.ff_m4_round_refresh_checks (
                          original_id,fixture_key,round_number,schedule_id,displayed_day,
                          candidate_kickoff_at,model_sha256,status,source_sha256,observed_at,
-                         code_sha,github_run_id,github_run_attempt)
-                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                         @lineage_columns@)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,@lineage_values@)
                        on conflict(original_id,check_day) do nothing
                        returning original_id,fixture_key,status,checked_at,publication_allowed""",
                     (anchor.original_id, display.key, display.round_number, anchor.schedule_id,
                      display.local_day, display.candidate_kickoff, candidate.artifact_sha256,
-                     status, digest, observed_at, os.environ["GITHUB_SHA"],
-                     int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])),
+                     status, digest, observed_at, *lineage_values(execution)), execution,
                 ).fetchone()
                 if row is not None and (row[:3] != (anchor.original_id, display.key, status)
                         or row[3]+timedelta(minutes=15)>cutoff or row[4] is not False):
@@ -711,7 +718,7 @@ def store_rpl_rest_context(conn, *, refresh_id, catalog_id, context, ids, correc
             raise DataError("M4_RPL_REST_CONTEXT_READBACK")
 
 
-def capture_current_form(conn, model_id, candidate, ids):
+def capture_current_form(conn, model_id, candidate, ids, *, execution=None):
     """Reuse the actual same-run D1 checks and latest immutable current facts."""
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("set transaction read only")
@@ -734,6 +741,20 @@ def capture_current_form(conn, model_id, candidate, ids):
         ).fetchone()
         if catalog is None:
             return 0
+        if execution is None:
+            refresh_ids = cur.execute(
+                """select id from ff_private.ff_m4_round_refresh_checks
+                   where code_sha=%s and github_run_id=%s and github_run_attempt=%s""",
+                lineage_values(execution),
+            ).fetchall()
+        else:
+            refresh_ids = cur.execute(
+                """select id from ff_private.ff_m4_round_refresh_checks
+                   where code_sha=%s and vercel_execution_id=%s""",
+                lineage_values(execution),
+            ).fetchall()
+        if not refresh_ids:
+            return 0
         originals = cur.execute(
             """select r.id,f.id,f.fixture_key,f.home_club_key,f.away_club_key,
                       f.home_provider_id,f.away_provider_id,r.round_number,r.displayed_day,
@@ -749,10 +770,8 @@ def capture_current_form(conn, model_id, candidate, ids):
                ) p on true
                where f.model_id=%s and f.season='2026/27' and f.revision=1
                  and f.entry_kind='FORECAST' and r.status='UNCHANGED_FORECAST'
-                 and r.github_run_id=%s and r.github_run_attempt=%s and r.code_sha=%s
-                 and r.checked_at<=%s""",
-            (model_id, int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"]),
-             os.environ["GITHUB_SHA"], source_cut),
+                 and r.id=any(%s::uuid[]) and r.checked_at<=%s""",
+            (model_id, [row[0] for row in refresh_ids], source_cut),
         ).fetchall()
         if not originals:
             return 0
@@ -882,11 +901,11 @@ def capture_current_form(conn, model_id, candidate, ids):
     return failed
 
 
-def run_cycle(conn, *, extra_check):
+def run_cycle(conn, *, extra_check, execution=None):
     """Run one admitted cycle on the caller's dedicated database session.
 
     No request authentication here: the entrypoint must authorize the caller.
-    The existing writes still require real GitHub run provenance.
+    Writes use either real GitHub provenance or a committed Vercel execution claim.
     """
     with conn.transaction(), conn.cursor() as cur:
         cur.execute("set transaction read only")
@@ -904,29 +923,31 @@ def run_cycle(conn, *, extra_check):
         try:
             prediction = decision(candidate, ids, fixture)
             with conn.transaction(), conn.cursor() as cur:
-                store(cur, fixture, model_id, prediction, digest, observed_at)
+                store(cur, fixture, model_id, prediction, digest, observed_at, execution=execution)
         except (DataError, psycopg.Error, ValueError):
             failed += 1
-    failed += refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids)
-    failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids)
-    failed += capture_cold_start(conn, raw, observed_at, model_id, candidate, ids)
+    failed += refine_calendar_dates(conn, raw, observed_at, model_id, candidate, ids, execution=execution)
+    failed += refine_known_fixtures(conn, raw, observed_at, model_id, ids, execution=execution)
+    failed += capture_cold_start(conn, raw, observed_at, model_id, candidate, ids, execution=execution)
     failed += record_round_refreshes(
         conn, raw, observed_at, model_id, candidate, ids,
-        extra_check=extra_check,
+        extra_check=extra_check, execution=execution,
     )
-    failed += capture_current_form(conn, model_id, candidate, ids)
-    failed += evaluate_window_results(conn, raw, observed_at, model_id)
+    failed += capture_current_form(conn, model_id, candidate, ids, execution=execution)
+    failed += evaluate_window_results(conn, raw, observed_at, model_id, execution=execution)
     if failed:
         return "M4_WINDOW_PARTIAL_FAILURE"
     return "M4_WINDOW_CYCLE_COMPLETED_PRIVATE"
 
 
-def execute_serialized_cycle(conn, *, extra_check):
+def execute_serialized_cycle(conn, *, extra_check=False, dispatch=None, identity=None):
     """Serialize all execution transports before any source fetch or write.
 
     Requires a dedicated PostgreSQL session (not transaction-mode pooling).
     Session locks span per-fixture commits and are released on disconnect.
     """
+    if (dispatch is None) != (identity is None) or (dispatch is not None and extra_check):
+        raise DataError("M4_WINDOW_EXECUTION_REFUSED")
     key = "ff:m4:window-cycle:executor:v1"
     acquired = conn.execute(
         "select pg_try_advisory_lock(hashtextextended(%s,0))", (key,),
@@ -934,7 +955,12 @@ def execute_serialized_cycle(conn, *, extra_check):
     if acquired != (True,):
         return "M4_WINDOW_BUSY"
     try:
-        return run_cycle(conn, extra_check=extra_check)
+        if dispatch is None:
+            return run_cycle(conn, extra_check=extra_check)
+        execution = claim_once(conn, dispatch, identity)
+        if execution is None:
+            return "M4_WINDOW_REPLAY_REFUSED"
+        return run_cycle(conn, extra_check=dispatch.extra_check, execution=execution)
     finally:
         released = conn.execute(
             "select pg_advisory_unlock(hashtextextended(%s,0))", (key,),
