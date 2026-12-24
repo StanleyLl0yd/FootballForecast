@@ -140,6 +140,17 @@ async function testServer(name, overrides) {
     const admin = await get('/admin');
     assert.ok([303,307,308].includes(admin.status), `${name}: admin is protected`);
     assert.equal(new URL(admin.headers.get('location'),origin).pathname, '/setup');
+    const refreshGet = await get('/api/owner/window-refresh');
+    assert.equal(refreshGet.status, 405, `${name}: owner refresh is POST-only`);
+    for (const requestOrigin of [origin, overrides.APP_BASE_URL || origin]) {
+      const denied = await fetch(origin + '/api/owner/window-refresh', {
+        method: 'POST', headers: {origin: requestOrigin},
+        redirect: 'manual', signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(denied.status, 403, `${name}: owner refresh requires trusted origin and owner`);
+      assert.deepEqual(await denied.json(), {code: 'REFUSED'});
+      assert.match(denied.headers.get('cache-control') ?? '', /no-store/);
+    }
     const championship=await get('/championship');
     assert.ok([303,307,308].includes(championship.status), `${name}: championship is protected`);
     assert.equal(new URL(championship.headers.get('location'),origin).pathname,'/setup');
