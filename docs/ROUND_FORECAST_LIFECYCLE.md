@@ -57,6 +57,17 @@ authentication, durable request admission, runtime limits, budgets and
 measured real operation must pass before switching; no scheduler precision
 guarantee, duplicate or backdated write.
 
+The owner console exposes a separate manual request only when the web
+deployment is production main and the owner-refresh enable flag is present.
+The same-origin bodyless POST requires a fresh Supabase owner identity;
+the web server alone signs an OWNER request with a distinct server-only key.
+The worker independently admits the signed request and database identity,
+then shares the existing serialized cycle. A timeout is unknown, never an
+automatic retry or proof of completion. No new prediction is promised for
+a completed check. Keep the button disabled until the exact protected worker,
+disposable PG17 acceptance, scoped runtime activation and real owner-only
+execution have been qualified. No secrets in preview, no schedule change.
+
 D4 implements and verifies a bounded event-aware scheduler and fresh status
 agreement before near-kickoff writes. Existing GitHub Actions daily/weekly
 cron is not precise enough to guarantee T-60/T-1. No weakening the existing

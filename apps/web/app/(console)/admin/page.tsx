@@ -1,6 +1,8 @@
 import {requireOwner} from '@/lib/auth';
 import {readOverdueScheduledCount} from '@/lib/current-freshness';
 import {PageHeading} from '@/components/empty-state';
+import {OwnerWindowRefresh} from '@/components/owner-window-refresh';
+import {ownerWindowRefreshEnabled} from '@/lib/window-owner-dispatch';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,6 +25,10 @@ export default async function Page(){
       <p><a className="sources-method" href="/admin/research">Защищённые M2 / M3 / M4: доказательства и ограничения ↗</a></p>
       <p><a className="sources-method" href="/admin/prospective">M4: приватный проспективный контроль ↗</a></p>
       <p><a className="sources-method" href="/admin/analytics">Приватный кабинет прогнозов и метрик ↗</a></p>
+      <h3>Обновление ближайшего тура</h3>
+      {ownerWindowRefreshEnabled(process.env)
+        ? <OwnerWindowRefresh/>
+        : <p>Ручной запуск пока не активирован.</p>}
       <h3>Справочные и технические страницы</h3>
       <p><a className="sources-method" href="/data">Реестр источников ↗</a></p>
       <p><a className="sources-method" href="/archive">Публичный архив ↗</a></p>
