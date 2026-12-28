@@ -5,6 +5,7 @@ One bounded current-season calendar GET, one verified frozen model, one
 transaction per fixture. No source rows, model bytes, probabilities, IDs,
 or database exceptions in stdout/stderr. Never writes the strict A5 ledger.
 """
+import hmac
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import ssl
 import sys
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
+from pathlib import Path
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
@@ -81,11 +83,48 @@ def gate():
         raise DataError("M4_WINDOW_OWNER_GATE")
 
 
+CA_DER_SHA256 = "807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa"
+DEFAULT_CA_PATH = Path(__file__).resolve().parent / "certs" / "supabase-root-2021-ca.crt"
+
+
+def verified_ca_path() -> str:
+    raw = os.environ.get("PGSSLROOTCERT", "")
+    if raw == "system":
+        raise DataError("M4_WINDOW_CA_REFUSED")
+    path = Path(raw) if raw else DEFAULT_CA_PATH
+    try:
+        if not path.is_file() or path.is_symlink():
+            raise DataError("M4_WINDOW_CA_REFUSED")
+        resolved = path.resolve(strict=True)
+        pem = resolved.read_text(encoding="ascii")
+        der = ssl.PEM_cert_to_DER_cert(pem)
+        if not hmac.compare_digest(sha256(der).hexdigest(), CA_DER_SHA256):
+            raise DataError("M4_WINDOW_CA_REFUSED")
+        not_after_raw = ssl._ssl._test_decode_cert(str(resolved))["notAfter"]
+        not_after = datetime.strptime(
+            not_after_raw, "%b %d %H:%M:%S %Y GMT"
+        ).replace(tzinfo=UTC)
+        if not_after <= datetime.now(UTC) + timedelta(hours=24):
+            raise DataError("M4_WINDOW_CA_REFUSED")
+    except DataError:
+        raise
+    except (OSError, UnicodeError, ssl.SSLError, ValueError, KeyError):
+        raise DataError("M4_WINDOW_CA_REFUSED") from None
+    return str(resolved)
+
+
 def connect():
+    port = os.environ.get("PGPORT", "")
+    if port and port != "5432":
+        raise DataError("M4_WINDOW_PORT_REFUSED")
+    host = os.environ.get("PGHOST", "")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*", host):
+        raise DataError("M4_WINDOW_HOST_REFUSED")
+    sslrootcert = verified_ca_path()
     return psycopg.connect(
-        host=os.environ["PGHOST"], user=os.environ["PGUSER"],
+        host=host, port=5432, user=os.environ["PGUSER"],
         dbname=os.environ["PGDATABASE"], password=os.environ["PGPASSWORD"],
-        sslmode="verify-full", sslrootcert=os.environ["PGSSLROOTCERT"],
+        sslmode="verify-full", sslrootcert=sslrootcert,
         connect_timeout=10, options="-c statement_timeout=90000",
         autocommit=True,
     )

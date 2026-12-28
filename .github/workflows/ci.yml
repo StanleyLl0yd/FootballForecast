@@ -253,6 +253,19 @@ jobs:
           PYTHONPATH: ml/src
           M4_DISPOSABLE_CI: '1'
         run: python tests/m4-current-form-pg17-roundtrip.py
+      - name: Qualify real TCP LOGIN M4 runtime cycle on disposable PostgreSQL 17
+        shell: bash
+        env:
+          PGPASSWORD: ci-only-postgres-password
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PYTHONPATH: ml/src
+          PYTHONDONTWRITEBYTECODE: '1'
+          M4_DISPOSABLE_CI: '1'
+        run: |
+          set -euo pipefail
+          python tests/m4-runtime-tcp-login-pg17.py 2>&1 | tee /tmp/m4-tcp-login.log
+          grep -q '^M4_RUNTIME_TCP_LOGIN_PG17_PASS$' /tmp/m4-tcp-login.log
 
 
   web:
