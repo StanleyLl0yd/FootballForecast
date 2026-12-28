@@ -82,3 +82,59 @@ test('private home and championship use guarded reader; stable legacy routes rem
   for(const path of ['matches','archive','connectivity','data'])
     assert.ok(read('../app/(console)/'+path+'/page.tsx').length);
 });
+
+test('primary navigation stays semantic and has an explicit keyboard focus indicator',()=>{
+  const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+  const shell=read('../components/shell.tsx');
+  assert.match(shell,/<nav className="navigation" aria-label="Основная навигация">/);
+  assert.match(shell,/nav\.map\(\(\{href,label,icon:Icon\}\)=>\s*<Link key=\{href\} href=\{href\}>/);
+  const css=read('../app/globals.css');
+  const focusRule=css.match(/\.navigation a:focus-visible\{[^}]*\}/);
+  assert.ok(focusRule,'primary nav focus-visible rule is required');
+  assert.match(focusRule[0],/(?:^|;)outline:2px solid var\(--accent\)(?:;|$)/);
+  assert.match(focusRule[0],/(?:^|;)outline-offset:3px(?:;|\})$/);
+});
+
+test('light-theme stat captions and workspace label retain WCAG AA text contrast',()=>{
+  const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+  const css=read('../app/globals.css');
+  const rule=(selector)=>{
+    const escaped=selector.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const match=css.match(new RegExp(escaped+'\\{([^}]*)\\}'));
+    assert.ok(match,`CSS rule not found: ${selector}`);
+    return match[1];
+  };
+  const color=(declarations,property)=>{
+    const match=declarations.match(new RegExp(`(?:^|;)\\s*${property}\\s*:\\s*(#[0-9a-fA-F]{6})\\b`));
+    assert.ok(match,`${property} hex color not found`);
+    return match[1].toLowerCase();
+  };
+  const luminance=(hex)=>{
+    const channels=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
+      .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+    return .2126*channels[0]+.7152*channels[1]+.0722*channels[2];
+  };
+  const contrast=(foreground,background)=>{
+    const a=luminance(foreground),b=luminance(background);
+    return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+  };
+  const assertAA=(foreground,background)=>{
+    const ratio=contrast(foreground,background);
+    assert.ok(ratio>=4.5,`${foreground} on ${background} is ${ratio.toFixed(3)}:1, expected >=4.5:1`);
+  };
+
+  const lightStatSmall=color(rule(':root[data-theme=light] .stat small'),'color');
+  const lightWorkspaceLabel=color(rule(':root[data-theme=light] .workspace-label'),'color');
+  const statGradient=rule(':root[data-theme=light] .stat,:root[data-theme=light] .panel');
+  const lightStatBackgrounds=[...statGradient.matchAll(/#[0-9a-fA-F]{6}\b/g)].map(m=>m[0].toLowerCase());
+  assert.deepEqual(lightStatBackgrounds,['#ffffff','#f8fbfd']);
+  const lightSidebarBackground=color(rule(':root[data-theme=light] .sidebar'),'background');
+  assert.equal(lightSidebarBackground,'#eaf2f6');
+
+  assertAA(lightStatSmall,lightStatBackgrounds[0]);
+  assertAA(lightStatSmall,lightStatBackgrounds[1]);
+  assertAA(lightWorkspaceLabel,lightSidebarBackground);
+
+  assert.equal(color(rule('.stat small'),'color'),'#78909e');
+  assert.equal(color(rule('.workspace-label'),'color'),'#738595');
+});
