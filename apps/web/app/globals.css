@@ -11,12 +11,12 @@
 :root[data-theme=light] .empty-state h3,:root[data-theme=light] .panel-heading{color:#264456}
 :root[data-theme=light] .informative>p,:root[data-theme=light] .empty-state p{color:#5c7486}
 :root[data-theme=light] .stat>span{color:#4d677a}
-:root[data-theme=light] .stat small{color:#648092}
+:root[data-theme=light] .stat small{color:#526e83}
 :root[data-theme=light] .status-chip{background:#e2f4e9;color:#276f53;border-color:#99cfaf}
 :root[data-theme=light] .secure-label{color:#237e64}
 :root[data-theme=light] .logout-button{color:#426479}
 :root[data-theme=light] .brand small{color:#187b65}
-:root[data-theme=light] .workspace-label{color:#62788c}
+:root[data-theme=light] .workspace-label{color:#4f6b80}
 :root[data-theme=light] .auth-card{box-shadow:0 22px 90px #a2bac055}
 :root[data-theme=light] .auth-card p{color:#4a6275}
 .topbar-actions{display:flex;align-items:center;gap:16px}
