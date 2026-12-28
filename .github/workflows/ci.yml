@@ -80,6 +80,23 @@ jobs:
           { printf 'begin;\n'; cat database/tests/fixtures/m4_runtime_provisioner.sql database/provisioning/m4_window_runtime.sql; printf '\nreset role;\n'; cat database/tests/0046_m4_runtime_execution_authorization.sql; printf '\nrollback;\n'; } |
             docker exec -i "${{ job.services.postgres.id }}" psql -X -q -v ON_ERROR_STOP=1 -v m4_disposable_ci=1 -U postgres -d postgres |
             grep -x M4_RUNTIME_EXECUTION_AUTH_PG17_PASS
+      - name: Verify 0030-to-0031 upgrade refuses legacy null-activation D2/D3a claims
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -X -q -c "drop database if exists m4_upgrade_ci"
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -X -q -c "create database m4_upgrade_ci"
+          { cat database/tests/fixtures/m4_upgrade_base_stub.sql;
+            for f in database/migrations/00{01..30}_*.sql; do cat "$f"; printf '\n'; done;
+            cat database/tests/fixtures/m4_upgrade_legacy_before_0031.sql;
+            printf 'begin;\n'; cat database/migrations/0031_m4_runtime_execution_authorization.sql; printf '\ncommit;\n';
+            printf 'begin;\n'; cat database/tests/fixtures/m4_runtime_provisioner.sql database/provisioning/m4_window_runtime.sql;
+            printf '\nreset role;\n'; cat database/tests/0047_m4_runtime_upgrade_legacy_claim.sql;
+            printf '\nrollback;\n'; } |
+            docker exec -i "${{ job.services.postgres.id }}" psql -X -q -v ON_ERROR_STOP=1 -v m4_disposable_ci=1 -U postgres -d m4_upgrade_ci 2>&1 |
+            tee /tmp/m4-upgrade.log
+          grep -q M4_RUNTIME_UPGRADE_LEGACY_CLAIM_PG17_PASS /tmp/m4-upgrade.log
+          docker exec "${{ job.services.postgres.id }}" psql -U postgres -d postgres -X -q -c "drop database m4_upgrade_ci"
       - name: Commit and replay 720 synthetic source rows against disposable PostgreSQL 17
         shell: bash
         run: |

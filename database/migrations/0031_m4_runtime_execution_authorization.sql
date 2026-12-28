@@ -90,7 +90,7 @@ begin
   ) or not ff_private.ff_m4_window_executor_lock_held() or not exists (
     select 1 from ff_private.ff_m4_window_execution_claims c
     where c.request_id=new.vercel_execution_id and c.code_sha=new.code_sha
-      and c.activation_id=v_current
+      and c.activation_id=v_current and c.activation_id is not null
       and c.backend_pid=pg_backend_pid()
       and c.claimed_at<=clock_timestamp()
       and c.claimed_at>=clock_timestamp()-interval '300 seconds'
@@ -140,7 +140,8 @@ begin
   select c.code_sha, c.backend_pid, c.claimed_at, c.activation_id into v_claim
     from ff_private.ff_m4_window_execution_claims c
     where c.request_id=new.vercel_execution_id;
-  if not found or v_claim.activation_id<>v_current
+  if not found or v_claim.activation_id is null
+     or v_claim.activation_id<>v_current
      or not exists (select 1 from ff_private.ff_m4_round_refresh_checks r
        where r.id=new.refresh_id
          and r.vercel_execution_id=new.vercel_execution_id
