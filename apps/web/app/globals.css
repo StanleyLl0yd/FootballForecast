@@ -19,6 +19,7 @@
 :root[data-theme=light] .workspace-label{color:#4f6b80}
 :root[data-theme=light] .auth-card{box-shadow:0 22px 90px #a2bac055}
 :root[data-theme=light] .auth-card p{color:#4a6275}
+.brand:focus-visible,.logout-button:focus-visible,.theme-toggle:focus-visible,.back-link:focus-visible,.primary-action:focus-visible,.informative a:focus-visible,.source-disclaimer a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .topbar-actions{display:flex;align-items:center;gap:16px}
 .theme-toggle{background:transparent;color:inherit;border:1px solid var(--line);border-radius:9px;display:grid;place-items:center;width:34px;height:34px}
 .theme-toggle:hover,.theme-toggle:focus-visible{border-color:var(--accent);color:var(--accent)}

@@ -9,6 +9,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
+import {contrastRatio as colorContrastRatio, parseColor} from './lib/color-contrast.mjs';
 
 const require = createRequire(import.meta.url);
 const appDir = resolve('apps/web');
@@ -21,6 +22,236 @@ async function availablePort() {
   const port = server.address().port;
   await new Promise((ok, fail) => server.close(err => err ? fail(err) : ok()));
   return port;
+}
+
+function contrastRatio(foreground,background) {
+  return colorContrastRatio(parseColor(foreground),parseColor(background));
+}
+function assertFocusContrast(style,background) {
+  assert.equal(style.outlineStyle,'solid','focus outline must be a solid line');
+  assert.ok(parseFloat(style.outlineWidth)>=2,'focus outline must be at least 2px');
+  assert.ok(contrastRatio(style.outlineColor,background)>=3,
+    `focus outline contrast must be >=3:1 (${style.outlineColor} on ${background})`);
+}
+
+async function runAccessibilitySmoke(origin) {
+  const binary=process.env.FF_BROWSER_BIN||'google-chrome';
+  const port=await availablePort();
+  const profile=await mkdtemp(join(tmpdir(),'footballforecast-cdp-'));
+  const args=['--headless=new','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
+    '--disable-background-networking','--no-first-run','--no-default-browser-check',
+    '--no-proxy-server',`--remote-debugging-port=${port}`, '--remote-allow-origins=*',
+    `--user-data-dir=${profile}`,'about:blank'];
+  const chrome=spawn(binary,args,{stdio:['ignore','ignore','ignore'],detached:process.platform!=='win32'});
+  let launchError;
+  chrome.on('error',error=>{launchError=error;});
+  let ws;
+  let nextId=1;
+  const pending=new Map();
+  const events=[];
+  const send=(method,params={})=>new Promise((resolve,reject)=>{
+    const id=nextId++;
+    if(!ws||ws.readyState!==WebSocket.OPEN)return reject(new Error(`CDP socket not open for ${method}`));
+    const timer=setTimeout(()=>{pending.delete(id);reject(new Error(`CDP timeout: ${method}`));},10000);
+    pending.set(id,{resolve,reject,timer});
+    try{ws.send(JSON.stringify({id,method,params}));}catch(error){clearTimeout(timer);pending.delete(id);reject(error);}
+  });
+  const waitEvent=method=>new Promise((resolve,reject)=>{
+    let poll;
+    const check=()=>{
+      const index=events.findIndex(event=>event.method===method);
+      if(index<0)return false;
+      clearInterval(poll);clearTimeout(timer);
+      resolve(events.splice(index,1)[0]);
+      return true;
+    };
+    const timer=setTimeout(()=>{if(poll)clearInterval(poll);reject(new Error(`CDP event timeout: ${method}`));},10000);
+    poll=setInterval(()=>{
+      check();
+    },20);
+    check();
+  });
+  // Pass all dynamic values structurally via Runtime.callFunctionOn arguments;
+  // never interpolate runtime values into JavaScript source strings.
+  let documentObjectId=null;
+  const refreshDocument=async()=>{
+    const response=await send('Runtime.evaluate',{expression:'document',returnByValue:false});
+    documentObjectId=response.result?.result?.objectId;
+    if(!documentObjectId)throw new Error('CDP did not return the document objectId');
+  };
+  const callFn=async (fn,args=[])=>{
+    if(!documentObjectId)await refreshDocument();
+    const response=await send('Runtime.callFunctionOn',{
+      objectId:documentObjectId,
+      functionDeclaration:fn.toString(),
+      arguments:args.map(value=>({value})),
+      returnByValue:true,
+      awaitPromise:true,
+    });
+    const details=response.result?.exceptionDetails||response.exceptionDetails;
+    if(details)throw new Error(`CDP evaluation failed: ${details.exception?.description||details.text}`);
+    return response.result?.result?.value;
+  };
+  const evalFixed=fn=>callFn(fn);
+  const tabKey=async()=>{
+    await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});
+  };
+  const navigate=async path=>{
+    events.length=0;
+    await send('Page.navigate',{url:`${origin}${path}`});
+    await waitEvent('Page.loadEventFired');
+    await refreshDocument();
+  };
+  const waitForFn=async (fn,args=[],timeout=30000,label='condition')=>{
+    const started=Date.now();
+    while(Date.now()-started<timeout){
+      if(await callFn(fn,args))return;
+      await delay(50);
+    }
+    throw new Error(`CDP wait timed out: ${label}`);
+  };
+  const focusCheck=async (selector,useTab=false)=>{
+    await waitForFn(sel=>!!document.querySelector(sel),[selector],30000,selector+' exists');
+    if(!useTab)await callFn(sel=>document.querySelector(sel).focus(),[selector]);
+    assert.equal(await callFn(sel=>document.querySelector(sel).matches(':focus-visible'),[selector]),true,
+      `${selector} must be keyboard focus-visible`);
+    const state=await callFn(sel=>{
+      const e=document.querySelector(sel);
+      const s=getComputedStyle(e);
+      let p=e,background=getComputedStyle(document.body).backgroundColor;
+      while(p){
+        const c=getComputedStyle(p).backgroundColor;
+        if(c&&c!=='rgba(0, 0, 0, 0)'){background=c;break;}
+        p=p.parentElement;
+      }
+      return {style:{outlineStyle:s.outlineStyle,outlineWidth:s.outlineWidth,outlineColor:s.outlineColor},background};
+    },[selector]);
+    const style=state.style;
+    assertFocusContrast(style,state.background);
+  };
+  const effectiveBackgrounds=selector=>callFn(sel=>{
+    const element=document.querySelector(sel);
+    if(!element)throw new Error('missing target element');
+    for(let current=element;current;current=current.parentElement){
+      const style=getComputedStyle(current);
+      const image=style.backgroundImage;
+      if(image&&image!=='none'){
+        const stops=image.match(/(?:#[0-9a-fA-F]{3,8}|rgba?\([^)]*\))/g);
+        if(stops&&stops.length)return stops;
+      }
+      const color=style.backgroundColor;
+      if(color&&color!=='rgba(0, 0, 0, 0)'&&color!=='transparent')return [color];
+    }
+    return [getComputedStyle(document.body).backgroundColor];
+  },[selector]);
+  const assertElementContrast=async (selector,minimum)=>{
+    const foreground=await callFn(sel=>getComputedStyle(document.querySelector(sel)).color,[selector]);
+    const backgrounds=await effectiveBackgrounds(selector);
+    for(const background of backgrounds){
+      const ratio=contrastRatio(foreground,background);
+      assert.ok(ratio>=minimum,
+        `${selector} ${foreground} on ${background} is ${ratio.toFixed(3)}:1, expected >=${minimum}:1`);
+    }
+    return backgrounds;
+  };
+
+  try {
+    assert.ok(chrome.pid,'Chrome did not start');
+    await delay(100);
+    if(launchError)throw launchError;
+    let targets=[];
+    for(let attempt=0;attempt<120;attempt++){
+      if(chrome.exitCode!==null)throw new Error(`Chrome exited before CDP was ready: ${chrome.exitCode}`);
+      try{
+        const response=await fetch(`http://127.0.0.1:${port}/json`,{signal:AbortSignal.timeout(1000)});
+        if(response.ok){targets=await response.json();if(targets.some(target=>target.type==='page'))break;}
+      }catch{/* Chrome is starting. */}
+      await delay(250);
+    }
+    const target=targets.find(item=>item.type==='page');
+    assert.ok(target?.webSocketDebuggerUrl,'Chrome did not expose a page CDP target');
+    ws=new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve,reject)=>{
+      const timer=setTimeout(()=>reject(new Error('CDP WebSocket timeout')),10000);
+      ws.addEventListener('open',()=>{clearTimeout(timer);resolve();},{once:true});
+      ws.addEventListener('error',error=>{clearTimeout(timer);reject(error);},{once:true});
+    });
+    ws.addEventListener('message',event=>{
+      const message=JSON.parse(String(event.data));
+      if(message.id&&pending.has(message.id)){
+        const item=pending.get(message.id);pending.delete(message.id);clearTimeout(item.timer);
+        if(message.error)item.reject(new Error(message.error.message||'CDP error'));else item.resolve(message);
+      }else if(message.method)events.push(message);
+    });
+    await send('Page.enable');
+    await send('Runtime.enable');
+    await send('Emulation.setFocusEmulationEnabled',{enabled:true});
+    await send('Page.bringToFront');
+    await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await navigate('/login');
+    await evalFixed(()=>{if(document.activeElement)document.activeElement.blur();});
+    await waitForFn(()=>!!document.querySelector('.back-link'));
+    let backLinkVisible=false;
+    for(let i=0;i<5;i++){
+      await tabKey();
+      if(await evalFixed(()=>!!document.activeElement&&document.activeElement.matches('.back-link'))){backLinkVisible=true;break;}
+    }
+    assert.ok(backLinkVisible,'Tab navigation must reach .back-link');
+    await focusCheck('.back-link',true);
+
+    await navigate('/dashboard');
+    await evalFixed(()=>{if(document.activeElement)document.activeElement.blur();});
+    await waitForFn(()=>!!document.querySelector('.navigation a'));
+    let navReached=false;
+    for(let i=0;i<5;i++){
+      await tabKey();
+      if(await evalFixed(()=>!!document.activeElement&&document.activeElement.matches('.navigation a'))){navReached=true;break;}
+    }
+    assert.ok(navReached,'Tab navigation must reach .navigation a');
+    await focusCheck('.navigation a',true);
+    await waitForFn(()=>{
+      const e=document.querySelector('.theme-toggle');
+      return !!e&&Object.keys(e).some(k=>k.startsWith('__reactProps$'));
+    });
+    let toggled=false;
+    for(let attempt=0;attempt<4;attempt++){
+      const rect=await evalFixed(()=>{
+        const r=document.querySelector('.theme-toggle').getBoundingClientRect();
+        return {x:r.x+r.width/2,y:r.y+r.height/2};
+      });
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:rect.x,y:rect.y});
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',x:rect.x,y:rect.y,button:'left',clickCount:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:rect.x,y:rect.y,button:'left',clickCount:1});
+      for(let i=0;i<20;i++){
+        if(await evalFixed(()=>document.documentElement.getAttribute('data-theme')==='light')){toggled=true;break;}
+        await delay(100);
+      }
+      if(toggled)break;
+    }
+    assert.ok(toggled,'theme toggle did not switch to light theme after hydration');
+    await assertElementContrast('.stat small',4.5);
+    assert.ok(await evalFixed(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile dashboard must not overflow horizontally');
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+    await waitForFn(()=>window.innerWidth===1280);
+    assert.ok(await evalFixed(()=>{
+      const e=document.querySelector('.workspace-label');
+      return !!e&&getComputedStyle(e).display!=='none'&&e.getBoundingClientRect().width>0;
+    }),'workspace label must be visible on desktop');
+    const workspaceBackgrounds=await assertElementContrast('.workspace-label',4.5);
+    assert.ok(workspaceBackgrounds.every(color=>color!=='rgb(255, 255, 255)'),'workspace label must use the rendered sidebar background');
+    assert.ok(await evalFixed(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'desktop dashboard must not overflow horizontally');
+    console.log('PASS local Chrome CDP: keyboard focus rings, light-theme contrast, mobile/desktop overflow');
+  } finally {
+    for(const item of pending.values()){clearTimeout(item.timer);item.reject(new Error('Chrome smoke stopped'));}
+    pending.clear();
+    try{ws?.close();}catch{}
+    try{if(process.platform==='win32')chrome.kill('SIGTERM');else process.kill(-chrome.pid,'SIGTERM');}catch{try{chrome.kill('SIGKILL');}catch{}}
+    await delay(250);
+    try{if(process.platform==='win32')chrome.kill('SIGKILL');else process.kill(-chrome.pid,'SIGKILL');}catch{try{chrome.kill('SIGKILL');}catch{}}
+    await delay(100);
+    await rm(profile,{recursive:true,force:true});
+  }
 }
 
 async function checkChromeBrowser(origin) {
@@ -72,6 +303,7 @@ async function checkChromeBrowser(origin) {
     assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
     assert.ok(png.readUInt32BE(16) >= 320 && png.readUInt32BE(20) >= 400,
       'Chrome must produce a nonempty mobile-sized screenshot');
+    await runAccessibilitySmoke(origin);
     console.log('PASS real headless Chrome: protected redirect and mobile viewport screenshot');
   } finally {
     await rm(profile, {recursive: true, force: true});

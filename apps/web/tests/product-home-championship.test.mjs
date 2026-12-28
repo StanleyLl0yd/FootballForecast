@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {CLUBS,nearestCatalogRound,parseOwnerSnapshot,provisionalStandings} from '../lib/owner-analytics-contract.ts';
+import {contrastRatio,parseColor} from '../../../scripts/lib/color-contrast.mjs';
 
 const now='2026-12-13T10:00:00Z';
 const base={version:1,read_at:now,window_forecasts:[],strict_forecasts:[],
@@ -93,6 +94,49 @@ test('primary navigation stays semantic and has an explicit keyboard focus indic
   assert.ok(focusRule,'primary nav focus-visible rule is required');
   assert.match(focusRule[0],/(?:^|;)outline:2px solid var\(--accent\)(?:;|$)/);
   assert.match(focusRule[0],/(?:^|;)outline-offset:3px(?:;|\})$/);
+});
+
+test('remaining shell controls expose a shared explicit keyboard focus outline',()=>{
+  const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+  const css=read('../app/globals.css');
+  const rule=css.match(/\.brand:focus-visible,\.logout-button:focus-visible,\.theme-toggle:focus-visible,\.back-link:focus-visible,\.primary-action:focus-visible,\.informative a:focus-visible,\.source-disclaimer a:focus-visible\{([^}]*)\}/);
+  assert.ok(rule,'shared shell focus-visible rule is required');
+  assert.match(rule[1],/(?:^|;)outline:2px solid var\(--accent\)(?:;|$)/);
+  assert.match(rule[1],/(?:^|;)outline-offset:3px(?:;|$)/);
+  assert.match(css,/\.navigation a:focus-visible\{[^}]*outline:2px solid var\(--accent\)/);
+  assert.doesNotMatch(css,/:root\[data-theme=light\] \.navigation a:focus-visible\{[^}]*outline:\s*(?:none|0)/);
+});
+
+test('auth smoke CDP contract retains keyboard focus, contrast and viewport checks',()=>{
+  const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+  const smoke=read('../../../scripts/smoke-auth.mjs');
+  assert.match(smoke,/Input\.dispatchKeyEvent/);
+  assert.match(smoke,/matches\(':focus-visible'\)/);
+  assert.match(smoke,/style\.outlineStyle,'solid'/);
+  assert.match(smoke,/const ratio=contrastRatio\(foreground,background\)/);
+  assert.match(smoke,/assert\.ok\(ratio>=minimum/);
+  assert.match(smoke,/assertElementContrast\('\.stat small',4\.5\)/);
+  assert.match(smoke,/assertElementContrast\('\.workspace-label',4\.5\)/);
+  assert.match(smoke,/Runtime\.callFunctionOn/);
+  assert.doesNotMatch(smoke,/JSON\.stringify\(selector\)/);
+  assert.doesNotMatch(smoke,/expression:\s*`/);
+  assert.doesNotMatch(smoke,/expression:\s*[^'"]/);
+  assert.match(smoke,/Emulation\.setFocusEmulationEnabled/);
+  assert.match(smoke,/__reactProps\$/);
+  assert.doesNotMatch(smoke,/window\.next\?\.version/);
+  assert.match(smoke,/Input\.dispatchMouseEvent/);
+  assert.match(smoke,/scrollWidth<=window\.innerWidth\+1/);
+  assert.match(smoke,/championship is protected/);
+});
+
+test('contrast helper computes WCAG luminance from synthetic RGB and boundary ratios',()=>{
+  assert.equal(contrastRatio(parseColor('rgb(255, 255, 255)'),parseColor('rgb(255, 255, 255)')),1);
+  assert.ok(contrastRatio(parseColor('#526e83'),parseColor('#ffffff'))>=5.3);
+  assert.ok(contrastRatio(parseColor('rgb(78, 110, 131)'),parseColor('rgb(255, 255, 255)'))>4.5);
+  assert.ok(contrastRatio(parseColor('rgb(79, 107, 128)'),parseColor('rgb(234, 242, 246)'))>4.5);
+  assert.ok(contrastRatio(parseColor('rgb(120, 144, 158)'),parseColor('rgb(255, 255, 255)'))<4.5);
+  assert.ok(contrastRatio(parseColor('rgb(130, 155, 170)'),parseColor('rgb(255, 255, 255)'))<4.5);
+  assert.throws(()=>parseColor('not-a-color'));
 });
 
 test('light-theme stat captions and workspace label retain WCAG AA text contrast',()=>{
