@@ -7,7 +7,7 @@ export type AnalyticsRead = {state:'ready';snapshot:Snapshot}|{state:'not_config
 export async function readOwnerAnalytics(scope:Scope):Promise<AnalyticsRead> {
   // Existing OAuth check precedes the request. The RPC independently checks
   // current trusted GitHub identity and session inside PostgreSQL.
-  await requireOwner();
+  await requireOwner(scope.team==='zenit'?'zenit':'forecasts');
   if(!configured())return {state:'not_configured'};
   try {
     const supabase=await serverClient();
