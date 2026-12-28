@@ -95,6 +95,28 @@ test('primary navigation stays semantic and has an explicit keyboard focus indic
   assert.match(focusRule[0],/(?:^|;)outline-offset:3px(?:;|\})$/);
 });
 
+test('remaining shell controls expose a shared explicit keyboard focus outline',()=>{
+  const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+  const css=read('../app/globals.css');
+  const rule=css.match(/\.brand:focus-visible,\.logout-button:focus-visible,\.theme-toggle:focus-visible,\.back-link:focus-visible,\.primary-action:focus-visible,\.informative a:focus-visible,\.source-disclaimer a:focus-visible\{([^}]*)\}/);
+  assert.ok(rule,'shared shell focus-visible rule is required');
+  assert.match(rule[1],/(?:^|;)outline:2px solid var\(--accent\)(?:;|$)/);
+  assert.match(rule[1],/(?:^|;)outline-offset:3px(?:;|$)/);
+  assert.match(css,/\.navigation a:focus-visible\{[^}]*outline:2px solid var\(--accent\)/);
+  assert.doesNotMatch(css,/:root\[data-theme=light\] \.navigation a:focus-visible\{[^}]*outline:\s*(?:none|0)/);
+});
+
+test('auth smoke CDP contract retains keyboard focus, contrast and viewport checks',()=>{
+  const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+  const smoke=read('../../../scripts/smoke-auth.mjs');
+  assert.match(smoke,/Input\.dispatchKeyEvent/);
+  assert.match(smoke,/matches\(':focus-visible'\)/);
+  assert.match(smoke,/style\.outlineStyle,'solid'/);
+  assert.match(smoke,/contrastRatio\([^\n]+>=4\.5/);
+  assert.match(smoke,/scrollWidth<=window\.innerWidth\+1/);
+  assert.match(smoke,/championship is protected/);
+});
+
 test('light-theme stat captions and workspace label retain WCAG AA text contrast',()=>{
   const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
   const css=read('../app/globals.css');
