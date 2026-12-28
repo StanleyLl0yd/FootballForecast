@@ -21,6 +21,7 @@ from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_current_form_source import CLUBS
 from football_forecast.research.m4_private_candidate import PrivateCandidate
 from football_forecast.research.m4_window_dispatch import VerifiedDispatch
+from football_forecast.research.m4_window_calendar import WindowFixture
 from football_forecast.research.m4_window_execution import ClaimedExecution, DeploymentIdentity
 
 REPORT = Path("research/sql/m4_owner_current_form_evaluation.sql").read_text(encoding="utf-8")
@@ -154,6 +155,130 @@ def check_real_runner(conn, cur, model, candidate, refresh):
                     "select exists(select 1 from ff_private.ff_m4_rpl_rest_context "
                     "where refresh_id=%s) as present", (refresh,),
                 ).fetchone()["present"] is rest_expected
+        # Claimed Vercel execution under the synthetic least-privilege runtime
+        # LOGIN identity. Provisioning is in the outer rollback transaction, so
+        # a separate authenticated connection cannot see the role; use verified
+        # SET SESSION AUTHORIZATION on this disposable connection. This tests
+        # effective and session identity (current_user=session_user=LOGIN,
+        # usesuper=false) for claim, lock, D1, D2 and D3a writes, not a separate
+        # login connection. The admin seeds only pre-existing model/catalog/
+        # refresh prerequisites; the runtime identity creates its own lock,
+        # claim, claimed D1 forecast/refresh and all runner outputs.
+        claim = uuid4()
+        lock_key = "ff:m4:window-cycle:executor:v1"
+        output = StringIO()
+        with conn.transaction(force_rollback=True):
+            cur.execute(
+                "create role ff_m4_ci_runtime_session login nosuperuser nocreatedb "
+                "nocreaterole noreplication nobypassrls"
+            )
+            cur.execute("grant ff_m4_window_runtime to ff_m4_ci_runtime_session")
+            day = cur.execute(
+                "select displayed_day from ff_private.ff_m4_round_refresh_checks "
+                "where id=%s", (refresh,),
+            ).fetchone()["displayed_day"]
+            catalog_id = cur.execute(
+                "insert into ff_private.ff_current_rpl_catalog_observations "
+                "(observed_at,rsssf_sha256,matchtv_sha256,code_sha,github_run_id,"
+                "github_run_attempt,rsssf_unique_candidates,matchtv_unique_candidates,"
+                "agreed_finished,agreed_scheduled,excluded,facts) "
+                "values (clock_timestamp(),repeat('a',64),repeat('b',64),repeat('c',40),"
+                "9928009,1,2,2,0,1,239,%s) returning id",
+                (Jsonb([{
+                    "round_number": 19, "home": "zenit", "away": "rubin",
+                    "window_start": day.isoformat(),
+                    "window_end": (day+timedelta(days=3)).isoformat(),
+                    "home_goals": None, "away_goals": None,
+                }]),),
+            ).fetchone()["id"]
+            cur.execute("set session authorization ff_m4_ci_runtime_session")
+            assert cur.execute(
+                "select current_user, session_user, usesuper from pg_user "
+                "where usename=current_user"
+            ).fetchone() == {
+                "current_user": "ff_m4_ci_runtime_session",
+                "session_user": "ff_m4_ci_runtime_session",
+                "usesuper": False,
+            }
+            assert cur.execute(
+                "select pg_has_role('ff_m4_ci_runtime_session',"
+                "'ff_m4_window_runtime','USAGE') as usage"
+            ).fetchone()["usage"] is True
+            cur.execute("set extra_float_digits=0")
+            cur.execute(
+                "select pg_advisory_lock(hashtextextended(%s,0))", (lock_key,)
+            )
+            cur.execute(
+                "insert into ff_private.ff_m4_window_execution_claims "
+                "(request_id,origin,code_sha,project_id,deployment_id,issued_at) "
+                "values (%s,'OWNER',%s,'prj_Synthetic123','dpl_Synthetic123',"
+                "clock_timestamp())", (claim, "c" * 40),
+            )
+            claimed_anchor = cur.execute(
+                """insert into ff_private.ff_m4_window_forecasts (
+                     round_number,home_club_key,away_club_key,window_start,window_end,
+                     model_id,revision,source_sha256,observed_at,code_sha,
+                     vercel_execution_id,entry_kind,home_provider_id,away_provider_id,
+                     home_win,draw,away_win,expected_home,expected_away)
+                   values (19,'zenit','rubin',%s,%s,%s,1,repeat('d',64),
+                     clock_timestamp(),repeat('c',40),%s,'FORECAST',
+                     'synthetic-home','synthetic-rubin',%s,%s,%s,%s,%s)
+                   returning id,fixture_key""",
+                (day, day+timedelta(days=3), model, claim, *BASE),
+            ).fetchone()
+            claimed_refresh = cur.execute(
+                """insert into ff_private.ff_m4_round_refresh_checks (
+                     original_id,fixture_key,round_number,displayed_day,model_sha256,status,
+                     source_sha256,observed_at,code_sha,vercel_execution_id)
+                   values (%s,%s,19,%s,%s,'UNCHANGED_FORECAST',repeat('d',64),
+                     clock_timestamp(),repeat('c',40),%s) returning id""",
+                (claimed_anchor["id"], claimed_anchor["fixture_key"], day,
+                 candidate.artifact_sha256, claim),
+            ).fetchone()["id"]
+            assert claimed_refresh and catalog_id
+            execution = ClaimedExecution(claim, "c" * 40)
+            with conn.transaction():
+                with conn.cursor(row_factory=tuple_row, binary=True) as binary_cur:
+                    assert binary_cur.execute(
+                        "select %s::double precision", (0.12345678901234567,)
+                    ).fetchone() == (0.12345678901234567,)
+                with redirect_stdout(output):
+                    with conn.cursor(row_factory=tuple_row) as store_cur:
+                        stored = runner.store(
+                            store_cur, WindowFixture(
+                                20, "rostov", "baltika", day, day+timedelta(days=3),
+                            ), model,
+                            ("FORECAST", None, "synthetic-home", "synthetic-away", *BASE),
+                            "d" * 64, datetime.now(UTC), execution=execution,
+                        )
+                    assert stored == "STORED", stored
+                    failed = runner.capture_current_form(
+                        fixture_conn, model, candidate, ids, execution=execution,
+                    )
+                assert failed == 0 and output.getvalue() == ""
+            assert cur.execute(
+                "select count(*) as count from ff_private.ff_m4_window_forecasts "
+                "where fixture_key=%s and vercel_execution_id=%s",
+                (WindowFixture(20, "rostov", "baltika",
+                               day, day+timedelta(days=3)).key, claim),
+            ).fetchone()["count"] == 1
+            assert cur.execute(
+                "select count(*) as count from ff_private.ff_m4_current_form_forecasts "
+                "where refresh_id=%s and vercel_execution_id=%s",
+                (claimed_refresh, claim),
+            ).fetchone()["count"] == 1
+            assert cur.execute(
+                "select count(*) as count from ff_private.ff_m4_rpl_rest_context "
+                "where refresh_id=%s and vercel_execution_id=%s",
+                (claimed_refresh, claim),
+            ).fetchone()["count"] == 1
+            cur.execute("reset session authorization")
+            assert cur.execute(
+                "select current_user, session_user"
+            ).fetchone() == {
+                "current_user": "postgres", "session_user": "postgres",
+            }
+            cur.execute("select pg_advisory_unlock(hashtextextended(%s,0))", (lock_key,))
     print("M4_ACTUAL_RUNNER_DISPOSABLE_PASS")
 
 
@@ -251,6 +376,14 @@ def main():
     ) as conn:
         assert 170000 <= conn.info.server_version < 180000
         with conn.transaction(force_rollback=True), conn.cursor() as cur:
+            # Disposable rollback-only provisioning and synthetic runtime
+            # LOGIN member for the actual-runner privilege path.
+            cur.execute(Path("database/provisioning/m4_window_runtime.sql").read_text())
+            cur.execute(
+                "create role ff_m4_ci_runtime_login login nosuperuser nocreatedb "
+                "nocreaterole noreplication nobypassrls"
+            )
+            cur.execute("grant ff_m4_window_runtime to ff_m4_ci_runtime_login")
             table = "ff_private.ff_m4_current_form_forecasts"
             assert cur.execute(
                 "select relrowsecurity and relforcerowsecurity as forced "

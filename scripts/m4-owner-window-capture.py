@@ -45,7 +45,7 @@ from football_forecast.research.m4_window_calendar import (
     unambiguous_provider_ids,
 )
 from football_forecast.research.m4_window_execution import (
-    ClaimedExecution, claim_once, execution_insert_sql,
+    ClaimedExecution, claim_once, execution_claim_sql, execution_insert_sql,
 )
 from football_forecast.research.m4_window_kickoff import (
     CalendarAnchor,
@@ -686,7 +686,8 @@ def record_round_refreshes(conn, raw, observed_at, model_id, candidate, ids, *, 
     return failed
 
 
-def store_rpl_rest_context(conn, *, refresh_id, catalog_id, context, ids, corrections, home, away):
+def store_rpl_rest_context(conn, *, refresh_id, catalog_id, context, ids, corrections, home, away,
+                          execution=None):
     """Persist only independently admitted calendar context, never a new forecast."""
     fingerprint = sha256(json.dumps({
         "method": "m4-rpl-calendar-separation-v1",
@@ -700,15 +701,20 @@ def store_rpl_rest_context(conn, *, refresh_id, catalog_id, context, ids, correc
     previous = tuple(g.previous_match_day if g is not None else None
                      for g in (context.home, context.away))
     with conn.transaction(), conn.cursor() as cur:
-        row = cur.execute(
+        params = (refresh_id, catalog_id, context.input_cut_at, fingerprint,
+                  context.window_start, context.window_end, *previous)
+        if execution is not None:
+            if not isinstance(execution, ClaimedExecution):
+                raise DataError("M4_WINDOW_EXECUTION_REFUSED")
+            params = (*params, execution.request_id)
+        row = cur.execute(execution_claim_sql(
             """insert into ff_private.ff_m4_rpl_rest_context (
                  refresh_id,catalog_id,source_cut_at,input_sha256,window_start,window_end,
-                 home_previous_day,away_previous_day)
-               values (%s,%s,%s,%s,%s,%s,%s,%s)
+                 home_previous_day,away_previous_day@execution_claim_column@)
+               values (%s,%s,%s,%s,%s,%s,%s,%s@execution_claim_value@)
                returning refresh_id,catalog_id,source_cut_at,window_start,window_end,
                          home_previous_day,away_previous_day,committed_at,publication_allowed""",
-            (refresh_id, catalog_id, context.input_cut_at, fingerprint,
-             context.window_start, context.window_end, *previous),
+            claimed=execution is not None), params,
         ).fetchone()
         expected = (refresh_id, catalog_id, context.input_cut_at,
                     context.window_start, context.window_end, *previous)
@@ -839,6 +845,7 @@ def capture_current_form(conn, model_id, candidate, ids, *, execution=None):
                     store_rpl_rest_context(
                         conn, refresh_id=refresh_id, catalog_id=catalog_id, context=context,
                         ids=ids, corrections=corrections, home=home, away=away,
+                        execution=execution,
                     )
                 except (DataError, psycopg.Error, ValueError):
                     failed += 1
@@ -876,16 +883,21 @@ def capture_current_form(conn, model_id, candidate, ids, *, execution=None):
             # output. Preserve exact stored probabilities in the readback
             # without changing DB settings or relaxing the equality check.
             with conn.transaction(), conn.cursor(binary=True) as cur:
-                row = cur.execute(
+                params = (original_id, refresh_id, catalog_id, key, (revision or 0)+1,
+                          previous_id, candidate.artifact_sha256, source_cut, fingerprint, *values)
+                if execution is not None:
+                    if not isinstance(execution, ClaimedExecution):
+                        raise DataError("M4_WINDOW_EXECUTION_REFUSED")
+                    params = (*params, execution.request_id)
+                row = cur.execute(execution_claim_sql(
                     """insert into ff_private.ff_m4_current_form_forecasts (
                          original_id,refresh_id,catalog_id,fixture_key,revision,previous_id,
                          model_sha256,source_cut_at,input_sha256,home_win,draw,away_win,
-                         expected_home,expected_away)
-                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                         expected_home,expected_away@execution_claim_column@)
+                       values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s@execution_claim_value@)
                        returning original_id,refresh_id,catalog_id,revision,committed_at,
                          publication_allowed,home_win,draw,away_win,expected_home,expected_away""",
-                    (original_id, refresh_id, catalog_id, key, (revision or 0)+1,
-                     previous_id, candidate.artifact_sha256, source_cut, fingerprint, *values),
+                    claimed=execution is not None), params,
                 ).fetchone()
                 expected = (original_id, refresh_id, catalog_id, (revision or 0)+1)
                 if (row is None or row[:4] != expected

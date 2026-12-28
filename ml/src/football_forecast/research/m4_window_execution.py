@@ -77,3 +77,21 @@ def execution_insert_sql(template: str, *, claimed: bool) -> str:
     )
     values = "%s,%s" if claimed else "%s,%s,%s"
     return template.replace("@lineage_columns@", columns).replace("@lineage_values@", values)
+
+
+def execution_claim_sql(template: str, *, claimed: bool) -> str:
+    """Append the optional Vercel claim to the D2/D3a insert template.
+
+    Legacy GitHub writes keep the exact reviewed SQL; a claimed Vercel write
+    carries its committed request id so the database can bind the child row to
+    the same-session execution claim.
+    """
+    if template.count("@execution_claim_column@") != 1 or template.count(
+        "@execution_claim_value@"
+    ) != 1:
+        raise ExecutionRefused("M4_EXECUTION_SQL_TEMPLATE_REFUSED")
+    column = ",vercel_execution_id" if claimed else ""
+    value = ",%s" if claimed else ""
+    return template.replace("@execution_claim_column@", column).replace(
+        "@execution_claim_value@", value
+    )
