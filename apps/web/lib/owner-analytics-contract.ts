@@ -521,7 +521,7 @@ export function parseCatalogRound(params:Record<string,string|string[]|undefined
 }
 export function catalogFactLabel(f:CatalogFact,readAt:string):string {
   if(f.home_goals!==null)return 'Согласованный результат';
-  return f.window_end<moscowDay(readAt)?'Прошедшее окно · результат неизвестен':'Календарное окно · время неизвестно';
+  return f.window_end<moscowDay(readAt)?'Прошедшее окно · результат неизвестен':'Календарное окно · время в каталоге не указано';
 }
 export function catalogEntries(c:CurrentCatalog):Array<{fact:CatalogFact;evidence:CatalogSupplement|null}> {
   return [...c.facts.map(fact=>({fact,evidence:null})),
@@ -545,6 +545,18 @@ export function catalogForecastStatus(fact:CatalogFact,rows:readonly WindowForec
   const original=originals[0];
   if(original.round_number!==fact.round_number)return {state:'ROUND_MISMATCH'};
   return {state:original.entry_kind,original};
+}
+
+/** A separate schedule observation is not a replacement for the factual catalog. */
+export function catalogScheduleLabel(fact:CatalogFact,status:CatalogForecastStatus,readAt:string):string|null {
+  if(fact.home_goals!==null||!('original' in status))return null;
+  const f=status.original;
+  if(f.latest_schedule_revision===null||!isUpcomingWindow(f,readAt))return null;
+  if(f.agreed_scheduled_kickoff_at!==null)
+    return 'Согласованное плановое время: '+displayTime(f.agreed_scheduled_kickoff_at);
+  if(f.agreed_scheduled_local_day!==null)
+    return 'Согласованная дата: '+displayDay(f.agreed_scheduled_local_day)+' · время неизвестно';
+  return null;
 }
 
 export function summarizeCatalogTeam(c:CurrentCatalog,team:string) {

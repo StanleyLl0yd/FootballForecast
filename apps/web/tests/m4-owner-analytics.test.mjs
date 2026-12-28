@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFileSync} from 'node:fs';
-import {catalogEntries,catalogFactLabel,catalogForecastStatus,isUpcomingWindow,matchUpdateEvidence,parseCatalogRound,parseOwnerScope,parseOwnerSnapshot,summarizeCatalogTeam,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
+import {catalogEntries,catalogFactLabel,catalogForecastStatus,catalogScheduleLabel,isUpcomingWindow,matchUpdateEvidence,parseCatalogRound,parseOwnerScope,parseOwnerSnapshot,summarizeCatalogTeam,summarizeTeamForecasts} from '../lib/owner-analytics-contract.ts';
 
 const NOW='2026-12-09T11:00:00+00:00';
 const base={
@@ -254,6 +254,26 @@ test('catalog coverage matches only the immutable original directed fixture in s
   assert.equal(catalogForecastStatus(fact,Array(1001).fill(f),all).state,'UNAVAILABLE');
   assert.equal(catalogForecastStatus({...fact,round_number:19},[f],all).state,'ROUND_MISMATCH');
   assert.equal(catalogForecastStatus({...fact,home_goals:2,away_goals:0},[f],all).state,'FORECAST');
+});
+
+
+test('catalog retains its window and displays only an eligible separate plan',()=>{
+  const fact={round_number:18,home:'zenit',away:'fakel',window_start:f.window_start,
+    window_end:f.window_end,home_goals:null,away_goals:null};
+  const all={round:0,team:''};
+  const plan={...f,latest_schedule_revision:1,agreed_scheduled_local_day:'2027-02-26',
+    agreed_scheduled_kickoff_at:'2027-02-26T14:00:00Z',lifecycle_status:'SCHEDULE_AGREEMENT'};
+  const label=(row,readAt=NOW,entry=fact)=>catalogScheduleLabel(entry,catalogForecastStatus(entry,[row],all),readAt);
+  assert.match(catalogFactLabel(fact,NOW),/время в каталоге не указано/);
+  assert.match(label(plan),/^Согласованное плановое время: .*17:00 МСК$/);
+  assert.match(label({...plan,agreed_scheduled_kickoff_at:null}),/^Согласованная дата: .*время неизвестно$/);
+  assert.equal(label(f),null);
+  assert.equal(label({...plan,latest_schedule_revision:null}),null);
+  assert.equal(label({...plan,latest_result_state:'ADVERSE'}),null);
+  assert.equal(label(plan,'2027-02-26T14:00:00Z'),null);
+  assert.equal(label(plan,NOW,{...fact,home_goals:1,away_goals:0}),null);
+  assert.equal(catalogScheduleLabel(fact,catalogForecastStatus(fact,[plan,plan],all),NOW),null);
+  assert.equal(catalogScheduleLabel(fact,catalogForecastStatus(fact,[plan],{round:19,team:''}),NOW),null);
 });
 
 
