@@ -30,8 +30,19 @@ def stage(root: Path, worker: Path) -> None:
         if not path.is_file() or path.is_symlink():
             raise ValueError("M4_WORKER_SOURCE_REFUSED")
         targets.append((path, worker / "scripts" / target))
+    ca_source = root / "security/certs/supabase-root-2021-ca.crt"
+    if (not ca_source.is_file() or ca_source.is_symlink()
+            or (root / "security").is_symlink()
+            or (root / "security/certs").is_symlink()):
+        raise ValueError("M4_WORKER_SOURCE_REFUSED")
+    targets.append((
+        ca_source, worker / "scripts/certs/supabase-root-2021-ca.crt",
+    ))
     if any((worker / name).exists() or (worker / name).is_symlink()
-           for name in ("football_forecast", "scripts")):
+           for name in (
+               "football_forecast", "scripts", "scripts/certs",
+               "scripts/certs/supabase-root-2021-ca.crt",
+           )):
         raise ValueError("M4_WORKER_STAGE_NOT_CLEAN")
     for source, target in targets:
         target.parent.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,5 @@
 """Validate the narrow build input boundary without any host credentials."""
+import hashlib
 import importlib.util
 import json
 import shlex
@@ -31,6 +32,10 @@ class TestWorkerStage(unittest.TestCase):
         for filename in ("m4-owner-window-capture.py", "m4-vercel-window.py"):
             (scripts / filename).write_text("# source", encoding="utf-8")
         (scripts / "unrelated.py").write_text("# no", encoding="utf-8")
+        certs = self.root / "security/certs"
+        certs.mkdir(parents=True)
+        repo_ca = SCRIPT.parents[1] / "security/certs/supabase-root-2021-ca.crt"
+        (certs / "supabase-root-2021-ca.crt").write_bytes(repo_ca.read_bytes())
 
     def test_only_python_package_and_two_reviewed_scripts(self):
         stage.stage(self.root, self.worker)
@@ -42,7 +47,17 @@ class TestWorkerStage(unittest.TestCase):
                 "scripts/__init__.py", "scripts/m4-owner-window-capture.py",
                 "scripts/m4-worker-manifest.json",
                 "scripts/m4_vercel_window.py",
+                "scripts/certs/supabase-root-2021-ca.crt",
             },
+        )
+        manifest = json.loads(
+            (self.worker / "scripts/m4-worker-manifest.json").read_text("ascii")
+        )
+        self.assertEqual(
+            manifest["scripts/certs/supabase-root-2021-ca.crt"],
+            hashlib.sha256(
+                (self.worker / "scripts/certs/supabase-root-2021-ca.crt").read_bytes()
+            ).hexdigest(),
         )
         with self.assertRaisesRegex(ValueError, "M4_WORKER_STAGE_NOT_CLEAN"):
             stage.stage(self.root, self.worker)
@@ -71,6 +86,31 @@ class TestWorkerStage(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "M4_WORKER_SOURCE_REFUSED"):
             stage.stage(self.root, self.worker)
         self.assertFalse(self.worker.exists())
+
+    def test_missing_or_symlink_ca_refuses_before_any_staging(self):
+        ca = self.root / "security/certs/supabase-root-2021-ca.crt"
+        saved = ca.read_bytes()
+        ca.unlink()
+        with self.assertRaisesRegex(ValueError, "M4_WORKER_SOURCE_REFUSED"):
+            stage.stage(self.root, self.worker)
+        self.assertFalse((self.worker / "football_forecast").exists())
+        self.assertFalse((self.worker / "scripts").exists())
+        outside = self.root / "outside-ca.crt"
+        outside.write_bytes(saved)
+        ca.symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, "M4_WORKER_SOURCE_REFUSED"):
+            stage.stage(self.root, self.worker)
+        self.assertFalse(self.worker.exists())
+
+    def test_preexisting_ca_target_refuses_without_partial_write(self):
+        ca_target = self.worker / "scripts/certs/supabase-root-2021-ca.crt"
+        ca_target.parent.mkdir(parents=True)
+        ca_target.write_bytes(b"stale")
+        with self.assertRaisesRegex(ValueError, "M4_WORKER_STAGE_NOT_CLEAN"):
+            stage.stage(self.root, self.worker)
+        self.assertFalse((self.worker / "football_forecast").exists())
+        self.assertFalse((self.worker / "scripts/m4_vercel_window.py").exists())
+        self.assertEqual(ca_target.read_bytes(), b"stale")
 
 
     def test_preview_qualifies_bundle_and_metadata_without_database(self):
@@ -109,6 +149,38 @@ assert "psycopg" not in sys.modules
         failed = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("M4_WORKER_BUNDLE_REFUSED", failed.stderr)
+
+    def test_preview_refuses_tampered_or_missing_staged_ca(self):
+        repo = SCRIPT.parents[1]
+        stage.stage(repo, self.worker)
+        api = self.worker / "api/m4-window.py"
+        api.parent.mkdir()
+        copyfile(repo / "runtime/window-worker/api/m4-window.py", api)
+        code = """
+import os
+import runpy
+import sys
+sys.path.insert(0, sys.argv[2])
+os.environ.clear()
+os.environ.update({
+    "VERCEL": "1", "VERCEL_ENV": "preview", "VERCEL_GIT_PROVIDER": "github",
+    "VERCEL_GIT_REPO_ID": "1422508335", "VERCEL_GIT_COMMIT_REF": "test",
+    "VERCEL_GIT_COMMIT_SHA": "a" * 40, "VERCEL_PROJECT_ID": "prj_test",
+    "VERCEL_DEPLOYMENT_ID": "dpl_test",
+})
+runpy.run_path(sys.argv[1])
+"""
+        ca = self.worker / "scripts/certs/supabase-root-2021-ca.crt"
+        saved = ca.read_bytes()
+        cmd = [sys.executable, "-I", "-c", code, str(api), str(self.worker)]
+        ca.write_bytes(saved + b"\n")
+        tampered = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(tampered.returncode, 0)
+        self.assertIn("M4_WORKER_BUNDLE_REFUSED", tampered.stderr)
+        ca.unlink()
+        missing = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("M4_WORKER_BUNDLE_REFUSED", missing.stderr)
 
     def test_exact_staged_entrypoint_imports_and_refuses_without_credentials(self):
         repo = SCRIPT.parents[1]

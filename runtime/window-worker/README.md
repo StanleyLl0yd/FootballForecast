@@ -27,3 +27,15 @@ deployment qualification: configure least-privilege DB access, verified TLS,
 owner-only server signer and Supabase Cron signer, then separately qualify
 actual source/runtime/CPU budgets and real same-run D2/D3a. Existing GitHub
 schedules remain unchanged until the new operational path is accepted.
+
+The staging script also bundles the pinned Supabase root CA at
+`scripts/certs/supabase-root-2021-ca.crt` and records its digest in the staged
+source manifest, which the preview bundle check verifies. The runner pins
+`port=5432` (refusing transaction-pooler port `6543` so session advisory locks
+span fixture commits) and validates `PGHOST`, then verifies the root CA PEM in
+Python against its pinned DER SHA-256 fingerprint and expiry before passing
+`sslmode=verify-full` to PostgreSQL. Disposable PostgreSQL 17 CI now also
+qualifies the runtime through real TCP LOGIN connections (without `SET ROLE`)
+across ACL/FORCE RLS checks, claim-bound D1/D2/D3a writes, cross-session,
+replay and revocation refusals. The worker runtime remains disabled and this
+PR authorizes no production migration, activation or schedule change.

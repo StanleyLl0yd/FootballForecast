@@ -23,6 +23,13 @@ def _qualify_preview() -> None:
         for directory in ("football_forecast", "scripts")
         for path in (root / directory).rglob("*.py")
     }
+    try:
+        ca_bytes = (root / "scripts/certs/supabase-root-2021-ca.crt").read_bytes()
+    except OSError:
+        raise RuntimeError("M4_WORKER_BUNDLE_REFUSED") from None
+    actual["scripts/certs/supabase-root-2021-ca.crt"] = hashlib.sha256(
+        ca_bytes
+    ).hexdigest()
     if expected != actual:
         raise RuntimeError("M4_WORKER_BUNDLE_REFUSED")
     print(f"M4_WORKER_BUNDLE_VERIFIED {len(actual)} {hashlib.sha256(encoded).hexdigest()}")
