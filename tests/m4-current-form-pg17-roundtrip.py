@@ -242,18 +242,19 @@ def check_real_runner(conn, cur, model, candidate, refresh):
                     assert binary_cur.execute(
                         "select %s::double precision", (0.12345678901234567,)
                     ).fetchone() == (0.12345678901234567,)
-                with conn.cursor(row_factory=tuple_row) as store_cur:
-                    stored = runner.store(
-                        store_cur, WindowFixture(
-                            20, "rostov", "baltika", day, day+timedelta(days=3),
-                        ), model,
-                        ("FORECAST", None, "synthetic-home", "synthetic-away", *BASE),
-                        "d" * 64, datetime.now(UTC), execution=execution,
+                with redirect_stdout(output):
+                    with conn.cursor(row_factory=tuple_row) as store_cur:
+                        stored = runner.store(
+                            store_cur, WindowFixture(
+                                20, "rostov", "baltika", day, day+timedelta(days=3),
+                            ), model,
+                            ("FORECAST", None, "synthetic-home", "synthetic-away", *BASE),
+                            "d" * 64, datetime.now(UTC), execution=execution,
+                        )
+                    assert stored == "STORED", stored
+                    failed = runner.capture_current_form(
+                        fixture_conn, model, candidate, ids, execution=execution,
                     )
-                assert stored == "STORED", stored
-                failed = runner.capture_current_form(
-                    fixture_conn, model, candidate, ids, execution=execution,
-                )
                 assert failed == 0 and output.getvalue() == ""
             assert cur.execute(
                 "select count(*) as count from ff_private.ff_m4_window_forecasts "
