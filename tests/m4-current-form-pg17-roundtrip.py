@@ -154,6 +154,86 @@ def check_real_runner(conn, cur, model, candidate, refresh):
                     "select exists(select 1 from ff_private.ff_m4_rpl_rest_context "
                     "where refresh_id=%s) as present", (refresh,),
                 ).fetchone()["present"] is rest_expected
+        # Claimed Vercel execution: the same actual runner SQL binds D2 and
+        # D3a writes to the validated same-session claim.
+        method = None
+        claim = uuid4()
+        lock_key = "ff:m4:window-cycle:executor:v1"
+        output = StringIO()
+        with conn.transaction(force_rollback=True), redirect_stdout(output):
+            cur.execute("set local extra_float_digits=0")
+            cur.execute("select pg_advisory_lock(hashtextextended(%s,0))", (lock_key,))
+            cur.execute(
+                "insert into ff_private.ff_m4_window_runtime_authorizations "
+                "(enabled,code_sha,project_id,deployment_id) values (true,%s,%s,%s)",
+                ("c" * 40, "prj_Synthetic123", "dpl_Synthetic123"),
+            )
+            cur.execute(
+                "insert into ff_private.ff_m4_window_execution_claims "
+                "(request_id,origin,code_sha,project_id,deployment_id,issued_at) "
+                "values (%s,'OWNER',%s,%s,%s,clock_timestamp())",
+                (claim, "c" * 40, "prj_Synthetic123", "dpl_Synthetic123"),
+            )
+            # The claimed cycle has its own D1 refresh check and catalog fact.
+            day = cur.execute(
+                "select displayed_day from ff_private.ff_m4_round_refresh_checks "
+                "where id=%s", (refresh,),
+            ).fetchone()["displayed_day"]
+            cur.execute(
+                "insert into ff_private.ff_current_rpl_catalog_observations "
+                "(observed_at,rsssf_sha256,matchtv_sha256,code_sha,github_run_id,"
+                "github_run_attempt,rsssf_unique_candidates,matchtv_unique_candidates,"
+                "agreed_finished,agreed_scheduled,excluded,facts) "
+                "values (clock_timestamp(),repeat('a',64),repeat('b',64),repeat('c',40),"
+                "9928009,1,2,2,0,1,239,%s) returning id",
+                (Jsonb([{
+                    "round_number": 19, "home": "zenit", "away": "rubin",
+                    "window_start": day.isoformat(),
+                    "window_end": (day+timedelta(days=3)).isoformat(),
+                    "home_goals": None, "away_goals": None,
+                }]),),
+            )
+            claimed_catalog = cur.execute(
+                "select id from ff_private.ff_current_rpl_catalog_observations "
+                "where github_run_id=9928009"
+            ).fetchone()["id"]
+            claimed_anchor = cur.execute(
+                """insert into ff_private.ff_m4_window_forecasts (
+                     round_number,home_club_key,away_club_key,window_start,window_end,model_id,
+                     revision,source_sha256,observed_at,code_sha,vercel_execution_id,
+                     entry_kind,home_provider_id,away_provider_id,
+                     home_win,draw,away_win,expected_home,expected_away)
+                   values (19,'zenit','rubin',%s,%s,%s,1,repeat('d',64),clock_timestamp(),
+                     repeat('c',40),%s,'FORECAST','synthetic-home','synthetic-rubin',
+                     %s,%s,%s,%s,%s) returning id,fixture_key""",
+                (day, day+timedelta(days=3), model, claim, *BASE),
+            ).fetchone()
+            claimed_refresh = cur.execute(
+                """insert into ff_private.ff_m4_round_refresh_checks (
+                     original_id,fixture_key,round_number,displayed_day,model_sha256,status,
+                     source_sha256,observed_at,code_sha,vercel_execution_id)
+                   values (%s,%s,19,%s,%s,'UNCHANGED_FORECAST',repeat('d',64),
+                     clock_timestamp(),repeat('c',40),%s) returning id""",
+                (claimed_anchor["id"], claimed_anchor["fixture_key"], day,
+                 candidate.artifact_sha256, claim),
+            ).fetchone()["id"]
+            assert claimed_refresh and claimed_catalog
+            execution = ClaimedExecution(claim, "c" * 40)
+            failed = runner.capture_current_form(
+                fixture_conn, model, candidate, ids, execution=execution,
+            )
+            assert failed == 0 and output.getvalue() == ""
+            assert cur.execute(
+                "select count(*) from ff_private.ff_m4_current_form_forecasts "
+                "where refresh_id=%s and vercel_execution_id=%s",
+                (claimed_refresh, claim),
+            ).fetchone()["count"] == 1
+            assert cur.execute(
+                "select count(*) from ff_private.ff_m4_rpl_rest_context "
+                "where refresh_id=%s and vercel_execution_id=%s",
+                (claimed_refresh, claim),
+            ).fetchone()["count"] == 1
+        cur.execute("select pg_advisory_unlock(hashtextextended(%s,0))", (lock_key,))
     print("M4_ACTUAL_RUNNER_DISPOSABLE_PASS")
 
 

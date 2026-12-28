@@ -11,6 +11,7 @@ from football_forecast.research.m4_window_execution import (
     DeploymentIdentity,
     ExecutionRefused,
     claim_once,
+    execution_claim_sql,
     execution_insert_sql,
 )
 
@@ -105,3 +106,21 @@ class TestClaimOnce(unittest.TestCase):
         )
         with self.assertRaises(ExecutionRefused):
             execution_insert_sql(template + "@lineage_values@", claimed=True)
+
+    def test_fixed_claim_sql_for_d2_d3a_writes(self):
+        template = (
+            "insert into private_table (a@execution_claim_column@) "
+            "values (%s@execution_claim_value@)"
+        )
+        self.assertEqual(
+            execution_claim_sql(template, claimed=False),
+            "insert into private_table (a) values (%s)",
+        )
+        self.assertEqual(
+            execution_claim_sql(template, claimed=True),
+            "insert into private_table (a,vercel_execution_id) values (%s,%s)",
+        )
+        with self.assertRaises(ExecutionRefused):
+            execution_claim_sql(template + "@execution_claim_value@", claimed=True)
+        with self.assertRaises(ExecutionRefused):
+            execution_claim_sql("insert into private_table (a) values (%s)", claimed=False)
