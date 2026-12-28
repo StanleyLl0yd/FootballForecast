@@ -118,6 +118,8 @@ test('auth smoke CDP contract retains keyboard focus, contrast and viewport chec
   assert.match(smoke,/assertElementContrast\('\.stat small',4\.5\)/);
   assert.match(smoke,/assertElementContrast\('\.workspace-label',4\.5\)/);
   assert.match(smoke,/Emulation\.setFocusEmulationEnabled/);
+  assert.match(smoke,/__reactProps\$/);
+  assert.doesNotMatch(smoke,/window\.next\?\.version/);
   assert.match(smoke,/Input\.dispatchMouseEvent/);
   assert.match(smoke,/scrollWidth<=window\.innerWidth\+1/);
   assert.match(smoke,/championship is protected/);

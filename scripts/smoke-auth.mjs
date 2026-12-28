@@ -72,9 +72,10 @@ async function runAccessibilitySmoke(origin) {
     check();
   });
   const evaluate=async expression=>{
-    const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
-    if(result.exceptionDetails)throw new Error(`CDP evaluation failed: ${result.exceptionDetails.text}`);
-    return result.result?.result?.value;
+    const response=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+    const details=response.result?.exceptionDetails||response.exceptionDetails;
+    if(details)throw new Error(`CDP evaluation failed: ${details.exception?.description||details.text}`);
+    return response.result?.result?.value;
   };
   const tabKey=async()=>{
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});
@@ -182,7 +183,7 @@ async function runAccessibilitySmoke(origin) {
     }
     assert.ok(navReached,'Tab navigation must reach .navigation a');
     await focusCheck('.navigation a',true);
-    await waitFor(`!!window.next?.version&&document.querySelector('.theme-toggle')?.disabled===false`,30000);
+    await waitFor(`(()=>{const e=document.querySelector('.theme-toggle');return !!e&&Object.keys(e).some(k=>k.startsWith('__reactProps$'))})()`,30000);
     let toggled=false;
     for(let attempt=0;attempt<4;attempt++){
       const rect=await evaluate(`(()=>{const r=document.querySelector('.theme-toggle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
