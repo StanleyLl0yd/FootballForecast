@@ -73,8 +73,16 @@ async function runAccessibilitySmoke(origin) {
   });
   // Pass all dynamic values structurally via Runtime.callFunctionOn arguments;
   // never interpolate runtime values into JavaScript source strings.
+  let documentObjectId=null;
+  const refreshDocument=async()=>{
+    const response=await send('Runtime.evaluate',{expression:'document',returnByValue:false});
+    documentObjectId=response.result?.result?.objectId;
+    if(!documentObjectId)throw new Error('CDP did not return the document objectId');
+  };
   const callFn=async (fn,args=[])=>{
+    if(!documentObjectId)await refreshDocument();
     const response=await send('Runtime.callFunctionOn',{
+      objectId:documentObjectId,
       functionDeclaration:fn.toString(),
       arguments:args.map(value=>({value})),
       returnByValue:true,
@@ -93,6 +101,7 @@ async function runAccessibilitySmoke(origin) {
     events.length=0;
     await send('Page.navigate',{url:`${origin}${path}`});
     await waitEvent('Page.loadEventFired');
+    await refreshDocument();
   };
   const waitForFn=async (fn,args=[],timeout=30000,label='condition')=>{
     const started=Date.now();
