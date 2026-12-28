@@ -7,13 +7,22 @@ do $seed$
 declare
   lock_key bigint := hashtextextended('ff:m4:window-cycle:executor:v1',0);
   digest text := encode(sha256(convert_to('synthetic-upgrade-model','UTF8')),'hex');
-  day date := date '2027-03-05';
+  day date := greatest(
+    (clock_timestamp() at time zone 'Europe/Moscow')::date + 1,
+    date '2027-01-01'
+  );
   legacy_claim uuid := '11111111-1111-4111-8111-111111111111';
   model uuid;
   anchor uuid;
   refresh uuid;
   catalog uuid;
 begin
+  -- Relative date keeps the upgrade fixture prospective inside the fixed
+  -- 2026/27 season after any calendar date. Refuse explicitly once no future
+  -- in-season window can satisfy migration 0020 (window plus 3 days < Jul 1).
+  if day >= date '2027-06-28' then
+    raise exception 'M4 upgrade fixture requires a future 2026/27 in-season day';
+  end if;
   perform pg_advisory_lock(lock_key);
   insert into ff_private.ff_m4_window_runtime_authorizations
     (enabled,code_sha,project_id,deployment_id)

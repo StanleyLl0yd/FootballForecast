@@ -11,7 +11,7 @@ declare
   refresh uuid;
   catalog uuid;
   digest text := encode(sha256(convert_to('synthetic-upgrade-model','UTF8')),'hex');
-  day date := date '2027-03-05';
+  day date;
   t text;
 begin
   if not exists(select 1 from ff_private.ff_m4_window_execution_claims
@@ -25,6 +25,8 @@ begin
     where github_run_id=9947002;
   if anchor is null or refresh is null or catalog is null
   then raise exception 'upgrade fixture prerequisites missing'; end if;
+  select window_start into day from ff_private.ff_m4_window_forecasts where id=anchor;
+  if day is null then raise exception 'upgrade fixture window missing'; end if;
   perform pg_advisory_lock(lock_key);
   create role ff_m4_ci_upgrade_login login nosuperuser nocreatedb
     nocreaterole noreplication nobypassrls;
