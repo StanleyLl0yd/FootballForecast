@@ -8,7 +8,11 @@ declare
   lock_key bigint := hashtextextended('ff:m4:window-cycle:executor:v1',0);
   digest text := encode(sha256(convert_to('synthetic-upgrade-model','UTF8')),'hex');
   day date := greatest(
-    (clock_timestamp() at time zone 'Europe/Moscow')::date + 1,
+    (clock_timestamp() at time zone 'Europe/Moscow')::date + case
+      when clock_timestamp() + interval '15 minutes' <
+        ((((clock_timestamp() at time zone 'Europe/Moscow')::date + 1)::timestamp)
+          at time zone 'Europe/Moscow')
+      then 1 else 2 end,
     date '2027-01-01'
   );
   legacy_claim uuid := '11111111-1111-4111-8111-111111111111';
@@ -16,13 +20,49 @@ declare
   anchor uuid;
   refresh uuid;
   catalog uuid;
+  boundary record;
+  boundary_day date;
 begin
-  -- Relative date keeps the upgrade fixture prospective inside the fixed
-  -- 2026/27 season after any calendar date. Refuse explicitly once no future
-  -- in-season window can satisfy migration 0020 (window plus 3 days < Jul 1).
-  if day >= date '2027-06-28' then
+  -- Relative date keeps the upgrade fixture strictly more than 15 minutes
+  -- prospective (including the last 15 minutes of a Moscow day) and inside the
+  -- fixed 2026/27 season. Refuse explicitly when no future day can satisfy
+  -- migration 0020: day + 3 < 2027-07-01, so the last valid day is 2027-06-27.
+  if day < date '2027-01-01' or day > date '2027-06-27' then
     raise exception 'M4 upgrade fixture requires a future 2026/27 in-season day';
   end if;
+  if clock_timestamp() + interval '15 minutes' >=
+     (day::timestamp at time zone 'Europe/Moscow') then
+    raise exception 'M4 upgrade fixture day is not 15 minutes prospective';
+  end if;
+
+  -- Fixed boundary assertions for the safe-day rule (prospective >15 minutes
+  -- and last in-season day 2027-06-27).
+  for boundary in select * from (values
+    (timestamptz '2027-02-01 23:44:00+03', date '2027-02-02'),
+    (timestamptz '2027-02-01 23:45:00+03', date '2027-02-03'),
+    (timestamptz '2027-06-26 23:44:00+03', date '2027-06-27'),
+    (timestamptz '2027-06-26 23:45:00+03', date '2027-06-28'),
+    (timestamptz '2026-12-31 23:44:00+03', date '2027-01-01'),
+    (timestamptz '2026-12-31 23:45:00+03', date '2027-01-02')
+  ) v(now_at, expected_day)
+  loop
+    boundary_day := greatest(
+      (boundary.now_at at time zone 'Europe/Moscow')::date + case
+        when boundary.now_at + interval '15 minutes' <
+          ((((boundary.now_at at time zone 'Europe/Moscow')::date + 1)::timestamp)
+            at time zone 'Europe/Moscow')
+        then 1 else 2 end,
+      date '2027-01-01'
+    );
+    if boundary_day <> boundary.expected_day then
+      raise exception 'M4 fixture safe-day boundary regression %', boundary.now_at;
+    end if;
+    if boundary_day <= date '2027-06-27' and
+       boundary.now_at + interval '15 minutes' >=
+         (boundary_day::timestamp at time zone 'Europe/Moscow') then
+      raise exception 'M4 fixture safe-day is not 15 minutes prospective';
+    end if;
+  end loop;
   perform pg_advisory_lock(lock_key);
   insert into ff_private.ff_m4_window_runtime_authorizations
     (enabled,code_sha,project_id,deployment_id)

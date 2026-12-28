@@ -6,7 +6,8 @@ do $test$
 declare
   lock_key bigint := hashtextextended('ff:m4:window-cycle:executor:v1',0);
   digest text := encode(sha256(convert_to('synthetic-runtime-claim-model','UTF8')),'hex');
-  day date := greatest(date '2027-02-26',(clock_timestamp() at time zone 'Europe/Moscow')::date+1);
+  day date;
+
   claim uuid := 'cced178a-a915-42b2-8979-97ad35f03824';
   claim2 uuid := 'dded178a-a915-42b2-8979-97ad35f03824';
   claim3 uuid := 'eed178a0-a915-42b2-8979-97ad35f03824';
@@ -27,7 +28,56 @@ declare
   st text;
   privilege text;
   column_name text;
+  boundary record;
+  boundary_day date;
 begin
+  -- Relative fixture day: strictly more than 15 minutes prospective at runtime,
+  -- inside the fixed 2026/27 season (last valid day with +3 end is 2027-06-27).
+  day := greatest(
+    (clock_timestamp() at time zone 'Europe/Moscow')::date + case
+      when clock_timestamp() + interval '15 minutes' <
+        ((((clock_timestamp() at time zone 'Europe/Moscow')::date + 1)::timestamp)
+          at time zone 'Europe/Moscow')
+      then 1 else 2 end,
+    date '2027-01-01'
+  );
+  if day < date '2027-01-01' or day > date '2027-06-27' then
+    raise exception 'M4 runtime fixture requires a future 2026/27 in-season day';
+  end if;
+  if clock_timestamp() + interval '15 minutes' >=
+     (day::timestamp at time zone 'Europe/Moscow') then
+    raise exception 'M4 runtime fixture day is not 15 minutes prospective';
+  end if;
+
+  -- Fixed boundary assertions for the safe-day rule (prospective >15 minutes
+  -- and last in-season day 2027-06-27).
+  for boundary in select * from (values
+    (timestamptz '2027-02-01 23:44:00+03', date '2027-02-02'),
+    (timestamptz '2027-02-01 23:45:00+03', date '2027-02-03'),
+    (timestamptz '2027-06-26 23:44:00+03', date '2027-06-27'),
+    (timestamptz '2027-06-26 23:45:00+03', date '2027-06-28'),
+    (timestamptz '2026-12-31 23:44:00+03', date '2027-01-01'),
+    (timestamptz '2026-12-31 23:45:00+03', date '2027-01-02')
+  ) v(now_at, expected_day)
+  loop
+    boundary_day := greatest(
+      (boundary.now_at at time zone 'Europe/Moscow')::date + case
+        when boundary.now_at + interval '15 minutes' <
+          ((((boundary.now_at at time zone 'Europe/Moscow')::date + 1)::timestamp)
+            at time zone 'Europe/Moscow')
+        then 1 else 2 end,
+      date '2027-01-01'
+    );
+    if boundary_day <> boundary.expected_day then
+      raise exception 'M4 fixture safe-day boundary regression %', boundary.now_at;
+    end if;
+    if boundary_day <= date '2027-06-27' and
+       boundary.now_at + interval '15 minutes' >=
+         (boundary_day::timestamp at time zone 'Europe/Moscow') then
+      raise exception 'M4 fixture safe-day is not 15 minutes prospective';
+    end if;
+  end loop;
+
   -- Provisioned identity and client isolation.
   if not exists(select 1 from pg_roles where rolname='ff_m4_window_runtime'
       and not rolcanlogin and not rolinherit and not rolsuper and not rolcreatedb
