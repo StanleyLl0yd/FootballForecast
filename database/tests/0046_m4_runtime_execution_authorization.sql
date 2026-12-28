@@ -1,5 +1,6 @@
 -- Disposable PG17 only. All rows are synthetic and rolled back. Must run in the
--- same transaction after database/provisioning/m4_window_runtime.sql.
+-- same transaction after database/provisioning/m4_window_runtime.sql following
+-- migration 0030 and then migration 0031.
 \if :m4_disposable_ci
 do $test$
 declare
@@ -7,6 +8,8 @@ declare
   digest text := encode(sha256(convert_to('synthetic-runtime-claim-model','UTF8')),'hex');
   day date := greatest(date '2027-02-26',(clock_timestamp() at time zone 'Europe/Moscow')::date+1);
   claim uuid := 'cced178a-a915-42b2-8979-97ad35f03824';
+  claim2 uuid := 'dded178a-a915-42b2-8979-97ad35f03824';
+  claim3 uuid := 'eed178a0-a915-42b2-8979-97ad35f03824';
   model uuid;
   anchor1 uuid;
   refresh1 uuid;
@@ -14,18 +17,32 @@ declare
   refresh2 uuid;
   anchor3 uuid;
   refresh3 uuid;
+  anchor4 uuid;
+  refresh4 uuid;
+  anchor5 uuid;
+  refresh5 uuid;
   catalog uuid;
+  auth1 bigint;
   t text;
   st text;
+  privilege text;
+  column_name text;
 begin
   -- Provisioned identity and client isolation.
   if not exists(select 1 from pg_roles where rolname='ff_m4_window_runtime'
       and not rolcanlogin and not rolinherit and not rolsuper and not rolcreatedb
       and not rolcreaterole and not rolreplication and not rolbypassrls)
   then raise exception 'runtime role attributes unsafe'; end if;
-  if exists(select 1 from pg_auth_members am join pg_roles r on r.oid=am.roleid
-      where r.rolname='ff_m4_window_runtime')
+  if exists(select 1 from pg_auth_members am
+      join pg_roles r on r.oid=am.roleid join pg_roles m on m.oid=am.member
+      where r.rolname='ff_m4_window_runtime'
+        and (m.rolname<>'ff_m4_ci_runtime_provisioner' or am.inherit_option
+             or pg_has_role(m.oid,r.oid,'USAGE')))
   then raise exception 'unexpected runtime role member'; end if;
+  execute 'set local role ff_m4_ci_runtime_provisioner';
+  if ff_private.ff_m4_window_runtime_writer()
+  then raise exception 'provisioning admin misclassified as runtime'; end if;
+  execute 'reset role';
   if pg_has_role('anon','ff_m4_window_runtime','MEMBER')
      or pg_has_role('authenticated','ff_m4_window_runtime','MEMBER')
      or pg_has_role('service_role','ff_m4_window_runtime','MEMBER')
@@ -35,6 +52,7 @@ begin
   then raise exception 'marker leaked to non-runtime'; end if;
   foreach t in array array['anon','authenticated','service_role'] loop
     if has_function_privilege(t,'ff_private.ff_m4_window_runtime_writer()','EXECUTE')
+       or has_function_privilege(t,'ff_private.ff_m4_window_executor_lock_held()','EXECUTE')
        or has_column_privilege(t,'ff_private.ff_m4_current_form_forecasts',
          'vercel_execution_id','SELECT,INSERT,UPDATE,REFERENCES')
        or has_column_privilege(t,'ff_private.ff_m4_rpl_rest_context',
@@ -49,6 +67,50 @@ begin
      or has_any_column_privilege('ff_m4_window_runtime',
        'ff_private.ff_m4_candidate_models','INSERT,UPDATE')
   then raise exception 'runtime role excess write privilege'; end if;
+  -- No table-level SELECT anywhere: reads are column-limited grants only.
+  foreach t in array array[
+    'ff_m4_candidate_models','ff_m4_future_captures','ff_m4_time_proofs',
+    'ff_m4_window_forecasts','ff_m4_window_schedule_revisions',
+    'ff_m4_window_result_revisions','ff_m4_cold_start_forecasts',
+    'ff_m4_cold_start_result_revisions','ff_m4_round_refresh_checks',
+    'ff_m4_current_form_forecasts','ff_m4_rpl_rest_context',
+    'ff_m4_window_execution_claims','ff_m4_window_runtime_authorizations',
+    'ff_current_rpl_catalog_observations','ff_m4_preliminary_metrics',
+    'ff_m4_shadow_entries'
+  ] loop
+    if has_table_privilege('ff_m4_window_runtime','ff_private.'||t,'SELECT') then
+      raise exception 'runtime table-wide SELECT %',t;
+    end if;
+  end loop;
+  -- JWT/JWK/token-hash columns and other unneeded fields stay unreadable.
+  foreach column_name in array array[
+    'source_oidc_jwt','kickoff_oidc_jwt','source_jwk','kickoff_jwk',
+    'source_token_sha256','kickoff_token_sha256'
+  ] loop
+    if has_column_privilege('ff_m4_window_runtime',
+         'ff_private.ff_m4_time_proofs',column_name,'SELECT') then
+      raise exception 'runtime JWT field readable %',column_name;
+    end if;
+  end loop;
+  if has_column_privilege('ff_m4_window_runtime',
+       'ff_private.ff_current_rpl_catalog_observations','rsssf_sha256','SELECT')
+     or has_column_privilege('ff_m4_window_runtime',
+       'ff_private.ff_current_rpl_catalog_observations','matchtv_sha256','SELECT')
+     or has_column_privilege('ff_m4_window_runtime',
+       'ff_private.ff_m4_candidate_models','created_at','SELECT')
+     or has_column_privilege('ff_m4_window_runtime',
+       'ff_private.ff_m4_future_captures','source_mac_sha256','SELECT')
+  then raise exception 'runtime unneeded private field readable'; end if;
+  foreach column_name in array array[
+    'id','capture_id','source_match_id','home_provider_team_id',
+    'away_provider_team_id','source_issued_at','kickoff_issued_at','committed_at',
+    'model_approved','publication_allowed','holdout_2025_26_read'
+  ] loop
+    if not has_column_privilege('ff_m4_window_runtime',
+         'ff_private.ff_m4_time_proofs',column_name,'SELECT') then
+      raise exception 'runtime required time-proof field unreadable %',column_name;
+    end if;
+  end loop;
   if has_column_privilege('ff_m4_window_runtime',
        'ff_private.ff_m4_window_forecasts','github_run_id','INSERT')
      or has_column_privilege('ff_m4_window_runtime',
@@ -74,8 +136,30 @@ begin
   if (select count(*) from pg_trigger where not tgisinternal and tgenabled='O'
       and tgname='aa_ff_m4_d2d3a_execution_claim')<>2
   then raise exception 'D2/D3a claim guard trigger missing'; end if;
+  if not exists(select 1 from pg_attribute where attrelid=
+      'ff_private.ff_m4_window_execution_claims'::regclass
+      and attname='activation_id' and not attisdropped)
+  then raise exception 'claim activation binding missing'; end if;
 
-  -- Runtime cannot write or self-authorize outside its column ACL.
+  -- Synthetic runtime LOGIN member: effective permissions mirror the role,
+  -- with no production credential and no login created outside rollback.
+  create role ff_m4_ci_runtime_login login nosuperuser nocreatedb
+    nocreaterole noreplication nobypassrls;
+  grant ff_m4_window_runtime to ff_m4_ci_runtime_login;
+  if not pg_has_role('ff_m4_ci_runtime_login','ff_m4_window_runtime','MEMBER')
+  then raise exception 'synthetic login member missing'; end if;
+  if not has_schema_privilege('ff_m4_ci_runtime_login','ff_private','USAGE')
+     or has_table_privilege('ff_m4_ci_runtime_login',
+       'ff_private.ff_m4_window_forecasts','SELECT')
+     or has_column_privilege('ff_m4_ci_runtime_login',
+       'ff_private.ff_m4_time_proofs','source_oidc_jwt','SELECT')
+     or not has_column_privilege('ff_m4_ci_runtime_login',
+       'ff_private.ff_m4_time_proofs','capture_id','SELECT')
+     or not has_function_privilege('ff_m4_ci_runtime_login',
+       'ff_private.ff_m4_window_executor_lock_held()','EXECUTE')
+  then raise exception 'synthetic login member effective permissions'; end if;
+
+  -- Runtime cannot write/self-authorize outside its column ACL.
   execute 'set local role ff_m4_window_runtime';
   if not ff_private.ff_m4_window_runtime_writer()
   then raise exception 'runtime marker missing'; end if;
@@ -100,14 +184,24 @@ begin
     delete from ff_private.ff_m4_window_forecasts;
     raise exception 'runtime delete accepted';
   exception when insufficient_privilege then null; end;
+  begin
+    perform source_oidc_jwt from ff_private.ff_m4_time_proofs;
+    raise exception 'runtime JWT select accepted';
+  exception when insufficient_privilege then null; end;
+  begin
+    perform github_run_id from ff_private.ff_m4_time_proofs;
+    raise exception 'runtime token hash select accepted';
+  exception when insufficient_privilege then null; end;
   execute 'reset role';
 
   -- Under the shared cycle lock the owner authorizes one deployment. The
-  -- runtime role may claim that exact deployment only.
+  -- runtime role may claim that exact deployment only, bound to its
+  -- activation generation.
   perform pg_advisory_lock(lock_key);
   insert into ff_private.ff_m4_window_runtime_authorizations
     (enabled,code_sha,project_id,deployment_id)
-  values (true,repeat('c',40),'prj_Synthetic123','dpl_Synthetic123');
+  values (true,repeat('c',40),'prj_Synthetic123','dpl_Synthetic123')
+  returning activation_id into auth1;
   insert into ff_private.ff_m4_candidate_models (
     model_version,training_scope,training_matches,distinct_clubs,source_manifest_sha256,
     eligible_rows_sha256,model_sha256,model_bytes,code_sha,github_run_id)
@@ -115,7 +209,6 @@ begin
     1673,26,repeat('a',64),repeat('b',64),digest,
     convert_to('synthetic-runtime-claim-model','UTF8'),repeat('c',40),9946001)
   returning id into model;
-  -- Runtime claims the authorized deployment only.
   execute 'set local role ff_m4_window_runtime';
   begin
     insert into ff_private.ff_m4_window_execution_claims
@@ -130,6 +223,9 @@ begin
     (request_id,origin,code_sha,project_id,deployment_id,issued_at)
   values (claim,'OWNER',repeat('c',40),'prj_Synthetic123','dpl_Synthetic123',
     clock_timestamp());
+  if not exists(select 1 from ff_private.ff_m4_window_execution_claims
+      where request_id=claim and activation_id=auth1 and backend_pid=pg_backend_pid())
+  then raise exception 'claim activation binding not recorded'; end if;
   execute 'reset role';
 
   -- Claimed D1 fixtures: the round refresh check belongs to the same claim.
@@ -262,7 +358,7 @@ begin
   then raise exception 'runtime claim-bound D2/D3a write not stored'; end if;
   execute 'reset role';
 
-  -- Legacy protected GitHub writers remain unchanged for D2/D3a.
+  -- Legacy protected GitHub writers remain unchanged for D2/D3a (as postgres).
   insert into ff_private.ff_m4_current_form_forecasts (
     original_id,refresh_id,catalog_id,fixture_key,revision,model_sha256,source_cut_at,
     input_sha256,home_win,draw,away_win,expected_home,expected_away)
@@ -316,14 +412,16 @@ begin
   alter table ff_private.ff_m4_window_execution_claims
     disable trigger ff_m4_window_execution_claim_clock;
   insert into ff_private.ff_m4_window_execution_claims
-    (request_id,origin,code_sha,project_id,deployment_id,issued_at,claimed_at,backend_pid)
+    (request_id,origin,code_sha,project_id,deployment_id,issued_at,claimed_at,backend_pid,
+     activation_id)
   values ('abed178a-a915-42b2-8979-97ad35f03824','OWNER',repeat('c',40),
-    'prj_Synthetic123','dpl_Synthetic123',clock_timestamp(),clock_timestamp(),424242);
+    'prj_Synthetic123','dpl_Synthetic123',clock_timestamp(),clock_timestamp(),424242,auth1);
   insert into ff_private.ff_m4_window_execution_claims
-    (request_id,origin,code_sha,project_id,deployment_id,issued_at,claimed_at,backend_pid)
+    (request_id,origin,code_sha,project_id,deployment_id,issued_at,claimed_at,backend_pid,
+     activation_id)
   values ('aced178a-a915-42b2-8979-97ad35f03824','OWNER',repeat('c',40),
     'prj_Synthetic123','dpl_Synthetic123',clock_timestamp()-interval '301 seconds',
-    clock_timestamp()-interval '301 seconds',pg_backend_pid());
+    clock_timestamp()-interval '301 seconds',pg_backend_pid(),auth1);
   alter table ff_private.ff_m4_window_execution_claims
     enable trigger ff_m4_window_execution_claim_clock;
   execute 'set local role ff_m4_window_runtime';
@@ -384,32 +482,177 @@ begin
   end;
   execute 'reset role';
 
-  -- Owner-revoked authorization refuses runtime claims (latest row wins).
+  -- Revocation generation binding: issue a claim, revoke authorization, drop
+  -- and reacquire the same-backend session lock within 300 seconds; old-claim
+  -- writes are refused everywhere.
   perform pg_advisory_lock(lock_key);
-  insert into ff_private.ff_m4_window_runtime_authorizations(enabled) values (false);
   execute 'set local role ff_m4_window_runtime';
+  insert into ff_private.ff_m4_window_execution_claims
+    (request_id,origin,code_sha,project_id,deployment_id,issued_at)
+  values (claim2,'OWNER',repeat('c',40),'prj_Synthetic123','dpl_Synthetic123',
+    clock_timestamp());
+  execute 'reset role';
+  insert into ff_private.ff_m4_window_forecasts (
+    round_number,home_club_key,away_club_key,window_start,window_end,model_id,revision,
+    source_sha256,observed_at,code_sha,vercel_execution_id,entry_kind,
+    home_provider_id,away_provider_id,home_win,draw,away_win,expected_home,expected_away)
+  values (22,'dynamo_moscow','spartak',day,day+3,model,1,repeat('d',64),clock_timestamp(),
+    repeat('c',40),claim2,'FORECAST','synthetic-home-3','synthetic-away-3',.5,.3,.2,1.2,.8)
+  returning id into anchor4;
+  insert into ff_private.ff_m4_round_refresh_checks (
+    original_id,fixture_key,round_number,displayed_day,model_sha256,status,
+    source_sha256,observed_at,code_sha,vercel_execution_id)
+  values (anchor4,'rpl-2026-27-dynamo_moscow-spartak',22,day,digest,'UNCHANGED_FORECAST',
+    repeat('d',64),clock_timestamp(),repeat('c',40),claim2)
+  returning id into refresh4;
+  insert into ff_private.ff_m4_window_runtime_authorizations(enabled) values (false);
+  if not pg_advisory_unlock(lock_key) then raise exception 'cycle unlock failed'; end if;
+  perform pg_advisory_lock(lock_key);
+  execute 'set local role ff_m4_window_runtime';
+  begin
+    insert into ff_private.ff_m4_window_forecasts (
+      round_number,home_club_key,away_club_key,window_start,window_end,model_id,revision,
+      source_sha256,observed_at,code_sha,vercel_execution_id,entry_kind,abstention_reason)
+    values (21,'akhmat','orenburg',day,day+3,model,1,repeat('d',64),clock_timestamp(),
+      repeat('c',40),claim2,'ABSTAIN','UNKNOWN_MODEL_CLUB_ID');
+    raise exception 'runtime revoked lineage write accepted';
+  exception when raise_exception then
+    if sqlerrm<>'M4 execution lineage refused' then raise; end if;
+  end;
+  begin
+    insert into ff_private.ff_m4_current_form_forecasts (
+      original_id,refresh_id,catalog_id,fixture_key,revision,model_sha256,source_cut_at,
+      input_sha256,home_win,draw,away_win,expected_home,expected_away,vercel_execution_id)
+    values (anchor4,refresh4,catalog,'rpl-2026-27-dynamo_moscow-spartak',1,digest,
+      clock_timestamp(),repeat('e',64),.6,.25,.15,1.4,.7,claim2);
+    raise exception 'runtime revoked D2 write accepted';
+  exception when raise_exception then
+    if sqlerrm<>'M4 D2/D3a execution lineage refused' then raise; end if;
+  end;
+  begin
+    insert into ff_private.ff_m4_rpl_rest_context (
+      refresh_id,catalog_id,source_cut_at,input_sha256,window_start,window_end,
+      vercel_execution_id)
+    values (refresh4,catalog,clock_timestamp(),repeat('e',64),day,day+3,claim2);
+    raise exception 'runtime revoked D3a write accepted';
+  exception when raise_exception then
+    if sqlerrm<>'M4 D2/D3a execution lineage refused' then raise; end if;
+  end;
   begin
     insert into ff_private.ff_m4_window_execution_claims
       (request_id,origin,code_sha,project_id,deployment_id,issued_at)
-    values ('cfed178a-a915-42b2-8979-97ad35f03824','OWNER',repeat('c',40),
-      'prj_Synthetic123','dpl_Synthetic123',clock_timestamp());
+    values (claim3,'OWNER',repeat('c',40),'prj_Synthetic123','dpl_Synthetic123',
+      clock_timestamp());
     raise exception 'runtime revoked deployment claimed';
   exception when raise_exception then
     if sqlerrm<>'M4 runtime deployment not authorized' then raise; end if;
   end;
   execute 'reset role';
 
-  -- Legacy GitHub window lineage is unchanged for a non-runtime writer.
+  -- A new enabled generation does not revive an old-generation claim.
+  insert into ff_private.ff_m4_window_runtime_authorizations
+    (enabled,code_sha,project_id,deployment_id)
+  values (true,repeat('c',40),'prj_Synthetic123','dpl_Synthetic123');
+  execute 'set local role ff_m4_window_runtime';
+  begin
+    insert into ff_private.ff_m4_window_forecasts (
+      round_number,home_club_key,away_club_key,window_start,window_end,model_id,revision,
+      source_sha256,observed_at,code_sha,vercel_execution_id,entry_kind,abstention_reason)
+    values (22,'baltika','rodina',day,day+3,model,1,repeat('d',64),clock_timestamp(),
+      repeat('c',40),claim2,'ABSTAIN','UNKNOWN_MODEL_CLUB_ID');
+    raise exception 'runtime old-generation lineage accepted';
+  exception when raise_exception then
+    if sqlerrm<>'M4 execution lineage refused' then raise; end if;
+  end;
+  begin
+    insert into ff_private.ff_m4_current_form_forecasts (
+      original_id,refresh_id,catalog_id,fixture_key,revision,model_sha256,source_cut_at,
+      input_sha256,home_win,draw,away_win,expected_home,expected_away,vercel_execution_id)
+    values (anchor4,refresh4,catalog,'rpl-2026-27-dynamo_moscow-spartak',1,digest,
+      clock_timestamp(),repeat('e',64),.6,.25,.15,1.4,.7,claim2);
+    raise exception 'runtime old-generation D2 accepted';
+  exception when raise_exception then
+    if sqlerrm<>'M4 D2/D3a execution lineage refused' then raise; end if;
+  end;
+  insert into ff_private.ff_m4_window_execution_claims
+    (request_id,origin,code_sha,project_id,deployment_id,issued_at)
+  values (claim3,'OWNER',repeat('c',40),'prj_Synthetic123','dpl_Synthetic123',
+    clock_timestamp());
+  execute 'reset role';
+
+  -- Legacy GitHub window lineage is unchanged for a non-superuser legacy writer
+  -- that has no helper EXECUTE privileges. Test-only role and policies are
+  -- synthetic and roll back with this transaction.
+  create role ff_m4_ci_legacy_writer nologin noinherit nosuperuser nocreatedb
+    nocreaterole noreplication nobypassrls;
+  grant usage on schema ff_private to ff_m4_ci_legacy_writer;
+  foreach t in array array[
+    'ff_m4_candidate_models','ff_m4_window_forecasts',
+    'ff_m4_window_schedule_revisions','ff_m4_window_result_revisions',
+    'ff_m4_cold_start_forecasts','ff_m4_cold_start_result_revisions',
+    'ff_m4_round_refresh_checks','ff_m4_current_form_forecasts',
+    'ff_m4_rpl_rest_context','ff_current_rpl_catalog_observations'
+  ] loop
+    execute format('grant select, insert on ff_private.%I to ff_m4_ci_legacy_writer',t);
+    execute format('create policy ff_m4_ci_legacy_read on ff_private.%I '
+      'for select to ff_m4_ci_legacy_writer using (true)',t);
+    execute format('create policy ff_m4_ci_legacy_insert on ff_private.%I '
+      'for insert to ff_m4_ci_legacy_writer with check (true)',t);
+  end loop;
+  if has_function_privilege('ff_m4_ci_legacy_writer',
+       'ff_private.ff_m4_window_executor_lock_held()','EXECUTE')
+     or has_function_privilege('ff_m4_ci_legacy_writer',
+       'ff_private.ff_m4_window_runtime_writer()','EXECUTE')
+     or pg_has_role('ff_m4_ci_legacy_writer','ff_m4_window_runtime','MEMBER')
+  then raise exception 'legacy writer unexpectedly has helper privileges'; end if;
+  execute 'set local role ff_m4_ci_legacy_writer';
   insert into ff_private.ff_m4_window_forecasts (
     round_number,home_club_key,away_club_key,window_start,window_end,model_id,revision,
     source_sha256,observed_at,code_sha,github_run_id,github_run_attempt,entry_kind,
-    abstention_reason)
-  values (21,'akhmat','orenburg',day,day+3,model,1,repeat('d',64),clock_timestamp(),
-    repeat('c',40),9946099,1,'ABSTAIN','UNKNOWN_MODEL_CLUB_ID');
+    home_provider_id,away_provider_id,home_win,draw,away_win,expected_home,expected_away)
+  values (23,'krasnodar','cska',day,day+3,model,1,repeat('d',64),clock_timestamp(),
+    repeat('c',40),9946099,1,'FORECAST','legacy-home','legacy-away',.5,.3,.2,1.2,.8)
+  returning id into anchor5;
+  insert into ff_private.ff_m4_round_refresh_checks (
+    original_id,fixture_key,round_number,displayed_day,model_sha256,status,
+    source_sha256,observed_at,code_sha,github_run_id,github_run_attempt)
+  values (anchor5,'rpl-2026-27-krasnodar-cska',23,day,digest,'UNCHANGED_FORECAST',
+    repeat('d',64),clock_timestamp(),repeat('c',40),9946100,1)
+  returning id into refresh5;
+  insert into ff_private.ff_m4_current_form_forecasts (
+    original_id,refresh_id,catalog_id,fixture_key,revision,model_sha256,source_cut_at,
+    input_sha256,home_win,draw,away_win,expected_home,expected_away)
+  values (anchor3,refresh3,catalog,'rpl-2026-27-fakel-akron',1,digest,
+    clock_timestamp(),repeat('e',64),.6,.25,.15,1.4,.7);
+  insert into ff_private.ff_m4_rpl_rest_context (
+    refresh_id,catalog_id,source_cut_at,input_sha256,window_start,window_end)
+  values (refresh3,catalog,clock_timestamp(),repeat('e',64),day,day+3);
+  execute 'reset role';
   if not exists(select 1 from ff_private.ff_m4_window_forecasts
       where github_run_id=9946099 and vercel_execution_id is null)
-  then raise exception 'legacy GitHub window write refused'; end if;
-  if not pg_advisory_unlock(lock_key) then raise exception 'cycle unlock failed'; end if;
+     or not exists(select 1 from ff_private.ff_m4_current_form_forecasts
+      where refresh_id=refresh3 and vercel_execution_id is null)
+     or not exists(select 1 from ff_private.ff_m4_rpl_rest_context
+      where refresh_id=refresh3 and vercel_execution_id is null)
+  then raise exception 'legacy non-superuser writer refused'; end if;
+
+  -- Evidence for a transaction-level advisory lock-only caller: the 0030
+  -- predicate reads pg_locks and cannot distinguish session vs xact advisory
+  -- locks (both are objsubid=1 ExclusiveLock rows). Serialized session
+  -- ownership is a runner protocol contract, not a DB-enforced one.
+  if not ff_private.ff_m4_window_executor_lock_held() then
+    raise exception 'session lock not observed';
+  end if;
+  if not pg_advisory_unlock(lock_key) then
+    raise exception 'cycle unlock failed';
+  end if;
+  if ff_private.ff_m4_window_executor_lock_held() then
+    raise exception 'lock observed after session unlock';
+  end if;
+  perform pg_advisory_xact_lock(lock_key);
+  if not ff_private.ff_m4_window_executor_lock_held() then
+    raise exception 'transaction lock not observed';
+  end if;
 end;
 $test$;
 \echo M4_RUNTIME_EXECUTION_AUTH_PG17_PASS

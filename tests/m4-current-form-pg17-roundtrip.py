@@ -21,6 +21,7 @@ from football_forecast.data.contracts import DataError
 from football_forecast.research.m4_current_form_source import CLUBS
 from football_forecast.research.m4_private_candidate import PrivateCandidate
 from football_forecast.research.m4_window_dispatch import VerifiedDispatch
+from football_forecast.research.m4_window_calendar import WindowFixture
 from football_forecast.research.m4_window_execution import ClaimedExecution, DeploymentIdentity
 
 REPORT = Path("research/sql/m4_owner_current_form_evaluation.sql").read_text(encoding="utf-8")
@@ -219,10 +220,27 @@ def check_real_runner(conn, cur, model, candidate, refresh):
             ).fetchone()["id"]
             assert claimed_refresh and claimed_catalog
             execution = ClaimedExecution(claim, "c" * 40)
+            # Exercise the actual runner D1/D2/D3a SQL under the synthetic
+            # runtime LOGIN member, not as the postgres superuser.
+            cur.execute("set local role ff_m4_ci_runtime_login")
+            fixture = WindowFixture(20, "rostov", "baltika", day, day+timedelta(days=3))
+            with conn.cursor(row_factory=tuple_row) as store_cur:
+                stored = runner.store(
+                    store_cur, fixture, model,
+                    ("FORECAST", None, "synthetic-home", "synthetic-away", *BASE),
+                    "d" * 64, datetime.now(UTC), execution=execution,
+                )
+            assert stored == "STORED", stored
             failed = runner.capture_current_form(
                 fixture_conn, model, candidate, ids, execution=execution,
             )
             assert failed == 0 and output.getvalue() == ""
+            assert cur.execute(
+                "select count(*) from ff_private.ff_m4_window_forecasts "
+                "where fixture_key=%s and vercel_execution_id=%s",
+                (fixture.key, claim),
+            ).fetchone()["count"] == 1
+            cur.execute("reset role")
             assert cur.execute(
                 "select count(*) from ff_private.ff_m4_current_form_forecasts "
                 "where refresh_id=%s and vercel_execution_id=%s",
@@ -331,6 +349,14 @@ def main():
     ) as conn:
         assert 170000 <= conn.info.server_version < 180000
         with conn.transaction(force_rollback=True), conn.cursor() as cur:
+            # Disposable rollback-only provisioning and synthetic runtime
+            # LOGIN member for the actual-runner privilege path.
+            cur.execute(Path("database/provisioning/m4_window_runtime.sql").read_text())
+            cur.execute(
+                "create role ff_m4_ci_runtime_login login nosuperuser nocreatedb "
+                "nocreaterole noreplication nobypassrls"
+            )
+            cur.execute("grant ff_m4_window_runtime to ff_m4_ci_runtime_login")
             table = "ff_private.ff_m4_current_form_forecasts"
             assert cur.execute(
                 "select relrowsecurity and relforcerowsecurity as forced "
