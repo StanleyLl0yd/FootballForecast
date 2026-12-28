@@ -71,12 +71,20 @@ async function runAccessibilitySmoke(origin) {
     },20);
     check();
   });
-  const evaluate=async expression=>{
-    const response=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  // Pass all dynamic values structurally via Runtime.callFunctionOn arguments;
+  // never interpolate runtime values into JavaScript source strings.
+  const callFn=async (fn,args=[])=>{
+    const response=await send('Runtime.callFunctionOn',{
+      functionDeclaration:fn.toString(),
+      arguments:args.map(value=>({value})),
+      returnByValue:true,
+      awaitPromise:true,
+    });
     const details=response.result?.exceptionDetails||response.exceptionDetails;
     if(details)throw new Error(`CDP evaluation failed: ${details.exception?.description||details.text}`);
     return response.result?.result?.value;
   };
+  const evalFixed=fn=>callFn(fn);
   const tabKey=async()=>{
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});
     await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9,nativeVirtualKeyCode:9});
@@ -86,40 +94,50 @@ async function runAccessibilitySmoke(origin) {
     await send('Page.navigate',{url:`${origin}${path}`});
     await waitEvent('Page.loadEventFired');
   };
-  const waitFor=async (expression,timeout=30000)=>{
+  const waitForFn=async (fn,args=[],timeout=30000,label='condition')=>{
     const started=Date.now();
     while(Date.now()-started<timeout){
-      if(await evaluate(expression))return;
+      if(await callFn(fn,args))return;
       await delay(50);
     }
-    throw new Error(`CDP wait timed out: ${expression}`);
+    throw new Error(`CDP wait timed out: ${label}`);
   };
   const focusCheck=async (selector,useTab=false)=>{
-    await waitFor(`!!document.querySelector(${JSON.stringify(selector)})`);
-    if(!useTab)await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
-    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).matches(':focus-visible')`),true,
+    await waitForFn(sel=>!!document.querySelector(sel),[selector],30000,selector+' exists');
+    if(!useTab)await callFn(sel=>document.querySelector(sel).focus(),[selector]);
+    assert.equal(await callFn(sel=>document.querySelector(sel).matches(':focus-visible'),[selector]),true,
       `${selector} must be keyboard focus-visible`);
-    const style=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});const s=getComputedStyle(e);return {outlineStyle:s.outlineStyle,outlineWidth:s.outlineWidth,outlineColor:s.outlineColor}})()`);
-    const background=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});let p=e;while(p){const c=getComputedStyle(p).backgroundColor;if(c&&c!=='rgba(0, 0, 0, 0)')return c;p=p.parentElement}return getComputedStyle(document.body).backgroundColor})()`);
-    assertFocusContrast(style,background);
+    const state=await callFn(sel=>{
+      const e=document.querySelector(sel);
+      const s=getComputedStyle(e);
+      let p=e,background=getComputedStyle(document.body).backgroundColor;
+      while(p){
+        const c=getComputedStyle(p).backgroundColor;
+        if(c&&c!=='rgba(0, 0, 0, 0)'){background=c;break;}
+        p=p.parentElement;
+      }
+      return {style:{outlineStyle:s.outlineStyle,outlineWidth:s.outlineWidth,outlineColor:s.outlineColor},background};
+    },[selector]);
+    const style=state.style;
+    assertFocusContrast(style,state.background);
   };
-  const effectiveBackgrounds=selector=>evaluate(`(()=>{
-    const element=document.querySelector(${JSON.stringify(selector)});
-    if(!element)throw new Error('missing element: '+${JSON.stringify(selector)});
+  const effectiveBackgrounds=selector=>callFn(sel=>{
+    const element=document.querySelector(sel);
+    if(!element)throw new Error('missing target element');
     for(let current=element;current;current=current.parentElement){
       const style=getComputedStyle(current);
       const image=style.backgroundImage;
       if(image&&image!=='none'){
-        const stops=image.match(/(?:#[0-9a-fA-F]{3,8}|rgba?\\([^)]*\\))/g);
-        if(stops?.length)return stops;
+        const stops=image.match(/(?:#[0-9a-fA-F]{3,8}|rgba?\([^)]*\))/g);
+        if(stops&&stops.length)return stops;
       }
       const color=style.backgroundColor;
       if(color&&color!=='rgba(0, 0, 0, 0)'&&color!=='transparent')return [color];
     }
     return [getComputedStyle(document.body).backgroundColor];
-  })()`);
+  },[selector]);
   const assertElementContrast=async (selector,minimum)=>{
-    const foreground=await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).color`);
+    const foreground=await callFn(sel=>getComputedStyle(document.querySelector(sel)).color,[selector]);
     const backgrounds=await effectiveBackgrounds(selector);
     for(const background of backgrounds){
       const ratio=contrastRatio(foreground,background);
@@ -163,48 +181,57 @@ async function runAccessibilitySmoke(origin) {
     await send('Page.bringToFront');
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     await navigate('/login');
-    await evaluate(`document.activeElement&&document.activeElement.blur()`);
-    await waitFor(`document.querySelector('.back-link')!==null`);
+    await evalFixed(()=>{if(document.activeElement)document.activeElement.blur();});
+    await waitForFn(()=>!!document.querySelector('.back-link'));
     let backLinkVisible=false;
     for(let i=0;i<5;i++){
       await tabKey();
-      if(await evaluate(`document.activeElement?.matches('.back-link')`)){backLinkVisible=true;break;}
+      if(await evalFixed(()=>!!document.activeElement&&document.activeElement.matches('.back-link'))){backLinkVisible=true;break;}
     }
     assert.ok(backLinkVisible,'Tab navigation must reach .back-link');
     await focusCheck('.back-link',true);
 
     await navigate('/dashboard');
-    await evaluate(`document.activeElement&&document.activeElement.blur()`);
-    await waitFor(`document.querySelector('.navigation a')!==null`);
+    await evalFixed(()=>{if(document.activeElement)document.activeElement.blur();});
+    await waitForFn(()=>!!document.querySelector('.navigation a'));
     let navReached=false;
     for(let i=0;i<5;i++){
       await tabKey();
-      if(await evaluate(`document.activeElement?.matches('.navigation a')`)){navReached=true;break;}
+      if(await evalFixed(()=>!!document.activeElement&&document.activeElement.matches('.navigation a'))){navReached=true;break;}
     }
     assert.ok(navReached,'Tab navigation must reach .navigation a');
     await focusCheck('.navigation a',true);
-    await waitFor(`(()=>{const e=document.querySelector('.theme-toggle');return !!e&&Object.keys(e).some(k=>k.startsWith('__reactProps$'))})()`,30000);
+    await waitForFn(()=>{
+      const e=document.querySelector('.theme-toggle');
+      return !!e&&Object.keys(e).some(k=>k.startsWith('__reactProps$'));
+    });
     let toggled=false;
     for(let attempt=0;attempt<4;attempt++){
-      const rect=await evaluate(`(()=>{const r=document.querySelector('.theme-toggle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      const rect=await evalFixed(()=>{
+        const r=document.querySelector('.theme-toggle').getBoundingClientRect();
+        return {x:r.x+r.width/2,y:r.y+r.height/2};
+      });
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:rect.x,y:rect.y});
       await send('Input.dispatchMouseEvent',{type:'mousePressed',x:rect.x,y:rect.y,button:'left',clickCount:1});
       await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:rect.x,y:rect.y,button:'left',clickCount:1});
       for(let i=0;i<20;i++){
-        if(await evaluate(`document.documentElement.getAttribute('data-theme')==='light'`)){toggled=true;break;}
+        if(await evalFixed(()=>document.documentElement.getAttribute('data-theme')==='light')){toggled=true;break;}
         await delay(100);
       }
       if(toggled)break;
     }
     assert.ok(toggled,'theme toggle did not switch to light theme after hydration');
     await assertElementContrast('.stat small',4.5);
-    assert.ok(await evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),'mobile dashboard must not overflow horizontally');
+    assert.ok(await evalFixed(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile dashboard must not overflow horizontally');
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
-    await waitFor('window.innerWidth===1280');
-    assert.ok(await evaluate(`(()=>{const e=document.querySelector('.workspace-label');return !!e&&getComputedStyle(e).display!=='none'&&e.getBoundingClientRect().width>0})()`),'workspace label must be visible on desktop');
+    await waitForFn(()=>window.innerWidth===1280);
+    assert.ok(await evalFixed(()=>{
+      const e=document.querySelector('.workspace-label');
+      return !!e&&getComputedStyle(e).display!=='none'&&e.getBoundingClientRect().width>0;
+    }),'workspace label must be visible on desktop');
     const workspaceBackgrounds=await assertElementContrast('.workspace-label',4.5);
     assert.ok(workspaceBackgrounds.every(color=>color!=='rgb(255, 255, 255)'),'workspace label must use the rendered sidebar background');
-    assert.ok(await evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),'desktop dashboard must not overflow horizontally');
+    assert.ok(await evalFixed(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'desktop dashboard must not overflow horizontally');
     console.log('PASS local Chrome CDP: keyboard focus rings, light-theme contrast, mobile/desktop overflow');
   } finally {
     for(const item of pending.values()){clearTimeout(item.timer);item.reject(new Error('Chrome smoke stopped'));}

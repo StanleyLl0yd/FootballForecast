@@ -117,6 +117,9 @@ test('auth smoke CDP contract retains keyboard focus, contrast and viewport chec
   assert.match(smoke,/assert\.ok\(ratio>=minimum/);
   assert.match(smoke,/assertElementContrast\('\.stat small',4\.5\)/);
   assert.match(smoke,/assertElementContrast\('\.workspace-label',4\.5\)/);
+  assert.match(smoke,/Runtime\.callFunctionOn/);
+  assert.doesNotMatch(smoke,/JSON\.stringify\(selector\)/);
+  assert.doesNotMatch(smoke,/Runtime\.evaluate/);
   assert.match(smoke,/Emulation\.setFocusEmulationEnabled/);
   assert.match(smoke,/__reactProps\$/);
   assert.doesNotMatch(smoke,/window\.next\?\.version/);
