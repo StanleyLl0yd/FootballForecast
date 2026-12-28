@@ -5,9 +5,13 @@ Always run on the Git checkout, never against a database or data archive.
 No secrets, fixture data, model artifacts or evaluation samples are staged.
 """
 import hashlib
+import hmac
 import json
+import ssl
 from pathlib import Path
 from shutil import copyfile
+
+CA_DER_SHA256 = "807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa"
 
 
 def stage(root: Path, worker: Path) -> None:
@@ -35,6 +39,13 @@ def stage(root: Path, worker: Path) -> None:
             or (root / "security").is_symlink()
             or (root / "security/certs").is_symlink()):
         raise ValueError("M4_WORKER_SOURCE_REFUSED")
+    try:
+        ca_der = ssl.PEM_cert_to_DER_cert(ca_source.read_text(encoding="ascii"))
+        ca_digest = hashlib.sha256(ca_der).hexdigest()
+    except (OSError, UnicodeError, ssl.SSLError, ValueError):
+        raise ValueError("M4_WORKER_STAGE_CA_REFUSED") from None
+    if not hmac.compare_digest(ca_digest, CA_DER_SHA256):
+        raise ValueError("M4_WORKER_STAGE_CA_REFUSED")
     targets.append((
         ca_source, worker / "scripts/certs/supabase-root-2021-ca.crt",
     ))

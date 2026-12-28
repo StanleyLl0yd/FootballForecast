@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 """Protected read-only aggregate run receipt for one M4 window GitHub run."""
+import hmac
 import json
 import os
 import re
+import ssl
 import sys
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from pathlib import Path
 
 import psycopg
+
+CA_DER_SHA256 = "807025ad50d4ed219d2c9c7d299c004f824eb00cf7f65afef607d07b72e6cafa"
 
 
 def _inputs():
@@ -24,6 +31,30 @@ def _inputs():
     if os.environ.get("PGSSLROOTCERT") == "system":
         return None
     return int(run_id), int(run_attempt), code_sha
+
+
+def _verified_ca_path():
+    raw = os.environ.get("PGSSLROOTCERT", "")
+    if not raw or raw == "system":
+        return None
+    path = Path(raw)
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        resolved = path.resolve(strict=True)
+        pem = resolved.read_text(encoding="ascii")
+        der = ssl.PEM_cert_to_DER_cert(pem)
+        if not hmac.compare_digest(sha256(der).hexdigest(), CA_DER_SHA256):
+            return None
+        not_after_raw = ssl._ssl._test_decode_cert(str(resolved))["notAfter"]
+        not_after = datetime.strptime(
+            not_after_raw, "%b %d %H:%M:%S %Y GMT"
+        ).replace(tzinfo=UTC)
+        if not_after <= datetime.now(UTC) + timedelta(hours=24):
+            return None
+    except (OSError, UnicodeError, ssl.SSLError, ValueError, KeyError):
+        return None
+    return str(resolved)
 
 
 def _exists(cur, regclass_name):
@@ -121,6 +152,10 @@ def main() -> int:
     if values is None:
         print("M4_RECEIPT_INPUT_REFUSED")
         return 2
+    ca_path = _verified_ca_path()
+    if ca_path is None:
+        print("M4_RECEIPT_CA_REFUSED")
+        return 2
     conn = None
     try:
         conn = psycopg.connect(
@@ -130,7 +165,7 @@ def main() -> int:
             dbname=os.environ["PGDATABASE"],
             password=os.environ["PGPASSWORD"],
             sslmode="verify-full",
-            sslrootcert=os.environ["PGSSLROOTCERT"],
+            sslrootcert=ca_path,
             connect_timeout=10,
             options="-c default_transaction_read_only=on -c statement_timeout=30000",
         )

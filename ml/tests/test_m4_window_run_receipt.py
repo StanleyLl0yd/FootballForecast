@@ -3,6 +3,7 @@ import importlib.util
 import json
 import sys
 import types
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -11,6 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/m4-window-run-receipt.py"
 WORKFLOW = ROOT / ".github/workflows/m4-window-run-receipt.yml"
+REPO_CA = ROOT / "security/certs/supabase-root-2021-ca.crt"
 
 EXPECTED_KEYS = {
     "kind", "code_sha", "run_id", "run_attempt", "d1_created",
@@ -29,7 +31,7 @@ def _load(monkeypatch, driver):
 
 def _env(monkeypatch, tmp_path):
     ca = tmp_path / "ca.crt"
-    ca.write_text("synthetic-ca-placeholder\n", encoding="ascii")
+    ca.write_bytes(REPO_CA.read_bytes())
     monkeypatch.setenv("M4_RECEIPT_RUN_ID", "9911223344")
     monkeypatch.setenv("M4_RECEIPT_RUN_ATTEMPT", "2")
     monkeypatch.setenv("M4_RECEIPT_CODE_SHA", "a" * 40)
@@ -110,7 +112,7 @@ def test_valid_receipt_emits_aggregate_json_and_rolls_back(monkeypatch, tmp_path
     kwargs = driver.connect.call_args.kwargs
     assert kwargs["port"] == 5432
     assert kwargs["sslmode"] == "verify-full"
-    assert kwargs["sslrootcert"] == str(ca)
+    assert kwargs["sslrootcert"] == str(ca.resolve())
     assert "default_transaction_read_only=on" in kwargs["options"]
     driver._conn.execute.assert_called_once_with("set transaction read only")
     driver._conn.rollback.assert_called_once()
@@ -153,6 +155,92 @@ def test_missing_or_system_ca_refused_before_connect(monkeypatch, tmp_path, caps
     monkeypatch.setenv("PGSSLROOTCERT", "system")
     assert module.main() == 2
     assert capsys.readouterr().out.strip() == "M4_RECEIPT_INPUT_REFUSED"
+    driver.connect.assert_not_called()
+
+
+def test_tampered_ca_fingerprint_refused_before_connect(monkeypatch, tmp_path, capsys):
+    import base64
+
+    ca = _env(monkeypatch, tmp_path)
+    body = base64.b64encode(b"tampered certificate der bytes").decode("ascii")
+    tampered = f"-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n"
+    for content in (tampered, ca.read_text(encoding="ascii") + tampered):
+        ca.write_text(content, encoding="ascii")
+        driver = _fake_driver()
+        module = _load(monkeypatch, driver)
+        assert module.main() == 2
+        captured = capsys.readouterr()
+        assert captured.out.strip() == "M4_RECEIPT_CA_REFUSED"
+        assert captured.err == ""
+        assert str(ca) not in captured.out
+        driver.connect.assert_not_called()
+
+
+@pytest.mark.parametrize("hours", [0, 1, 23.5, 24])
+def test_near_expiry_ca_refused_before_connect(monkeypatch, tmp_path, capsys, hours):
+    ca = _env(monkeypatch, tmp_path)
+    driver = _fake_driver()
+    module = _load(monkeypatch, driver)
+    real_decode = module.ssl._ssl._test_decode_cert
+
+    def fake_decode(path):
+        info = dict(real_decode(path))
+        expiry = datetime.now(UTC) + timedelta(hours=hours)
+        info["notAfter"] = expiry.strftime("%b %d %H:%M:%S %Y GMT")
+        return info
+
+    monkeypatch.setattr(module.ssl._ssl, "_test_decode_cert", fake_decode)
+    assert module.main() == 2
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "M4_RECEIPT_CA_REFUSED"
+    assert captured.err == ""
+    assert str(ca) not in captured.out
+    driver.connect.assert_not_called()
+
+
+def test_ca_more_than_24h_valid_connects(monkeypatch, tmp_path, capsys):
+    _env(monkeypatch, tmp_path)
+    driver = _fake_driver()
+    module = _load(monkeypatch, driver)
+    real_decode = module.ssl._ssl._test_decode_cert
+
+    def fake_decode(path):
+        info = dict(real_decode(path))
+        expiry = datetime.now(UTC) + timedelta(hours=25)
+        info["notAfter"] = expiry.strftime("%b %d %H:%M:%S %Y GMT")
+        return info
+
+    monkeypatch.setattr(module.ssl._ssl, "_test_decode_cert", fake_decode)
+    assert module.main() == 0
+    driver.connect.assert_called_once()
+
+
+@pytest.mark.parametrize("kind", ["missing", "directory", "symlink", "non_ascii", "non_pem"])
+def test_unreadable_nonregular_or_invalid_pem_ca_refused(
+    monkeypatch, tmp_path, capsys, kind
+):
+    ca = _env(monkeypatch, tmp_path)
+    if kind == "missing":
+        ca.unlink()
+    elif kind == "directory":
+        ca.unlink()
+        ca.mkdir()
+    elif kind == "symlink":
+        real = tmp_path / "real-ca.crt"
+        real.write_bytes(REPO_CA.read_bytes())
+        ca.unlink()
+        ca.symlink_to(real)
+    elif kind == "non_ascii":
+        ca.write_bytes(b"-----BEGIN CERTIFICATE-----\n\xff\xfe\n-----END CERTIFICATE-----\n")
+    elif kind == "non_pem":
+        ca.write_text("not a pem certificate\n", encoding="ascii")
+    driver = _fake_driver()
+    module = _load(monkeypatch, driver)
+    assert module.main() == 2
+    captured = capsys.readouterr()
+    assert captured.out.strip() == "M4_RECEIPT_CA_REFUSED"
+    assert captured.err == ""
+    assert str(ca) not in captured.out
     driver.connect.assert_not_called()
 
 

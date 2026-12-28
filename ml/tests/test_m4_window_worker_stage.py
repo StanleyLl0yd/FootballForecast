@@ -102,6 +102,23 @@ class TestWorkerStage(unittest.TestCase):
             stage.stage(self.root, self.worker)
         self.assertFalse(self.worker.exists())
 
+    def test_tampered_ca_content_refuses_without_partial_write(self):
+        import base64
+
+        ca = self.root / "security/certs/supabase-root-2021-ca.crt"
+        saved = ca.read_bytes()
+        body = base64.b64encode(b"tampered root certificate payload").decode("ascii")
+        for content in (
+            f"-----BEGIN CERTIFICATE-----\n{body}\n-----END CERTIFICATE-----\n".encode("ascii"),
+            saved + b"\n" + saved,
+            b"not a certificate\n",
+            b"\xff\xfe non-ascii",
+        ):
+            ca.write_bytes(content)
+            with self.assertRaisesRegex(ValueError, "^M4_WORKER_STAGE_CA_REFUSED$"):
+                stage.stage(self.root, self.worker)
+            self.assertFalse(self.worker.exists())
+
     def test_preexisting_ca_target_refuses_without_partial_write(self):
         ca_target = self.worker / "scripts/certs/supabase-root-2021-ca.crt"
         ca_target.parent.mkdir(parents=True)
