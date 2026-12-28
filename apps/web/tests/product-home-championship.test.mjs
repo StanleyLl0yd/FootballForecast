@@ -82,3 +82,15 @@ test('private home and championship use guarded reader; stable legacy routes rem
   for(const path of ['matches','archive','connectivity','data'])
     assert.ok(read('../app/(console)/'+path+'/page.tsx').length);
 });
+
+test('primary navigation stays semantic and has an explicit keyboard focus indicator',()=>{
+  const read=p=>readFileSync(new URL(p,import.meta.url),'utf8');
+  const shell=read('../components/shell.tsx');
+  assert.match(shell,/<nav className="navigation" aria-label="Основная навигация">/);
+  assert.match(shell,/nav\.map\(\(\{href,label,icon:Icon\}\)=>\s*<Link key=\{href\} href=\{href\}>/);
+  const css=read('../app/globals.css');
+  const focusRule=css.match(/\.navigation a:focus-visible\{[^}]*\}/);
+  assert.ok(focusRule,'primary nav focus-visible rule is required');
+  assert.match(focusRule[0],/(?:^|;)outline:2px solid var\(--accent\)(?:;|$)/);
+  assert.match(focusRule[0],/(?:^|;)outline-offset:3px(?:;|\})$/);
+});
