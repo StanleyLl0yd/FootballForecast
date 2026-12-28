@@ -9,6 +9,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
+import {contrastRatio as colorContrastRatio, parseColor} from './lib/color-contrast.mjs';
 
 const require = createRequire(import.meta.url);
 const appDir = resolve('apps/web');
@@ -23,21 +24,10 @@ async function availablePort() {
   return port;
 }
 
-function parseRgb(value) {
-  const match=String(value).match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/i);
-  assert.ok(match,`expected rgb color, got ${value}`);
-  return {r:+match[1],g:+match[2],b:+match[3],a:match[4]===undefined?1:+match[4]};
-}
-function luminance(rgb) {
-  const channels=[rgb.r,rgb.g,rgb.b].map(value=>value/255)
-    .map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);
-  return .2126*channels[0]+.7152*channels[1]+.0722*channels[2];
-}
 function contrastRatio(foreground,background) {
-  const a=luminance(parseRgb(foreground)),b=luminance(parseRgb(background));
-  return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+  return colorContrastRatio(parseColor(foreground),parseColor(background));
 }
-function screenshotContrast(style,background) {
+function assertFocusContrast(style,background) {
   assert.equal(style.outlineStyle,'solid','focus outline must be a solid line');
   assert.ok(parseFloat(style.outlineWidth)>=2,'focus outline must be at least 2px');
   assert.ok(contrastRatio(style.outlineColor,background)>=3,
@@ -61,18 +51,25 @@ async function runAccessibilitySmoke(origin) {
   const events=[];
   const send=(method,params={})=>new Promise((resolve,reject)=>{
     const id=nextId++;
+    if(!ws||ws.readyState!==WebSocket.OPEN)return reject(new Error(`CDP socket not open for ${method}`));
     const timer=setTimeout(()=>{pending.delete(id);reject(new Error(`CDP timeout: ${method}`));},10000);
     pending.set(id,{resolve,reject,timer});
     try{ws.send(JSON.stringify({id,method,params}));}catch(error){clearTimeout(timer);pending.delete(id);reject(error);}
   });
   const waitEvent=method=>new Promise((resolve,reject)=>{
-    const timer=setTimeout(()=>reject(new Error(`CDP event timeout: ${method}`)),10000);
-    const poll=setInterval(()=>{
+    let poll;
+    const check=()=>{
       const index=events.findIndex(event=>event.method===method);
-      if(index<0)return;
+      if(index<0)return false;
       clearInterval(poll);clearTimeout(timer);
       resolve(events.splice(index,1)[0]);
+      return true;
+    };
+    const timer=setTimeout(()=>{if(poll)clearInterval(poll);reject(new Error(`CDP event timeout: ${method}`));},10000);
+    poll=setInterval(()=>{
+      check();
     },20);
+    check();
   });
   const evaluate=async expression=>{
     const result=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
@@ -88,7 +85,7 @@ async function runAccessibilitySmoke(origin) {
     await send('Page.navigate',{url:`${origin}${path}`});
     await waitEvent('Page.loadEventFired');
   };
-  const waitFor=async (expression,timeout=10000)=>{
+  const waitFor=async (expression,timeout=30000)=>{
     const started=Date.now();
     while(Date.now()-started<timeout){
       if(await evaluate(expression))return;
@@ -96,15 +93,39 @@ async function runAccessibilitySmoke(origin) {
     }
     throw new Error(`CDP wait timed out: ${expression}`);
   };
-  const focusCheck=async (selector,expectedBackground,useTab=false)=>{
+  const focusCheck=async (selector,useTab=false)=>{
     await waitFor(`!!document.querySelector(${JSON.stringify(selector)})`);
     if(!useTab)await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
     assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).matches(':focus-visible')`),true,
       `${selector} must be keyboard focus-visible`);
     const style=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});const s=getComputedStyle(e);return {outlineStyle:s.outlineStyle,outlineWidth:s.outlineWidth,outlineColor:s.outlineColor}})()`);
     const background=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});let p=e;while(p){const c=getComputedStyle(p).backgroundColor;if(c&&c!=='rgba(0, 0, 0, 0)')return c;p=p.parentElement}return getComputedStyle(document.body).backgroundColor})()`);
-    screenshotContrast(style,background);
-    if(expectedBackground)assert.equal(background,expectedBackground,`${selector} background`);
+    assertFocusContrast(style,background);
+  };
+  const effectiveBackgrounds=selector=>evaluate(`(()=>{
+    const element=document.querySelector(${JSON.stringify(selector)});
+    if(!element)throw new Error('missing element: '+${JSON.stringify(selector)});
+    for(let current=element;current;current=current.parentElement){
+      const style=getComputedStyle(current);
+      const image=style.backgroundImage;
+      if(image&&image!=='none'){
+        const stops=image.match(/(?:#[0-9a-fA-F]{3,8}|rgba?\\([^)]*\\))/g);
+        if(stops?.length)return stops;
+      }
+      const color=style.backgroundColor;
+      if(color&&color!=='rgba(0, 0, 0, 0)'&&color!=='transparent')return [color];
+    }
+    return [getComputedStyle(document.body).backgroundColor];
+  })()`);
+  const assertElementContrast=async (selector,minimum)=>{
+    const foreground=await evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).color`);
+    const backgrounds=await effectiveBackgrounds(selector);
+    for(const background of backgrounds){
+      const ratio=contrastRatio(foreground,background);
+      assert.ok(ratio>=minimum,
+        `${selector} ${foreground} on ${background} is ${ratio.toFixed(3)}:1, expected >=${minimum}:1`);
+    }
+    return backgrounds;
   };
 
   try {
@@ -137,8 +158,11 @@ async function runAccessibilitySmoke(origin) {
     });
     await send('Page.enable');
     await send('Runtime.enable');
+    await send('Emulation.setFocusEmulationEnabled',{enabled:true});
+    await send('Page.bringToFront');
     await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
     await navigate('/login');
+    await evaluate(`document.activeElement&&document.activeElement.blur()`);
     await waitFor(`document.querySelector('.back-link')!==null`);
     let backLinkVisible=false;
     for(let i=0;i<5;i++){
@@ -146,9 +170,10 @@ async function runAccessibilitySmoke(origin) {
       if(await evaluate(`document.activeElement?.matches('.back-link')`)){backLinkVisible=true;break;}
     }
     assert.ok(backLinkVisible,'Tab navigation must reach .back-link');
-    await focusCheck('.back-link',null,true);
+    await focusCheck('.back-link',true);
 
     await navigate('/dashboard');
+    await evaluate(`document.activeElement&&document.activeElement.blur()`);
     await waitFor(`document.querySelector('.navigation a')!==null`);
     let navReached=false;
     for(let i=0;i<5;i++){
@@ -156,16 +181,28 @@ async function runAccessibilitySmoke(origin) {
       if(await evaluate(`document.activeElement?.matches('.navigation a')`)){navReached=true;break;}
     }
     assert.ok(navReached,'Tab navigation must reach .navigation a');
-    await focusCheck('.navigation a');
-    await evaluate(`document.querySelector('.theme-toggle').click()`);
-    await waitFor(`document.documentElement.getAttribute('data-theme')==='light'`);
-    const light=await evaluate(`(()=>{const e=document.querySelector('.stat small');const s=getComputedStyle(e);let p=e;while(p){const c=getComputedStyle(p).backgroundColor;if(c&&c!=='rgba(0, 0, 0, 0)')return {color:s.color,background:c};p=p.parentElement}return {color:s.color,background:getComputedStyle(document.body).backgroundColor}})()`);
-    assert.ok(contrastRatio(light.color,light.background)>=4.5,`light stat contrast must be >=4.5:1 (${light.color} on ${light.background})`);
-    const workspace=await evaluate(`(()=>{const e=document.querySelector('.workspace-label');const s=getComputedStyle(e);let p=e;while(p){const c=getComputedStyle(p).backgroundColor;if(c&&c!=='rgba(0, 0, 0, 0)')return {color:s.color,background:c};p=p.parentElement}return {color:s.color,background:getComputedStyle(document.body).backgroundColor}})()`);
-    assert.ok(contrastRatio(workspace.color,workspace.background)>=4.5,`light workspace contrast must be >=4.5:1 (${workspace.color} on ${workspace.background})`);
+    await focusCheck('.navigation a',true);
+    await waitFor(`!!window.next?.version&&document.querySelector('.theme-toggle')?.disabled===false`,30000);
+    let toggled=false;
+    for(let attempt=0;attempt<4;attempt++){
+      const rect=await evaluate(`(()=>{const r=document.querySelector('.theme-toggle').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:rect.x,y:rect.y});
+      await send('Input.dispatchMouseEvent',{type:'mousePressed',x:rect.x,y:rect.y,button:'left',clickCount:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:rect.x,y:rect.y,button:'left',clickCount:1});
+      for(let i=0;i<20;i++){
+        if(await evaluate(`document.documentElement.getAttribute('data-theme')==='light'`)){toggled=true;break;}
+        await delay(100);
+      }
+      if(toggled)break;
+    }
+    assert.ok(toggled,'theme toggle did not switch to light theme after hydration');
+    await assertElementContrast('.stat small',4.5);
     assert.ok(await evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),'mobile dashboard must not overflow horizontally');
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
     await waitFor('window.innerWidth===1280');
+    assert.ok(await evaluate(`(()=>{const e=document.querySelector('.workspace-label');return !!e&&getComputedStyle(e).display!=='none'&&e.getBoundingClientRect().width>0})()`),'workspace label must be visible on desktop');
+    const workspaceBackgrounds=await assertElementContrast('.workspace-label',4.5);
+    assert.ok(workspaceBackgrounds.every(color=>color!=='rgb(255, 255, 255)'),'workspace label must use the rendered sidebar background');
     assert.ok(await evaluate('document.documentElement.scrollWidth<=window.innerWidth+1'),'desktop dashboard must not overflow horizontally');
     console.log('PASS local Chrome CDP: keyboard focus rings, light-theme contrast, mobile/desktop overflow');
   } finally {
@@ -173,6 +210,8 @@ async function runAccessibilitySmoke(origin) {
     pending.clear();
     try{ws?.close();}catch{}
     try{if(process.platform==='win32')chrome.kill('SIGTERM');else process.kill(-chrome.pid,'SIGTERM');}catch{try{chrome.kill('SIGKILL');}catch{}}
+    await delay(250);
+    try{if(process.platform==='win32')chrome.kill('SIGKILL');else process.kill(-chrome.pid,'SIGKILL');}catch{try{chrome.kill('SIGKILL');}catch{}}
     await delay(100);
     await rm(profile,{recursive:true,force:true});
   }

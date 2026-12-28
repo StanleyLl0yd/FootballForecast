@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {CLUBS,nearestCatalogRound,parseOwnerSnapshot,provisionalStandings} from '../lib/owner-analytics-contract.ts';
+import {contrastRatio,parseColor} from '../../../scripts/lib/color-contrast.mjs';
 
 const now='2026-12-13T10:00:00Z';
 const base={version:1,read_at:now,window_forecasts:[],strict_forecasts:[],
@@ -112,9 +113,24 @@ test('auth smoke CDP contract retains keyboard focus, contrast and viewport chec
   assert.match(smoke,/Input\.dispatchKeyEvent/);
   assert.match(smoke,/matches\(':focus-visible'\)/);
   assert.match(smoke,/style\.outlineStyle,'solid'/);
-  assert.match(smoke,/contrastRatio\([^\n]+>=4\.5/);
+  assert.match(smoke,/const ratio=contrastRatio\(foreground,background\)/);
+  assert.match(smoke,/assert\.ok\(ratio>=minimum/);
+  assert.match(smoke,/assertElementContrast\('\.stat small',4\.5\)/);
+  assert.match(smoke,/assertElementContrast\('\.workspace-label',4\.5\)/);
+  assert.match(smoke,/Emulation\.setFocusEmulationEnabled/);
+  assert.match(smoke,/Input\.dispatchMouseEvent/);
   assert.match(smoke,/scrollWidth<=window\.innerWidth\+1/);
   assert.match(smoke,/championship is protected/);
+});
+
+test('contrast helper computes WCAG luminance from synthetic RGB and boundary ratios',()=>{
+  assert.equal(contrastRatio(parseColor('rgb(255, 255, 255)'),parseColor('rgb(255, 255, 255)')),1);
+  assert.ok(contrastRatio(parseColor('#526e83'),parseColor('#ffffff'))>=5.3);
+  assert.ok(contrastRatio(parseColor('rgb(78, 110, 131)'),parseColor('rgb(255, 255, 255)'))>4.5);
+  assert.ok(contrastRatio(parseColor('rgb(79, 107, 128)'),parseColor('rgb(234, 242, 246)'))>4.5);
+  assert.ok(contrastRatio(parseColor('rgb(120, 144, 158)'),parseColor('rgb(255, 255, 255)'))<4.5);
+  assert.ok(contrastRatio(parseColor('rgb(130, 155, 170)'),parseColor('rgb(255, 255, 255)'))<4.5);
+  assert.throws(()=>parseColor('not-a-color'));
 });
 
 test('light-theme stat captions and workspace label retain WCAG AA text contrast',()=>{
